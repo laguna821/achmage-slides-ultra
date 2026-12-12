@@ -120,4 +120,4 @@ The deployed files are `main.js`, `manifest.json` and `styles.css`. Preserve the
 
 ## License
 
-[MIT](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md) for the bundled libraries and fonts.
+[MIT](LICENSE). See [third-party notices for 2.0.0](https://github.com/laguna821/achmage-slides-ultra/blob/9bb5f2a928620dfbc1fcbc6ca7481c3fc4eb891a/THIRD_PARTY_NOTICES.md) for the bundled libraries and fonts.
