@@ -1,0 +1,153 @@
+export type Family =
+  | "flowchart"
+  | "timeline"
+  | "mindmap"
+  | "pie"
+  | "mermaid"
+  | "bar";
+export interface DiagramSpec {
+  family: Family;
+  labels: string[];
+  values?: string[];
+  direction?: "LR" | "TD";
+  condition?: number;
+  code?: string;
+}
+
+export function validLabel(s: string) {
+  return /^[\p{L}\p{M}\p{N} ,.!?·%&+/_-]{1,48}$/u.test(s) && !/^end$/i.test(s);
+}
+function valid(labels: string[], min: number, max: number) {
+  return (
+    labels.length >= min &&
+    labels.length <= max &&
+    labels.every(validLabel) &&
+    new Set(labels).size === labels.length
+  );
+}
+
+/** Precision takes priority over recall. No generated facts, no statistics inferred
+ * from prose and no free-form note text appended to a Mermaid program. */
+export function inferDiagram(text: string): DiagramSpec | undefined {
+  if (
+    text.length > 320 ||
+    /[?？~≈]|(?:예시|가령|아니|미정|불확실|가능성|수도 있|하지 않|중복|대략|추정|반대|혹은|또는|예정|제외|비유|예를 들)/u.test(
+      text,
+    )
+  )
+    return;
+  const t = text.trim().replace(/[.。]$/, "");
+  const flow = t.replace(
+    /^(?:절차|순서|단계|과정|흐름|프로세스)(?:는|은)?\s*[:：]?\s*/,
+    "",
+  );
+  const arrows = flow.split(/\s*(?:→|->|⇒)\s*/);
+  if (valid(arrows, 3, 7))
+    return { family: "flowchart", direction: "LR", labels: arrows };
+  const ordered = flow.match(
+    /^(.+?)(?:의)?\s*순(?:서)?(?:이다|으로 진행한다|으로 진행된다|으로 처리한다)$/,
+  );
+  if (ordered) {
+    const parts = ordered[1].split(/[,，·]\s*/);
+    if (valid(parts, 3, 6))
+      return { family: "flowchart", direction: "LR", labels: parts };
+  }
+  const condition = t.match(
+    /^([\p{L} ]{2,22}?)(?:한 뒤|한 후)\s+([\p{L} ]{2,22}?)하고,?\s+([\p{L} ]{2,22}(?:되면|이면|하면))\s+([\p{L} ]{2,22}?)한다$/u,
+  );
+  if (condition && valid(condition.slice(1), 4, 4)) {
+    return {
+      family: "flowchart",
+      labels: condition.slice(1),
+      direction: "LR",
+      condition: 2,
+    };
+  }
+  const years = t
+    .split(/(?:[,.。;]\s*|\s+그리고\s+)(?=\d{4}년)/u)
+    .map((v) =>
+      v.match(/^((?:1[5-9]|20)\d\d)년(?:에는|에|은|는)?\s+(.{1,40})$/),
+    );
+  if (
+    years.length >= 2 &&
+    years.length <= 6 &&
+    years.every(
+      (y, i) =>
+        y &&
+        validLabel(y[2]) &&
+        (!i || Number(y[1]) > Number(years[i - 1]?.[1])),
+    )
+  ) {
+    return {
+      family: "timeline",
+      labels: years.map((y) => y![2]),
+      values: years.map((y) => y![1]),
+    };
+  }
+  const tree = t.match(
+    /^(.{1,24}?)(?:은|는)\s+(.+?)(?:으?로)\s*(?:나뉜다|분류된다|구성된다|구분된다)$/,
+  );
+  if (tree) {
+    const labels = [tree[1], ...tree[2].split(/\s*[,，·]\s*/)];
+    if (valid(labels, 3, 8)) return { family: "mindmap", labels };
+  }
+  const shares = t.match(
+    /^(?:전체(?:의)?\s*)?(?:구성비|점유율|비중)(?:는|은|이|가|[:：])\s*(.+?)(?:이다|다)?$/,
+  );
+  if (shares) {
+    const entries = shares[1]
+      .split(/\s*[,，]\s*/)
+      .map((v) => v.match(/^(.+?)\s+(\d{1,3}(?:\.\d{1,2})?)%$/));
+    if (entries.every((e) => e && Number(e[2]) > 0)) {
+      const labels = entries.map((e) => e![1]),
+        values = entries.map((e) => e![2]);
+      if (
+        valid(labels, 2, 5) &&
+        values.reduce((a, b) => a + Math.round(Number(b) * 100), 0) === 10000
+      )
+        return { family: "pie", labels, values };
+    }
+  }
+}
+
+export function program(spec: DiagramSpec) {
+  const l = spec.labels;
+  switch (spec.family) {
+    case "flowchart":
+      return (
+        "flowchart " +
+        spec.direction +
+        "\n  " +
+        l
+          .map(
+            (v, i) =>
+              "N" +
+              i +
+              (spec.condition === i ? '{"' + v + '"}' : '["' + v + '"]'),
+          )
+          .join(" --> ")
+      );
+    case "timeline":
+      return (
+        "timeline\n" +
+        l.map((v, i) => "  " + spec.values![i] + " : " + v).join("\n")
+      );
+    case "mindmap":
+      return (
+        "mindmap\n  root((" +
+        l[0] +
+        "))\n" +
+        l
+          .slice(1)
+          .map((v) => "    " + v)
+          .join("\n")
+      );
+    case "pie":
+      return (
+        "pie\n" +
+        l.map((v, i) => '  "' + v + '" : ' + spec.values![i]).join("\n")
+      );
+    default:
+      return spec.code ?? "";
+  }
+}

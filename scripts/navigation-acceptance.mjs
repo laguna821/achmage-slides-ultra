@@ -1054,7 +1054,7 @@ try {
   const hostPath = path.join(buildDir, "iframe-title.html");
   await writeFile(
     hostPath,
-    `<!doctype html><html><body><script>var activeDocument = document;</script><script src="${pathToFileURL(previewFixtureBundle).href}"></script></body></html>`,
+    `<!doctype html><html><head><meta charset="utf-8"></head><body><script>var activeDocument = document;</script><script src="${pathToFileURL(previewFixtureBundle).href}"></script></body></html>`,
     "utf8"
   );
   await cdp.send("Page.navigate", { url: pathToFileURL(hostPath).href });

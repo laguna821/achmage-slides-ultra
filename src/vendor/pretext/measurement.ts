@@ -144,12 +144,8 @@ function getEmojiCorrection(font: string, fontSize: number): number {
   const doc = typeof activeDocument === 'undefined' ? null : activeDocument
   if (canvasW > fontSize + 0.5 && doc !== null && doc.body !== null) {
     const span = doc.win.createSpan()
-    span.setCssStyles({
-      font,
-      display: 'inline-block',
-      visibility: 'hidden',
-      position: 'absolute',
-    })
+    span.className='achmage-emoji-probe'
+    span.setCssStyles({font})
     span.textContent = '\u{1F600}'
     doc.body.appendChild(span)
     const domW = span.getBoundingClientRect().width

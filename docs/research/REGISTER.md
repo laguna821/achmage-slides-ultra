@@ -12,6 +12,30 @@
 | R-005 | `deterministic-slide-video-export-remotion-feasibility` | Deterministic 슬라이드→MP4 내보내기 및 Remotion 연계 타당성 | complete | 2026-08-05 | 2026-09-03 | [open](reports/R-005.md) |
 | R-006 | `immutable-tag-forward-fix-release` | 1.1.0 태그 실패와 1.1.1 forward-fix 릴리스 | complete | 2026-08-04 | 2026-09-03 | [open](reports/R-006.md) |
 | R-007 | `release-create-repository-context` | 1.1.1 draft 생성 실패와 1.1.2 forward-fix | complete | 2026-08-04 | 2026-09-03 | [open](reports/R-007.md) |
+| R-008 | `lossless-semantic-pagination` | 원문 보존과 지면 측정 | complete | 2026-12-12 | 2027-03-12 | [open](reports/R-008.md) |
+| R-009 | `offline-preset-contract` | 네 가지 디자인과 마이그레이션 | complete | 2026-12-12 | 2027-03-12 | [open](reports/R-009.md) |
+| R-010 | `automatic-diagrams-and-charts` | 도식과 원표의 동시 보존 | complete | 2026-12-12 | 2027-03-12 | [open](reports/R-010.md) |
+| R-011 | `linear-interactive-energy` | 선형 탐색과 입력 반응 | complete | 2026-12-12 | 2027-03-12 | [open](reports/R-011.md) |
+| R-012 | `energy-frame-direction` | MP4 시간축 연출 | complete | 2026-12-12 | 2027-03-12 | [open](reports/R-012.md) |
+| R-013 | `offline-v2-release` | 2.0 배포 검증 | complete | 2026-12-12 | 2027-03-12 | [open](reports/R-013.md) |
+| R-014 | `prose-sentence-flow` | 장문 발표의 문장 배치 | complete | 2026-12-12 | 2027-03-12 | [open](reports/R-014.md) |
+| R-015 | `prose-pele-selection` | 산문 근거에 따른 도식 선택 | complete | 2026-12-12 | 2027-03-12 | [open](reports/R-015.md) |
+| R-016 | `individual-figure-adjustment` | 자동 도식의 개별 표시 수정 | complete | 2026-12-12 | 2027-03-12 | [open](reports/R-016.md) |
+| R-017 | `slide-display-adjustments` | 슬라이드 직접 편집 | complete | 2026-12-12 | 2027-03-12 | [open](reports/R-017.md) |
+| R-018 | `local-sheet-cache` | 재시작 후 지면 재사용 | complete | 2026-12-12 | 2027-03-12 | [open](reports/R-018.md) |
+| R-019 | `progress-only-controls` | 발표 도구 자동 숨김 | complete | 2026-12-12 | 2027-03-12 | [open](reports/R-019.md) |
+| R-020 | `theme-specific-scenes` | 테마별 전용 배경과 현장 조절 | complete | 2026-12-12 | 2027-03-12 | [open](reports/R-020.md) |
+| R-021 | `settings-in-context` | 설정과 발표 중 조작 간소화 | complete | 2026-12-12 | 2027-03-12 | [open](reports/R-021.md) |
+| R-022 | `all-slide-material` | 모든 슬라이드의 배경과 대비 | complete | 2026-12-12 | 2027-03-12 | [open](reports/R-022.md) |
+| R-023 | `avoid-orphan-subheads` | 장문에서 소제목과 짧은 문단 연결 | complete | 2026-12-12 | 2027-03-12 | [open](reports/R-023.md) |
+| R-024 | `brand-responses` | 테마별 조작 피드백 | complete | 2026-12-12 | 2027-03-12 | [open](reports/R-024.md) |
+| R-025 | `measured-adjacency` | 소제목과 표·목록의 묶음 배치 | complete | 2026-12-12 | 2027-03-12 | [open](reports/R-025.md) |
+| R-026 | `readable-prose-and-entries` | 긴 설명과 발언 시각의 시각적 위계 | complete | 2026-12-12 | 2027-03-12 | [open](reports/R-026.md) |
+| R-027 | `video-bounds` | 영상 배경 확대와 본문 경계 분리 | complete | 2026-12-12 | 2027-03-12 | [open](reports/R-027.md) |
+| R-028 | `live-presentation-motion` | 테마별 발표 전환과 동작 줄이기 | complete | 2026-12-12 | 2027-03-12 | [open](reports/R-028.md) |
+| R-029 | `component-choreography` | 실제 부품의 조립과 입력 반응 | complete | 2026-12-12 | 2027-03-12 | [open](reports/R-029.md) |
+| R-030 | `community-v2-promotion` | 커뮤니티 2.0.0 배포와 기본 브랜치 전환 | complete | 2026-12-12 | 2027-03-12 | [open](reports/R-030.md) |
+| R-031 | `governance-guard-actions-event-policy` | 공개 저장소의 독립 소유자 검사와 Actions 이벤트 정책 | complete | 2026-12-12 | 2027-01-12 | [open](reports/R-031.md) |
 <!-- research-register:end -->
 
 자동 생성 구간은 직접 수정하지 않는다. 보고서 frontmatter를 수정한 뒤 `npm run research:sync`를 실행한다.

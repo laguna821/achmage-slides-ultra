@@ -254,13 +254,17 @@ async function waitForPageWebSocket(port: number): Promise<string> {
 
 async function inspectDeck(
   browser: string,
-  htmlPath: string,
+  html: string,
   port: number
 ): Promise<ProbeResult> {
   // Keep the browser profile OUTSIDE OUT_DIR so lingering headless handles
   // never lock the report directory (Windows EPERM on cleanup).
   const userDataDir = join(tmpdir(), "achmage-overflow", `${port}-${Date.now()}`);
   mkdirSync(userDataDir, { recursive: true });
+  // Chromium can reject long file URLs on Windows even when Node wrote the
+  // report successfully. Open identical bytes under the isolated profile.
+  const htmlPath = join(userDataDir, "deck.html");
+  writeFileSync(htmlPath, html);
   const proc = spawn(browser, [
     "--headless=new",
     "--disable-gpu",
@@ -296,7 +300,9 @@ async function inspectDeck(
         );
       }
       const value = evalResult.result?.value;
-      if (!value) throw new Error("probe returned no value");
+      if (!value || !value.frames?.length || value.frameCount !== value.frames.length) {
+        throw new Error("Overflow probe returned no frames or an inconsistent frame count");
+      }
       return value;
     } finally {
       cdp.close();
@@ -412,7 +418,7 @@ async function main(): Promise<void> {
 
       let probe: ProbeResult;
       try {
-        probe = await inspectDeck(browser, htmlPath, port++);
+        probe = await inspectDeck(browser, rendered.html, port++);
       } catch (err) {
         console.log(`  PROBE-FAIL   ${label}: ${String(err)}`);
         results.push({

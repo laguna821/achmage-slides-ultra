@@ -76,6 +76,15 @@ void run().catch((error: unknown) => {
 async function run(): Promise<void> {
   const settingsPlugin = createPlugin({ baseFontSize: 28, tier3WashOpacity: 0.6 });
   const settingsRoot = mountSettings(settingsPlugin);
+  const tabs=Array.from(settingsRoot.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+  equal(tabs.length,4,"four settings panes");
+  equal(settingsRoot.querySelectorAll('.asu-preset').length,4,"four design previews");
+  equal(tabs[0].getAttribute("aria-selected"),"true","design active");
+  tabs[0].dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowRight",bubbles:true}));
+  equal(tabs[1].getAttribute("aria-selected"),"true","type via keyboard");
+  equal(settingsRoot.querySelectorAll('[role="tabpanel"]:not([hidden])').length,1,"single pane");
+  tabs[3].click();equal(tabs[3].tabIndex,0,"playback accessible");
+  tabs[0].click();
   const settingsBase = requireSlider(
     settingsRoot,
     SELECTORS.settingsBase,
@@ -160,7 +169,7 @@ async function run(): Promise<void> {
   );
   equal(
     requireElement<HTMLButtonElement>(restoredPreviewRoot, ".achmage-typo-btn").textContent,
-    "Type 37pt",
+    "Type 37px",
     "preview toolbar label survives recreate"
   );
 

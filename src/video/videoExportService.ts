@@ -9,7 +9,7 @@ import {
   AUDIT_SHRINK_MARGIN,
   AUDIT_TOLERANCE_PX,
 } from "../audit/auditLoop";
-import type { SlideRenderer } from "../engine/slideRenderer";
+import type { NoteRenderer } from "../v2/render";
 import { VideoExportModal } from "./videoExportModal";
 import {
   createVideoTimeline,
@@ -49,7 +49,7 @@ export interface VideoExportResult {
 export interface VideoExportServiceOptions {
   readonly app: App;
   /** Creates a renderer whose settings and resolved theme assets are snapshotted. */
-  readonly createRenderer: () => SlideRenderer;
+  readonly createRenderer: () => Pick<NoteRenderer,"renderMeasured">;
   /** Captured Obsidian document; injectable for deterministic acceptance tests. */
   readonly activeDocument?: Document;
 }
@@ -94,7 +94,7 @@ const PHASE_ORDER: readonly VideoExportPhase[] = [
 export class VideoExportService {
   private readonly app: App;
   private readonly vault: Vault;
-  private readonly createRenderer: () => SlideRenderer;
+  private readonly createRenderer: () => Pick<NoteRenderer,"renderMeasured">;
   private readonly activeDocumentOverride?: Document;
   private modal: VideoExportModal | null = null;
   private activeJob: ActiveVideoExportJob | null = null;
@@ -130,7 +130,7 @@ export class VideoExportService {
     this.modal.open();
   }
 
-  async start(file: TFile, holdSeconds: number, modal: VideoExportModal): Promise<void> {
+  async start(file: TFile, holdSeconds: number, modal: VideoExportModal, direct=false): Promise<void> {
     if (this.disposed) return;
     if (this.activeJob) {
       this.activeJob.modal.focusExisting();
@@ -157,7 +157,7 @@ export class VideoExportService {
     modal.updateStatus(status);
 
     try {
-      const result = await this.execute(job, file, normalizedHold);
+      const result = await this.execute(job, file, normalizedHold, direct);
       this.publish(job, {
         phase: "completed",
         progress: 1,
@@ -237,7 +237,8 @@ export class VideoExportService {
   private async execute(
     job: ActiveVideoExportJob,
     file: TFile,
-    holdSeconds: number
+    holdSeconds: number,
+    direct: boolean
   ): Promise<VideoExportResult> {
     const { signal } = job.controller;
     const ownerDocument = this.activeDocumentOverride ?? job.modal.getOwnerDocument();
@@ -294,12 +295,10 @@ export class VideoExportService {
     });
     let maximumAssetProgress = 0;
     const audit = await auditVideoDeckArtifact(
-      (budgetShrink) => {
-        const deck = renderer.render(snapshot.markdown, this.vault, {
-          budgetShrink,
-          title: snapshot.basename,
-          captureVideoArtifact: true,
-        });
+      async (budgetShrink) => {
+        const opts={budgetShrink,title:snapshot.basename,captureVideoArtifact:true,
+          sourcePath:snapshot.path,host:ownerDocument,signal};
+        const deck=await renderer.renderMeasured(snapshot.markdown,this.vault,opts);
         const draft = deck.videoArtifactDraft;
         if (!draft) {
           throw new Error("The renderer did not produce a video artifact. Retry the export.");
@@ -347,6 +346,7 @@ export class VideoExportService {
     });
 
     const compositor = new VideoFrameCompositor(artifact, {
+      directionFrames:direct?timeline.holdFrames:undefined,
       activeDocument: ownerDocument,
       signal,
     });

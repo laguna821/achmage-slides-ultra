@@ -1,7 +1,7 @@
 {
   "name": "achmage-slides-ultra",
-  "version": "1.2.0",
-  "description": "Obsidian plugin: auto-render markdown as slides using Marp engine",
+  "version": "2.0.0",
+  "description": "Offline, adaptive Markdown presentations for Obsidian.",
   "main": "main.js",
   "scripts": {
     "governance:check": "node scripts/governance.mjs check",
@@ -31,30 +31,41 @@
     "acceptance:video-encoder": "node scripts/video-encoder-acceptance.mjs",
     "acceptance:video-export": "node scripts/video-export-acceptance.mjs",
     "acceptance:video-stress": "node scripts/video-stress.mjs",
-    "acceptance:all": "npm run typecheck && npm run build && npm run acceptance:build-determinism && npm run acceptance:scorecard-refactor && npm run acceptance:slider && npm run acceptance:overflow && npm run acceptance:navigation && npm run acceptance:video && npm run acceptance:video-artifact && npm run acceptance:video-visual && npm run acceptance:video-encoder && npm run acceptance:video-export && npm run acceptance:video-stress"
+    "acceptance:all": "npm run typecheck && npm run build && npm run acceptance:build-determinism && npm run acceptance:scorecard-refactor && npm run acceptance:slider && npm run acceptance:overflow && npm run acceptance:navigation && npm run acceptance:video && npm run acceptance:video-artifact && npm run acceptance:video-visual && npm run acceptance:video-encoder && npm run acceptance:video-export && npm run acceptance:video-stress && npm run acceptance:v2",
+    "acceptance:v2": "node scripts/acceptance-v2.mjs",
+    "acceptance:matrix": "cross-env ASU_MATRIX=1 node scripts/acceptance-v2.mjs"
   },
   "keywords": [
     "obsidian",
     "slides",
-    "marp",
     "presentation",
-    "markdown"
+    "markdown",
+    "pele",
+    "offline"
   ],
   "license": "MIT",
   "dependencies": {
-    "@marp-team/marp-core": "^4.1.1",
-    "mediabunny": "1.52.3"
+    "@fontsource-variable/google-sans-flex": "5.3.5",
+    "katex": "0.18.10",
+    "markdown-it": "14.3.3",
+    "mediabunny": "1.52.3",
+    "pele": "1.6.0"
   },
   "devDependencies": {
+    "@marp-team/marp-core": "5.0.2",
+    "@types/markdown-it": "14.2.0",
     "@types/node": "^20.0.0",
-    "@typescript-eslint/parser": "8.65.0",
+    "@typescript-eslint/parser": "8.75.0",
     "cross-env": "^10.1.0",
     "esbuild": "0.28.1",
     "eslint": "9.39.5",
-    "eslint-plugin-obsidianmd": "0.4.1",
-    "obsidian": "^1.7.2",
+    "eslint-plugin-obsidianmd": "0.6.0",
+    "obsidian": "1.16.0",
     "playwright-core": "1.58.2",
     "typescript": "^5.6.0",
-    "typescript-eslint": "8.65.0"
+    "typescript-eslint": "8.75.0"
+  },
+  "overrides": {
+    "eslint-plugin-n": "18.6.0"
   }
 }

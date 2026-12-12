@@ -187,16 +187,7 @@ export async function auditedRenderOffscreen(
   }
   const iframe = createEl("iframe");
   iframe.setAttribute("aria-hidden", "true");
-  iframe.setCssStyles({
-    position: "fixed",
-    left: "-99999px",
-    top: "0",
-    width: "1920px",
-    height: "1080px",
-    border: "0",
-    visibility: "hidden",
-    pointerEvents: "none",
-  });
+  iframe.className="achmage-measure-plane";
   activeDocument.body.appendChild(iframe);
   try {
     return await runAuditLoop(iframe, render, options);

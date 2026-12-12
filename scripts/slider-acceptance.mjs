@@ -243,7 +243,7 @@ try {
   });
   await writeFile(
     fixturePage,
-    `<!doctype html><html><body><script src="${pathToFileURL(fixtureBundle).href}"></script></body></html>`,
+    `<!doctype html><html><head><meta charset="utf-8"></head><body><script src="${pathToFileURL(fixtureBundle).href}"></script></body></html>`,
     "utf8"
   );
   assert.ok((await readFile(fixtureBundle, "utf8")).includes("sliderAcceptanceFixture"));

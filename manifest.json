@@ -1,9 +1,9 @@
 {
   "id": "achmage-slides-ultra",
-  "name": "Achmage Slides Ultra 1920 v5",
-  "version": "1.2.0",
+  "name": "Achmage Slides Ultra 1920",
+  "version": "2.0.0",
   "minAppVersion": "1.13.4",
-  "description": "Auto-render Markdown notes as layout-aware premium slides. Powered by Marp.",
+  "description": "Turn ordinary notes into offline presentations with automatic layouts, diagrams, search and MP4 export.",
   "author": "achmage",
   "authorUrl": "https://github.com/laguna821",
   "isDesktopOnly": true
