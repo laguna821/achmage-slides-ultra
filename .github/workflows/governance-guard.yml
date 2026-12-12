@@ -1,5 +1,7 @@
 name: Governance Guard
 
+# Keep this workflow metadata-only. Its Actions event policy must be scoped
+# to this file. Never check out a PR, run its code or interpolate its text.
 on:
   pull_request_target:
     types:
@@ -19,9 +21,10 @@ permissions:
 jobs:
   policy-integrity:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Require owner review for governance-core changes
-        uses: actions/github-script@v7
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const files = await github.paginate(github.rest.pulls.listFiles, {
