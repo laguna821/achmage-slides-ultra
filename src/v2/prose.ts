@@ -15,6 +15,10 @@ const shift =
 const finish =
   /^(?:따라서|결국|그래서|중요한 (?:건|것은)|정리하면|요컨대|결론적으로|즉[ ,]|therefore\b|in short\b)/i;
 const tail = /[?？][”’"')」』]*$/u;
+// A transcript reference belongs to its sentence, even if the preceding
+// punctuation would normally be a good page boundary.
+const timeReference =
+  /[（(][^()\n（）]{0,90}\b\d{1,2}:\d{2}:\d{2}\b[^()\n（）]{0,170}[)）]/gu;
 const sentenceEnd = /[.!?…。！？]+[”’"')」』\]]*(?:\s+|$)/gu;
 
 /** Use UTF-16 offsets for DOM ranges, graphemes only for the final emergency split.
@@ -28,6 +32,17 @@ function phrases(
   const doc = new DOMParser().parseFromString(html, "text/html");
   const p = doc.body.firstElementChild!;
   const text = p.textContent ?? "";
+  const references = Array.from(text.matchAll(timeReference), (m) => [
+    m.index,
+    m.index + m[0].length,
+  ]);
+  for (const m of text.matchAll(
+    /\b\d{1,2}:\d{2}:\d{2}(?:[~,–\-\s]+\d{1,2}:\d{2}:\d{2})+/gu,
+  )) {
+    references.push([m.index, m.index + m[0].length]);
+  }
+  const inReference = (k: number) =>
+    references.some(([a, b]) => k >= a && k < b);
   const ends = new Map<number, [Node, number]>();
   const walker = doc.createTreeWalker(p, NodeFilter.SHOW_TEXT);
   let n: Node | null,
@@ -42,6 +57,7 @@ function phrases(
       )) {
         const end = match.index + match[0].length;
         const k = offset + end;
+        if (inReference(k)) continue;
         ends.set(k, [n, end]);
         soft.add(k);
       }
@@ -111,6 +127,22 @@ function phrases(
     }
     const piece = p.cloneNode(false) as HTMLElement;
     piece.appendChild(node);
+    if (references.length) {
+      // Mark only text nodes. Never rewrite the HTML of a link or an attribute.
+      for (const t of Array.from(piece.childNodes)) {
+        if (t.nodeType !== Node.TEXT_NODE) continue;
+        const value = t.nodeValue ?? "";
+        let at = 0;
+        for (const m of value.matchAll(timeReference)) {
+          const span = doc.createElement("span");
+          span.className = "time-ref";
+          span.textContent = m[0];
+          t.before(doc.createTextNode(value.slice(at, m.index)), span);
+          at = m.index + m[0].length;
+        }
+        if (at) t.nodeValue = value.slice(at);
+      }
+    }
     const content = text.slice(a, b).trim();
     units.push({
       para,
@@ -228,13 +260,27 @@ export function prosePages(
       const a = join(part.slice(0, cut)),
         b = join(part.slice(cut));
       const contrast = part[cut].transition || paired > 0;
+      const left = measure(a);
+      const right = measure(b);
+      const continued = at > 0 && units[at - 1].para === first.para;
+      const pairedMode = /\d{1,2}:\d\d:\d\d/.test(a)
+        ? "reference"
+        : continued && left < right * 0.66
+          ? "continuation"
+          : left < right * 0.66
+            ? "thesis"
+            : left > right * 1.45 || /class="time-ref"/.test(a)
+              ? "afterword"
+              : continued
+                ? "continuation"
+                : "opening";
       const mode = closing
         ? "resolve"
         : question
           ? "ask"
           : contrast
             ? "contrast"
-            : "opening";
+            : pairedMode;
       choices.push(
         '<article class="prose ' +
           mode +

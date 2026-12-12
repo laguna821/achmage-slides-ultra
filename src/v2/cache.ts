@@ -5,7 +5,7 @@ import type { EditorEntry, FigurePatch } from "./edits";
 import type { Page } from "./layout";
 import type { Group } from "./source";
 
-const SCHEMA = "2.0.0-rc.6";
+const SCHEMA = "2.0.0-rc.7";
 const LIMIT = 80 * 1024 * 1024;
 interface Snapshot {
   id: string;

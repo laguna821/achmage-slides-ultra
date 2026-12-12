@@ -18,12 +18,12 @@ const bundle = await build({
     import { TYPOGRAPHIC_SCALES as scales } from './src/settings';
     import { validateEdit } from './src/v2/edits';
     import { inferDiagram } from './src/v2/atlas';
-    import { normalizeVideoDeckArtifact } from './src/video/videoArtifact';
+    import { auditVideoDeckArtifact, normalizeVideoDeckArtifact } from './src/video/videoArtifact';
     import { VideoFrameCompositor } from './src/video/videoCompositor';
     import { createVideoTimeline,sampleVideoTimeline } from './src/video/videoTimeline';
     import { encodeVideoToPartialFile } from './src/video/videoEncoder';
     import { clearLayoutCache } from './src/v2/cache';
-    Object.assign(window,{clearLayoutCache,setScene,choosePreset,sceneDefaults,compose,validateEdit,inferDiagram,migrate,defaults,scales,normalizeVideoDeckArtifact,VideoFrameCompositor,createVideoTimeline,sampleVideoTimeline,encodeVideoToPartialFile});`,
+    Object.assign(window,{auditVideoDeckArtifact,clearLayoutCache,setScene,choosePreset,sceneDefaults,compose,validateEdit,inferDiagram,migrate,defaults,scales,normalizeVideoDeckArtifact,VideoFrameCompositor,createVideoTimeline,sampleVideoTimeline,encodeVideoToPartialFile});`,
     resolveDir: process.cwd(),
   },
   plugins: [
@@ -467,6 +467,95 @@ try {
     "따라서 어떤 질문에 답하려는지 먼저 살펴야 한다. 이야기의 흐름에 따라 정보를 나누어 보여주는 것은 독자가 관찰한 순서와 자신의 해석을 구분할 시간을 마련하는 일이다.",
   ];
   const essay = prose.join("\n\n");
+  const entries = Array.from(
+    { length: 7 },
+    (_, i) =>
+      "항목" +
+      (i + 1) +
+      " " +
+      "긴 항목은 한눈에 읽을 수 있어야 한다. ".repeat(6).trim(),
+  );
+  const adjacency = [
+    "## 보고",
+    "### 일별 비교",
+    "|대상|결과|\n|---|---|\n|가|준비<br>검토|\n|나|`<br>`|\n|다|<br onclick=x>|\n|라|다음<br />행|",
+    "자료의 범위는 이번 달입니다.",
+    "### 실행 목록",
+    entries.map((t) => "- " + t).join("\n"),
+    "### 원문 코드",
+    "```txt\n<br>\n```",
+    "## 결론",
+    "설명을 먼저 확인해야 할까? " +
+      "같은 범위 안에서 두 가지 조건을 비교해 결정한다. ".repeat(5) +
+      "(기록 00:01:02~00:02:03)",
+    essay,
+  ].join("\n\n");
+  for (const defaultTheme of ["signature", "hallym", "spectrum", "bloom"]) {
+    await render(adjacency, {
+      defaultTheme,
+      autoDiagrams: false,
+      baseFontSize: 28,
+    });
+    const state = await inspect(() => {
+      const areas = [...document.querySelectorAll(".area")];
+      const linked = (name, sel) =>
+        areas.some(
+          (a) =>
+            a.querySelector("h3")?.textContent === name && a.querySelector(sel),
+        );
+      return {
+        headers: [
+          linked("일별 비교", "table"),
+          linked("실행 목록", ".tiles"),
+          linked("원문 코드", "pre"),
+        ],
+        rowBreaks: document.querySelectorAll("td br").length,
+        unsafe: !!document.querySelector("td [onclick]"),
+        literal: [...document.querySelectorAll("td code,pre code")].map((c) =>
+          c.textContent.trim(),
+        ),
+        foot: document.querySelector(".area table + .table-note")?.textContent,
+        entries: [...document.querySelectorAll(".item")].map((e) =>
+          e.textContent.trim(),
+        ),
+        sizes: [...document.querySelectorAll(".tiles")].map(
+          (e) => e.childElementCount,
+        ),
+        tone: document.querySelectorAll(
+          "[data-backdrop=tone] .scene-clip .scene",
+        ).length,
+        refs: [...document.querySelectorAll(".time-ref")].map(
+          (e) => e.textContent,
+        ),
+      };
+    });
+    assert.deepEqual(state.headers, [true, true, true]);
+    assert.equal(state.rowBreaks, 2);
+    assert.equal(state.unsafe, false);
+    assert.deepEqual(state.literal, ["<br>", "<br>"]);
+    assert.equal(state.foot, "자료의 범위는 이번 달입니다.");
+    assert.deepEqual(state.entries, entries);
+    assert.ok(
+      state.sizes.length > 1 && state.sizes.every((n) => n > 1),
+      state.sizes.join(","),
+    );
+    assert.ok(state.tone > 0);
+    assert.deepEqual(state.refs, ["(기록 00:01:02~00:02:03)"]);
+    const overflow = await page.evaluate(async () => {
+      const audit = await auditVideoDeckArtifact(async () => art, {
+        activeDocument: document,
+        vault: { getFiles: () => [] },
+        sourcePath: "demo.md",
+        maxPasses: 1,
+        shrinkMargin: 28,
+      });
+      return [audit.converged, audit.finalOverflowPx];
+    });
+    assert.deepEqual(overflow, [true, 0]);
+  }
+  console.log(
+    "Heading adjacency, table breaks and source note, balanced list, transcript, full frame audit OK",
+  );
   for (const baseFontSize of [16, 28, 40]) {
     const n = await render(essay, { baseFontSize, defaultTheme: "hallym" });
     assert.ok(n >= 4);
@@ -692,6 +781,87 @@ try {
     );
     assert.equal(await p.locator('[data-backdrop="material"]').count(), 1);
     assert.equal(await p.locator('[data-backdrop="data"]').count(), 2);
+    const entrance = await p.evaluate(() => {
+      const key = (key) =>
+        document.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      const count = () => document.querySelectorAll(".entry-fx").length;
+      key("ArrowRight");
+      const card = document.querySelector(".slide:not([hidden])");
+      const marks = card.querySelectorAll(".entry-fx path");
+      const bounds = () =>
+        Array.from(card.querySelectorAll(".item"), (e) =>
+          e.getBoundingClientRect().toJSON(),
+        );
+      const before = bounds(),
+        rule = marks[0],
+        animation = rule?.getAnimations()[0];
+      if (!animation) throw Error("No page entry on keyboard navigation");
+      animation.pause();
+      animation.currentTime = 65;
+      const first = parseFloat(getComputedStyle(rule).strokeDashoffset);
+      animation.currentTime = 335;
+      const second = parseFloat(getComputedStyle(rule).strokeDashoffset);
+      const stable = JSON.stringify(before) === JSON.stringify(bounds());
+      const outside =
+        !card.querySelector(".sheet .entry-fx") &&
+        getComputedStyle(rule.ownerSVGElement).pointerEvents === "none";
+      const stage = document.getElementById("stage");
+      for (const [type, clientX] of [
+        ["pointerdown", 730],
+        ["pointerup", 300],
+      ])
+        stage.dispatchEvent(
+          new PointerEvent(type, {
+            pointerType: "touch",
+            clientX,
+            clientY: 350,
+            bubbles: true,
+          }),
+        );
+      const bars = Array.from(
+        document.querySelectorAll(".slide:not([hidden]) .track i"),
+        (bar) => bar.getAnimations().length,
+      );
+      const old = card.querySelectorAll(".entry-fx").length;
+      key("ArrowRight");
+      key("ArrowLeft");
+      key("Home");
+      return {
+        follow: first > second,
+        stable,
+        outside,
+        bars,
+        old,
+        single: count(),
+        marks: marks.length,
+      };
+    });
+    assert.deepEqual(entrance, {
+      follow: true,
+      stable: true,
+      outside: true,
+      bars: [1, 1, 1],
+      old: 0,
+      single: 1,
+      marks: defaultTheme === "hallym" ? 12 : 6,
+    });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await p.waitForFunction(() => !document.querySelector(".entry-fx"));
+    assert.equal(
+      await p.evaluate(() => {
+        document.getElementById("next").click();
+        document.getElementById("prev").click();
+        return document.querySelectorAll(".entry-fx").length;
+      }),
+      0,
+    );
+    await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.waitForTimeout(590);
     await page.screenshot({ path: "build/v2/" + defaultTheme + "-cover.png" });
     await page.mouse.move(720, 897);
@@ -783,6 +953,17 @@ try {
   assert.match(
     await inspect(() => document.querySelector("pre").textContent),
     /not a diagram/,
+  );
+  await render(sample, { defaultTheme: "spectrum", motion: "reduce" });
+  assert.equal(
+    await inspect(() => {
+      document.getElementById("next").click();
+      return document.querySelectorAll(".entry-fx").length;
+    }),
+    0,
+  );
+  console.log(
+    "Four live motion styles, key/gesture entry, bars, stable geometry, cancellation and reduced motion OK",
   );
   await render(sample, { defaultTheme: "spectrum" }, "지역의 변화");
   const geometry = () =>
@@ -957,7 +1138,15 @@ try {
           });
           const cleared = await run(revised, { baseFontSize: 38 });
           const restored = await run(revised, { baseFontSize: 38 });
-          return { base, display, partial, resized, disabled, cleared, restored };
+          return {
+            base,
+            display,
+            partial,
+            resized,
+            disabled,
+            cleared,
+            restored,
+          };
         },
         { repeat, table },
       );

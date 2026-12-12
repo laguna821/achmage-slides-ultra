@@ -200,6 +200,27 @@ export async function paginate(
         if (held) commit(held);
         held = "";
       }
+      // Move trailing headings with the block they introduce. Compare parsed
+      // siblings because HTML entities can change length on serialization.
+      function carryHeading() {
+        if (!held) return;
+        const body = fragment(doc, held);
+        let tail = "";
+        while (body.lastElementChild?.matches("h1,h2,h3,h4,h5,h6,.headline")) {
+          const last = body.lastElementChild;
+          tail = last.outerHTML + tail;
+          last.remove();
+        }
+        if (
+          tail &&
+          trial(tail + pending) &&
+          (!body.children.length || trial(body.innerHTML))
+        ) {
+          held = body.children.length ? body.innerHTML : "";
+          pending = tail + pending;
+        }
+        flush();
+      }
       // A pathological paragraph may contain nested formatting. Clone DOM ranges at
       // grapheme boundaries. Markup on both sides remains balanced, even inside links.
       function split(html: string, kind: FrameKind = "body") {
@@ -286,18 +307,38 @@ export async function paginate(
         keep = false,
       ) {
         let at = 0;
-        flush();
+        carryHeading();
         while (at < total) {
-          const n = prefix(Math.min(limit, total - at), (n) =>
-            trial(pending + make(at, n)),
-          );
-          if (!n && pending) {
-            commit(pending);
-            pending = "";
-            continue;
+          const remaining = total - at;
+          const cap = Math.min(limit, remaining);
+          const fits = (n: number) => trial(pending + make(at, n));
+          // Card height is not monotone in item count. A third column can
+          // make six items shorter than five. Search this small set directly.
+          let n = keep ? cap : prefix(cap, fits);
+          if (keep) {
+            while (n && !fits(n)) n--;
+            if (n && remaining > n && remaining <= 2 * limit) {
+              for (let k = Math.ceil(remaining / 2); k < n; k++) {
+                if (fits(k) && trial(make(at + k, remaining - k))) {
+                  n = k;
+                  break;
+                }
+              }
+            }
           }
+          if (
+            (keep || kind === "dense") &&
+            n > 2 &&
+            remaining === n + 1 &&
+            fits(n - 1) &&
+            trial(make(at + n - 1, 2))
+          )
+            n--;
           if (!n) {
-            split(atom(at), kind);
+            const first = atom(at);
+            if (trial(pending + first)) commit(pending + first, kind);
+            else split(pending + first, kind);
+            pending = "";
             at++;
             continue;
           }
@@ -312,15 +353,29 @@ export async function paginate(
         const cards = (at: number, n: number) => {
           const part = b.items.slice(at, at + n);
           const weights = part.map((v) => Math.max(1, width(v) / d.base));
-          const flat =
-            !s.tier2Layouts || n === 1 || weights.some((w) => w > 120);
-          const spec = flat ? part.map(() => 12) : spans(n, weights, d.h);
+          const flat = !s.tier2Layouts || n === 1;
+          const labeled = part.every((v) => /^<strong>/.test(v));
+          const entries =
+            !flat &&
+            (weights.some((w) => w > 100) ||
+              (labeled && Math.max(...weights) > 58));
+          const columns =
+            entries && n >= 4 && n % 2 === 0 && Math.max(...weights) < 106;
+          const spec = entries
+            ? part.map(() => (columns ? 6 : 12))
+            : flat
+              ? part.map(() => 12)
+              : spans(n, weights, d.h);
           const ordered = b.start !== null;
           const brief = !flat && n <= 5 && weights.every((w) => w < 44);
           const mode = flat
             ? "flat"
-            : (brief ? "brief " : "") + (ordered ? "steps" : "");
-          return (
+            : entries
+              ? "entries" +
+                (ordered ? " ordered" : "") +
+                (labeled ? " labeled" : "")
+              : (brief ? "brief " : "") + (ordered ? "steps" : "");
+          const tiles =
             '<div class="tiles ' +
             mode +
             '" role="list">' +
@@ -328,6 +383,7 @@ export async function paginate(
               .map((item, i) => {
                 const strong =
                   !flat &&
+                  !entries &&
                   !ordered &&
                   i === weights.indexOf(Math.max(...weights)) &&
                   n <= 5;
@@ -343,26 +399,45 @@ export async function paginate(
                   '" style="--span:' +
                   spec[i] +
                   '">' +
-                  item +
+                  (flat || entries
+                    ? item
+                    : '<div class="item-copy">' + item + "</div>") +
                   "</div>"
                 );
               })
               .join("") +
-            "</div>"
-          );
+            "</div>";
+          return tiles;
         };
+        const limit = !s.tier2Layouts
+          ? 22
+          : b.items.length >= 6 &&
+              !b.items.every((v) => v.startsWith("<strong>")) &&
+              b.items.reduce((sum, v) => sum + width(v), 0) / b.items.length >
+                Math.min(d.width * 1.2, d.base * 66)
+            ? 4
+            : 12;
         if (
-          b.items.length <= 12 &&
+          b.items.length <= Math.min(12, limit) &&
           trial(held + pending + cards(0, b.items.length))
         ) {
-          held += pending + cards(0, b.items.length);
+          const content = cards(0, b.items.length);
+          const feature = content.replace(
+            "tiles entries",
+            "tiles entries feature",
+          );
+          held +=
+            pending +
+            (content !== feature && trial(held + pending + feature)
+              ? feature
+              : content);
           pending = "";
           return;
         }
         sequence(
           b.items.length,
           cards,
-          s.tier2Layouts ? 12 : 22,
+          limit,
           "body",
           (i) =>
             '<div class="long-item">' +
@@ -372,8 +447,11 @@ export async function paginate(
           true,
         );
       }
-      async function table(b: Extract<Block, { kind: "table" }>, id: string) {
-        flush();
+      async function table(
+        b: Extract<Block, { kind: "table" }>,
+        id: string,
+        after?: Block,
+      ) {
         const count = b.head.length;
         // Column widths are pinned for EVERY continuation of a given panel.
         const cap = Math.max(2, Math.floor(d.width / (d.base * 4.6)));
@@ -392,6 +470,7 @@ export async function paginate(
           panels.push(cols);
         }
         let graph = s.autoChart !== false ? chart(b.head, b.rows, id) : "";
+        if (graph || panels.length > 1) carryHeading();
         if (graph) {
           const entry = await book.add(
             { family: "bar", labels: b.rows.map((r) => plain(r[0])) },
@@ -457,6 +536,68 @@ export async function paginate(
               "</tbody></table>"
             );
           };
+          if (!graph && panels.length === 1) {
+            const footer =
+              after?.kind === "flow" &&
+              (paragraph(after) ||
+                /^<p><strong>[^<]+<\/strong><br>/.test(after.html)) &&
+              !infer(after) &&
+              plain(after.html).length <= 180 &&
+              width(after.html) <= d.width * 3.15
+                ? '<div class="table-note">' + after.html + "</div>"
+                : "";
+            if (b.rows.length <= 18) {
+              const data = markup(0, b.rows.length);
+              // If the whole group cannot fit, retry with the trailing
+              // heading separated from preceding content before paginating.
+              const allowPreface =
+                footer &&
+                trial(data + footer) &&
+                /<p>/.test(held) &&
+                !/<\/h[1-6]>$/.test(held);
+              for (let attempt = 0; attempt < 2; attempt++) {
+                if (attempt) {
+                  if (!held) break;
+                  // Give a real introduction its own composition if that keeps
+                  // the table and its source note on the same page.
+                  if (
+                    allowPreface &&
+                    !/<(?:table|pre)|class="tiles/.test(held)
+                  ) {
+                    const preface = '<div class="preface">' + held + "</div>";
+                    if (trial(preface)) held = preface;
+                  }
+                  carryHeading();
+                }
+                for (const note of footer
+                  ? !attempt && allowPreface
+                    ? [footer]
+                    : [footer, ""]
+                  : [""]) {
+                  for (const scale of s.tier3BodyPolishing
+                    ? ["spacious", "comfortable", ""]
+                    : [""]) {
+                    const candidate =
+                      held +
+                      pending +
+                      (scale
+                        ? data.replace(
+                            "<table ",
+                            '<table class="' + scale + '" ',
+                          )
+                        : data) +
+                      note;
+                    if (trial(candidate)) {
+                      commit(candidate, "dense");
+                      held = pending = "";
+                      return !!note;
+                    }
+                  }
+                }
+              }
+            }
+            carryHeading();
+          }
           if (graph) {
             const pair =
               pending +
@@ -474,7 +615,12 @@ export async function paginate(
             const empty = pending + markup(0, 0);
             pending = "";
             if (trial(empty)) commit(empty, "dense");
-            else split(b.head.map((h) => "<p>" + h + "</p>").join(""), "dense");
+            else
+              split(
+                empty.replace(/<table[\s\S]+$/, "") +
+                  b.head.map((h) => "<p>" + h + "</p>").join(""),
+                "dense",
+              );
           }
           sequence(
             b.rows.length,
@@ -537,7 +683,7 @@ export async function paginate(
       ) {
         const spec = infer(b);
         if (!spec) return false;
-        flush();
+        carryHeading();
         const entry = await book.add(spec, g.heading, b.html, pages.length);
         if (entry.hidden) return false;
         const caption = '<div class="evidence">' + b.html + "</div>";
@@ -607,14 +753,9 @@ export async function paginate(
         }
         const layouts = prosePages(parts, width, d.base, d.width);
         for (const choices of layouts) {
-          let choice = choices.find((c) => trial(pending + c));
-          if (!choice && pending) {
-            commit(pending);
-            pending = "";
-            choice = choices.find(trial);
-          }
+          const choice = choices.find((c) => trial(pending + c));
           if (choice) commit(pending + choice);
-          else split(choices[choices.length - 1]);
+          else split(pending + choices[choices.length - 1]);
           pending = "";
         }
       }
@@ -622,7 +763,14 @@ export async function paginate(
         const b = g.blocks[i];
         const id = "g" + group + "b" + i;
         if (b.kind === "table") {
-          await table(b, id);
+          if (
+            await table(
+              b,
+              id,
+              paragraph(g.blocks[i + 2]) ? undefined : g.blocks[i + 1],
+            )
+          )
+            i++;
           continue;
         }
         if (b.kind === "list") {
@@ -630,7 +778,7 @@ export async function paginate(
           continue;
         }
         if (b.kind === "code") {
-          flush();
+          carryHeading();
           if (b.lang === "pele" || b.lang === "mermaid") {
             const entry = await book.add(
               { family: "mermaid", code: b.text, labels: [] },
@@ -687,9 +835,44 @@ export async function paginate(
           sequence(lines.length, pre, 80, "dense", (at) => pre(at, 1));
           continue;
         }
+        const subheading = /^<h[1-6]>/.test(b.html);
+        if (subheading && held && !/<\/h[1-6]>$/.test(held) && s.tier2Layouts)
+          flush();
+        if (
+          s.proseLayout !== false &&
+          /^<p><strong>[^<]+<\/strong><br>/.test(b.html)
+        ) {
+          const facts = [];
+          for (const v of g.blocks.slice(i, i + 3)) {
+            if (
+              v.kind !== "flow" ||
+              !/^<p><strong>[^<]+<\/strong><br>/.test(v.html)
+            )
+              break;
+            facts.push("<div>" + v.html + "</div>");
+          }
+          const panel =
+            '<article class="prose facts">' + facts.join("") + "</article>";
+          if (facts.length > 1 && trial(held + pending + panel)) {
+            commit(held + pending + panel);
+            held = pending = "";
+            i += facts.length - 1;
+            continue;
+          }
+        }
         if (paragraph(b)) {
           if (await illustrate(b, id)) continue;
-          if (s.proseLayout !== false) {
+          const beforeTable =
+            g.blocks[i + 1]?.kind === "table" &&
+            width(b.html) <= d.width * 3.15;
+          if (
+            beforeTable &&
+            held &&
+            !/<\/h[1-6]>$/.test(held) &&
+            width(held) > d.width * 1.6
+          )
+            flush();
+          if (!beforeTable && s.proseLayout !== false) {
             const parts = [b.html];
             let end = i + 1;
             while (
@@ -701,6 +884,24 @@ export async function paginate(
                 (g.blocks[end] as Extract<Block, { kind: "flow" }>).html,
               );
               end++;
+            }
+            if (
+              s.tier3BodyPolishing &&
+              parts.length === 2 &&
+              /^<p><em>[^<]+<\/em><\/p>$/.test(parts[0])
+            ) {
+              const profile =
+                '<article class="prose profile"><div>' +
+                parts[0] +
+                "</div><div>" +
+                parts[1] +
+                "</div></article>";
+              if (trial(held + pending + profile)) {
+                commit(held + pending + profile);
+                held = pending = "";
+                i = end - 1;
+                continue;
+              }
             }
             const total = parts.reduce((sum, html) => sum + width(html), 0);
             if (
@@ -719,10 +920,11 @@ export async function paginate(
           width(b.html) < d.width * 2.4;
         const large = '<div class="lead">' + b.html + "</div>";
         const html = lead && trial(pending + large) ? large : b.html;
-        if (held && !trial(held + html)) flush();
+        if (held && !trial(held + html)) carryHeading();
         if (pending && !trial(pending + html)) {
-          commit(pending);
+          split(pending + html);
           pending = "";
+          continue;
         }
         if (!trial(html)) split(html);
         else {

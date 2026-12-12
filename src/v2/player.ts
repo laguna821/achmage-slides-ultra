@@ -212,7 +212,213 @@ function installPlayer(
       );
     });
   }
+  // Animate a separate layer in slide coordinates. Nothing is added to the
+  // measured sheet, saved edits, cache, print tree or export artifact.
+  const canAnimate = () => !reduce && !motion.matches && !doc.hidden;
+  let overlay: SVGSVGElement | undefined;
+  const entrances = new Set<Animation>();
+  let generation = 0;
+  function stopEntry() {
+    generation++;
+    for (const a of entrances) a.cancel();
+    entrances.clear();
+    overlay?.remove();
+    overlay = undefined;
+  }
+  function entry(index: number) {
+    if (!canAnimate()) return;
+    const sheet = slides[index],
+      card = cards[index],
+      version = generation;
+    const brand = doc.body.dataset.brand!;
+    const academy = brand === "hallym",
+      bloom = brand === "bloom";
+    const colors = bloom
+      ? ["#ff8736", "#ff287a", "#a54cf7"]
+      : energy
+        ? ["#46ffef", "#339fff", "#ce61ff"]
+        : academy
+          ? ["#00cabb", "#009dba", "#137ce0"]
+          : ["#0aa594", "#35d4be", "#437fcd"];
+    function draw() {
+      if (version !== generation || index !== current || !canAnimate()) return;
+      const box = sheet.getBoundingClientRect();
+      if (!box.width || !box.height) return;
+      const sx = 1920 / box.width,
+        sy = 1080 / box.height;
+      const ns = "http://www.w3.org/2000/svg";
+      const layer = doc.createElementNS(ns, "svg");
+      layer.classList.add("entry-fx");
+      layer.setAttribute("aria-hidden", "true");
+      layer.setAttribute("viewBox", "0 0 1920 1080");
+      const gradient = doc.createElementNS(ns, "linearGradient");
+      gradient.id = "asu-entry-gradient";
+      // A horizontal rule has a zero-height bounding box. Use the slide as
+      // the gradient coordinate system so the rule remains visible.
+      gradient.setAttribute("gradientUnits", "userSpaceOnUse");
+      gradient.setAttribute("x2", "1920");
+      colors.forEach((value, i) => {
+        const stop = doc.createElementNS(ns, "stop");
+        stop.setAttribute("stop-color", value);
+        stop.setAttribute("offset", String(i / 2));
+        gradient.appendChild(stop);
+      });
+      layer.appendChild(gradient);
+      overlay = layer;
+      card.appendChild(layer);
+      const play = (anim: Animation) => {
+        entrances.add(anim);
+        anim.onfinish = () => {
+          entrances.delete(anim);
+          if (version === generation && !entrances.size) {
+            layer.remove();
+            overlay = undefined;
+          }
+        };
+      };
+      function stroke(
+        path: string,
+        delay: number,
+        width: number,
+        color = "url(#asu-entry-gradient)",
+        duration = energy ? 1120 : 920,
+      ) {
+        const line = doc.createElementNS(ns, "path");
+        line.setAttribute("d", path);
+        line.setAttribute("pathLength", "1");
+        line.setAttribute("fill", "none");
+        line.setAttribute("stroke", color);
+        line.setAttribute("stroke-width", String(width));
+        line.setAttribute("stroke-dasharray", "1 1");
+        line.setAttribute("stroke-linecap", academy ? "square" : "round");
+        line.setAttribute("opacity", "0");
+        layer.appendChild(line);
+        play(
+          line.animate(
+            [
+              { strokeDashoffset: "1", opacity: 0, offset: 0 },
+              { strokeDashoffset: ".86", opacity: 1, offset: 0.1 },
+              { strokeDashoffset: "0", opacity: 0.98, offset: 0.63 },
+              { strokeDashoffset: "0", opacity: 0, offset: 1 },
+            ],
+            { duration, delay, easing: "cubic-bezier(.23,.55,.34,1)" },
+          ),
+        );
+      }
+      const candidates = Array.from(
+        sheet.querySelectorAll<HTMLElement>(
+          ".hero,.headline,.preface>h3,.area>h3,.item,.bar,.diagram,.prose>div,.evidence,table,pre,.lead,blockquote,.table-note",
+        ),
+      ).filter(
+        (e) => !e.closest(".item .item,.item table,.item pre,.item blockquote"),
+      );
+      if (!candidates.length)
+        candidates.push(
+          ...Array.from(sheet.querySelectorAll<HTMLElement>(".area>*")),
+        );
+      const targets = candidates.slice(0, 16);
+      for (const [i, item] of targets.entries()) {
+        const r = item.getBoundingClientRect();
+        const x = (r.left - box.left) * sx,
+          y = (r.top - box.top) * sy,
+          w = r.width * sx,
+          h = r.height * sy;
+        if (!w || !h) continue;
+        const delay = i * Math.min(115, 480 / Math.max(1, targets.length - 1));
+        const cover = item.classList.contains("hero"),
+          table = item.matches("table");
+        const bar = item.querySelector<HTMLElement>(".track i");
+        if (item.classList.contains("bar") && bar) {
+          const zero = item.querySelector<HTMLElement>(".track b");
+          const origin =
+            zero && parseFloat(bar.style.left) < parseFloat(zero.style.left)
+              ? "right center"
+              : "left center";
+          play(
+            bar.animate(
+              [
+                { transform: "scaleX(0)", transformOrigin: origin },
+                { transform: "scaleX(1)", transformOrigin: origin },
+              ],
+              {
+                duration: 770,
+                delay,
+                fill: "backwards",
+                easing: "cubic-bezier(.2,.78,.21,1)",
+              },
+            ),
+          );
+          continue;
+        }
+        const bottom = Math.min(1046, y + h + (cover ? 26 : 8));
+        const end = x + w;
+        if (cover || item.matches(".headline,h3") || table) {
+          const at = table
+            ? y +
+              (item.querySelector("thead")?.getBoundingClientRect().height ??
+                0) *
+                sy
+            : bottom;
+          stroke("M" + x + " " + at + " H" + end, delay, energy ? 7 : 6);
+          if (academy) {
+            stroke(
+              "M" + x + " " + (at + 8) + " H" + (x + w * 0.38),
+              delay + 90,
+              4,
+              "#00b5ad",
+            );
+          } else if (cover && energy) {
+            stroke(
+              bloom
+                ? "M1150 1090 Q1610 712 1470 476 T1840 -20"
+                : "M1210 1090 C1480 470 1640 860 1850 -30",
+              80,
+              7,
+            );
+            stroke("M1380 1100 Q1490 690 1740 510 T1930 20", 145, 3, colors[0]);
+          }
+          continue;
+        }
+        if (energy) {
+          const pad = 6,
+            a = x - pad,
+            b = y - pad,
+            u = end + pad,
+            v = y + h + pad;
+          const rad = Math.min(bloom ? 39 : 23, h / 3, w / 3);
+          stroke(
+            `M${a + rad} ${b} H${u - rad} Q${u} ${b} ${u} ${b + rad} V${v - rad}
+             Q${u} ${v} ${u - rad} ${v} H${a + rad} Q${a} ${v} ${a} ${v - rad}
+             V${b + rad} Q${a} ${b} ${a + rad} ${b}`,
+            delay,
+            6,
+          );
+        } else if (academy) {
+          stroke("M" + x + " " + bottom + " H" + end, delay, 6, "#0073c8");
+          stroke(
+            "M" + x + " " + bottom + " H" + (x + w * 0.46),
+            delay + 92,
+            6,
+            "#00c1af",
+          );
+        } else {
+          stroke(
+            `M${x - 6} ${y} V${bottom - 16} Q${x - 6} ${bottom} ${x + 10} ${bottom} H${x + w * 0.78}`,
+            delay,
+            5,
+          );
+        }
+      }
+      if (!entrances.size) {
+        layer.remove();
+        overlay = undefined;
+      }
+    }
+    if (doc.fonts.status === "loading") void doc.fonts.ready.then(draw);
+    else draw();
+  }
   function go(to: number) {
+    stopEntry();
     doc.dispatchEvent(new Event("pagechange"));
     current = Math.max(0, Math.min(slides.length - 1, to));
     cards.forEach((c, i) => {
@@ -223,20 +429,7 @@ function installPlayer(
     status();
     if (reading) stage.scrollTop = cards[current].offsetTop;
     else stage.scrollTop = 0;
-    if (moving()) {
-      slides[current]
-        .querySelectorAll(".scene,.headline:where(div),.item,.bar,.hero")
-        .forEach((e, i) => {
-          if (i < 18)
-            e.animate(
-              [
-                { filter: "saturate(1.8) brightness(1.2)", opacity: 0.78 },
-                { filter: "none", opacity: 1 },
-              ],
-              { duration: 410, delay: i * 35, easing: "ease-out" },
-            );
-        });
-    }
+    entry(current);
   }
   el("prev").onclick = () => go(current - 1);
   el("next").onclick = () => go(current + 1);
@@ -260,7 +453,8 @@ function installPlayer(
         stage.scrollTop +
         Math.min(stage.clientHeight / 2, cards[0].clientHeight / 2);
       const n = cards.findIndex((c) => c.offsetTop + c.clientHeight > y);
-      if (n >= 0) {
+      if (n >= 0 && n !== current) {
+        stopEntry();
         current = n;
         status();
       }
@@ -509,12 +703,13 @@ function installPlayer(
   const fx = el("fx");
   let timer = 0;
   function clear() {
+    stopEntry();
     fx.style.removeProperty("opacity");
     for (const a of doc.getAnimations()) a.cancel();
   }
   function setMotion() {
     doc.body.classList.toggle("active", moving());
-    if (!moving()) clear();
+    if (!canAnimate()) clear();
   }
   motion.addEventListener("change", setMotion);
   doc.addEventListener("visibilitychange", setMotion);
@@ -600,6 +795,13 @@ export function player(
 body{margin:0;background:#0c1220;color:#f4f7ff;display:grid;height:100dvh;grid-template-rows:minmax(0,1fr) auto;overflow:hidden;font:15px 'Pretendard Variable',sans-serif}
 #stage{position:relative;overflow:auto;outline:none}
 .slide{position:relative;margin:auto;width:var(--w);height:var(--h);overflow:hidden}
+.entry-fx{position:absolute;inset:0;pointer-events:none;z-index:2;width:100%;height:100%}
+body[data-brand="spectrum"] .entry-fx{filter:drop-shadow(0 0 10px #309fff) drop-shadow(0 0 22px #7453ffab)}
+body[data-brand="bloom"] .entry-fx{filter:drop-shadow(0 0 9px #ff5388) drop-shadow(0 0 18px #ff894aad)}
+body[data-brand="bloom"] #fx{background:radial-gradient(circle,transparent 7%,#ffbf5770 20%,#ff579a59 34%,#a35bff2b 50%,transparent 69%)}
+body[data-brand="bloom"] #fx i{background:linear-gradient(90deg,#ffbf56,#ff3581)}
+@media print{.entry-fx,#fx{display:none!important}}
+@media(prefers-reduced-motion:reduce){.entry-fx,#fx{display:none!important}}
 .slide>.sheet{transform-origin:0 0;transform:scale(var(--scale))}
 #stage:not(.reading){display:flex;align-items:safe center}
 .reading .slide{margin-bottom:14px}

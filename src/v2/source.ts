@@ -98,6 +98,16 @@ export async function parseNote(
     linkify: false,
     typographer: false,
   });
+  // Permit only a bare break token. Keep HTML disabled, including attributes,
+  // and leave escaped text, inline code and fenced code to Markdown-it.
+  md.inline.ruler.before("html_inline", "bare-break", (state, silent) => {
+    if (state.src[state.pos] !== "<") return false;
+    const br = /^<br[ \t]*\/?>/i.exec(state.src.slice(state.pos));
+    if (!br) return false;
+    if (!silent) state.push("hardbreak", "br", 0);
+    state.pos += br[0].length;
+    return true;
+  });
   md.inline.ruler.before("link", "vault-link", (state, silent) => {
     const match = /^(!?)\[\[([^\]\n|]+)(?:\|([^\]\n]+))?\]\]/.exec(
       state.src.slice(state.pos),

@@ -29,6 +29,10 @@
 | R-022 | `all-slide-material` | 모든 슬라이드의 배경과 대비 | complete | 2026-12-12 | 2027-03-12 | [open](reports/R-022.md) |
 | R-023 | `avoid-orphan-subheads` | 장문에서 소제목과 짧은 문단 연결 | complete | 2026-12-12 | 2027-03-12 | [open](reports/R-023.md) |
 | R-024 | `brand-responses` | 테마별 조작 피드백 | complete | 2026-12-12 | 2027-03-12 | [open](reports/R-024.md) |
+| R-025 | `measured-adjacency` | 소제목과 표·목록의 묶음 배치 | complete | 2026-12-12 | 2027-03-12 | [open](reports/R-025.md) |
+| R-026 | `readable-prose-and-entries` | 긴 설명과 발언 시각의 시각적 위계 | complete | 2026-12-12 | 2027-03-12 | [open](reports/R-026.md) |
+| R-027 | `video-bounds` | 영상 배경 확대와 본문 경계 분리 | complete | 2026-12-12 | 2027-03-12 | [open](reports/R-027.md) |
+| R-028 | `live-presentation-motion` | 테마별 발표 전환과 동작 줄이기 | complete | 2026-12-12 | 2027-03-12 | [open](reports/R-028.md) |
 <!-- research-register:end -->
 
 자동 생성 구간은 직접 수정하지 않는다. 보고서 frontmatter를 수정한 뒤 `npm run research:sync`를 실행한다.
