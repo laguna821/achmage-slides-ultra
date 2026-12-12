@@ -36,6 +36,7 @@
 | R-029 | `component-choreography` | 실제 부품의 조립과 입력 반응 | complete | 2026-12-12 | 2027-03-12 | [open](reports/R-029.md) |
 | R-030 | `community-v2-promotion` | 커뮤니티 2.0.0 배포와 기본 브랜치 전환 | complete | 2026-12-12 | 2027-03-12 | [open](reports/R-030.md) |
 | R-031 | `governance-guard-actions-event-policy` | 공개 저장소의 독립 소유자 검사와 Actions 이벤트 정책 | complete | 2026-12-12 | 2027-01-12 | [open](reports/R-031.md) |
+| R-032 | `kiat-release-showcase-asset-boundary` | 회의록으로 보는 2.0 공개 데모와 설치 파일 검증 | complete | 2026-12-12 | 2027-01-12 | [open](reports/R-032.md) |
 <!-- research-register:end -->
 
 자동 생성 구간은 직접 수정하지 않는다. 보고서 frontmatter를 수정한 뒤 `npm run research:sync`를 실행한다.
