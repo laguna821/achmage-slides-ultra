@@ -290,7 +290,7 @@ const metafile = JSON.parse(readFileSync(metafilePath, "utf8"));
 const packageJson = JSON.parse(readFileSync(packagePath, "utf8"));
 const packageLock = JSON.parse(readFileSync(packageLockPath, "utf8"));
 const notices = readFileSync(noticesPath, "utf8");
-const mplLicense = readFileSync(mplPath, "utf8");
+const mplLicense = readFileSync(mplPath, "utf8").replace(/\r\n/g, "\n");
 const mediabunnyLock = packageLock.packages?.["node_modules/mediabunny"];
 const expectedMediabunnyIntegrity =
   "sha512-rMGwH5fykDCSA55LG9aWkE433wwHrycq3J5mRf+djBnHBZzmJGvIwg6Qfcfr4rRkzkmrdmewxQozLkOM1H1C6Q==";
@@ -418,10 +418,13 @@ if (result.css.browserRangeSelectors > result.css.browserRangeMaximum) {
   );
 }
 if (result.bundleTokens.evalCalls !== 1) failures.push("expected exactly one eval call");
-if (result.bundleTokens.newFunction !== 1) failures.push("expected exactly one new Function");
-if (result.bundleTokens.requireFs !== 2) failures.push("expected exactly two audited fs/fs-promises requires");
-if (result.bundleTokens.base64Calls !== 6) {
-  failures.push("expected exactly six audited base64 encode/decode calls");
+// 2.0 removed Marp from production. Audit loop uses a single fixed expression.
+// FS access belongs to the video transaction. Base64 is used for local images,
+// background images, raster SVG and video artifact resource decode and encode.
+if (result.bundleTokens.newFunction !== 0) failures.push("unexpected new Function");
+if (result.bundleTokens.requireFs !== 1) failures.push("expected exactly one audited fs/promises require");
+if (result.bundleTokens.base64Calls !== 5) {
+  failures.push("expected exactly five audited base64 encode/decode calls");
 }
 if (!result.videoDependency.exactMediabunny || !result.videoDependency.exactMediabunnyLock) {
   failures.push("expected exact production dependency and lock integrity for mediabunny@1.52.3");

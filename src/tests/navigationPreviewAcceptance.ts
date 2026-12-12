@@ -48,7 +48,7 @@ type PreviewHarnessView = {
   };
   plugin: {
     renderer: {
-      render(): { html: string; slideCount: number };
+      renderMeasured(): Promise<{ html: string; slideCount: number }>;
     };
   };
   iframe: HTMLIFrameElement | null;
@@ -98,7 +98,7 @@ async function mountPreviewTitleFixture(): Promise<void> {
   };
   harness.plugin = {
     renderer: {
-      render: () => {
+      renderMeasured: async () => {
         renderCalls += 1;
         return {
           html: "<!doctype html><html><body data-preview-rendered=\"true\"></body></html>",

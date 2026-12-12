@@ -40,6 +40,7 @@ export class VideoExportModal extends Modal {
   private validationEl: HTMLElement | null = null;
   private errorEl: HTMLElement | null = null;
   private running = false;
+  private direction:HTMLInputElement|null=null;
   private status: VideoExportStatus | null = null;
   private lastProgress = 0;
 
@@ -62,7 +63,7 @@ export class VideoExportModal extends Modal {
       event.preventDefault();
       const holdSeconds = this.readValidHoldSeconds();
       if (holdSeconds === null || this.running) return;
-      void this.service.start(this.file, holdSeconds, this);
+      void this.service.start(this.file, holdSeconds, this, this.direction?.checked===true);
     });
 
     form.createEl("p", {
@@ -85,6 +86,8 @@ export class VideoExportModal extends Modal {
     }
 
     const options = form.createDiv("achmage-video-options");
+    const mode=form.createEl("label",{text:"Automatic choreography for Energy presets "});
+    this.direction=mode.createEl("input",{attr:{type:"checkbox"}});
     const holdId = "achmage-video-hold-seconds";
     options.createEl("label", {
       text: "Seconds per slide",
@@ -159,6 +162,7 @@ export class VideoExportModal extends Modal {
   }
 
   onClose(): void {
+    this.direction=null;
     this.holdInput = null;
     this.exportButton = null;
     this.cancelButton = null;
@@ -225,6 +229,7 @@ export class VideoExportModal extends Modal {
 
   private renderState(): void {
     const status = this.status;
+    if(this.direction)this.direction.disabled=this.running;
     if (this.holdInput) this.holdInput.disabled = this.running;
     this.validateInput();
     if (this.cancelButton) {

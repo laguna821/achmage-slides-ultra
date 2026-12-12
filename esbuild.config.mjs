@@ -1,27 +1,31 @@
 import esbuild from "esbuild";
 import process from "process";
 import { builtinModules } from "node:module";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 
 const prod = process.argv[2] === "production";
 const outfile = "main.js";
 const thirdPartyBanner =
-  "/*! Third-party: Mediabunny 1.52.3 (MPL-2.0). Source and notices: https://github.com/laguna821/achmage-slides-ultra/blob/1.2.0/THIRD_PARTY_NOTICES.md */";
+  "/*! Third-party: Mediabunny 1.52.3 (MPL-2.0). Source and notices: https://github.com/laguna821/achmage-slides-ultra/blob/2.0.0/THIRD_PARTY_NOTICES.md */";
 
-function rewriteBundledStageDefaults() {
-  const source = readFileSync(outfile, "utf8");
+function publishBundledStage(source) {
   const next = source
     .replace(/width:\s*1(?:2)(?:8)0px;/g, "width: 1920px;")
     .replace(/height:\s*7(?:2)0px;/g, "height: 1080px;")
     // Keep dependency fallback sentinels semantically identical without
     // storing a literal replacement character in the UTF-8 release artifact.
     .replace(/\uFFFD/g, "\\uFFFD");
-  if (next !== source) writeFileSync(outfile, next);
+  // Replace the finished bundle without truncating a mapped file on Windows.
+  const staged = `build/main-${process.pid}.tmp`;
+  mkdirSync("build", { recursive: true });
+  writeFileSync(staged, next);
+  renameSync(staged, outfile);
 }
 
 const context = await esbuild.context({
   entryPoints: ["src/main.ts"],
   bundle: true,
+  loader: { ".webp": "dataurl" },
   external: [
     "obsidian",
     "electron",
@@ -45,6 +49,7 @@ const context = await esbuild.context({
   sourcemap: prod ? false : "inline",
   treeShaking: true,
   metafile: prod,
+  write: !prod,
   outfile,
   minify: prod,
   banner: prod ? { js: thirdPartyBanner } : undefined,
@@ -57,7 +62,8 @@ const context = await esbuild.context({
 if (prod) {
   try {
     const result = await context.rebuild();
-    rewriteBundledStageDefaults();
+    if (result.outputFiles.length !== 1) throw new Error("Expected a single offline bundle.");
+    publishBundledStage(result.outputFiles[0].text);
     mkdirSync("build/scorecard", { recursive: true });
     writeFileSync(
       "build/scorecard/esbuild-meta.json",

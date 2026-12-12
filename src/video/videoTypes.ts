@@ -106,3 +106,6 @@ export interface VideoDeckArtifactV1 {
   readonly artifactHash: string;
   readonly frames: readonly VideoDeckArtifactFrameV1[];
 }
+
+/** Bounds captured from the measured sheet, in native 1920×1080 pixels. */
+export type MotionCue = readonly [number,number,number,number];

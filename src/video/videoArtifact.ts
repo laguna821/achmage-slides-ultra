@@ -329,7 +329,7 @@ export async function normalizeVideoDeckArtifact(
 export async function auditVideoDeckArtifact(
   render: (
     budgetShrink: Readonly<Record<number, number>> | undefined
-  ) => VideoDeckArtifactDraftV1,
+  ) => VideoDeckArtifactDraftV1 | Promise<VideoDeckArtifactDraftV1>,
   options: AuditVideoDeckArtifactOptionsV1
 ): Promise<AuditedVideoDeckArtifactV1> {
   if (!Number.isInteger(options.maxPasses) || options.maxPasses < 0) {
@@ -348,7 +348,7 @@ export async function auditVideoDeckArtifact(
   for (let pass = 0; pass <= options.maxPasses; pass += 1) {
     throwIfAborted(options.signal);
     passes = pass + 1;
-    const draft = render(pass === 0 ? undefined : budgetShrink);
+    const draft = await render(pass === 0 ? undefined : budgetShrink);
     const normalized = await normalizeVideoDeckArtifactPass(draft, options, {
       enforceOverflow: false,
       resolvedResourceCache,

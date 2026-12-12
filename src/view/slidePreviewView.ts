@@ -1,16 +1,15 @@
-import { ItemView, WorkspaceLeaf, TFile, debounce, SliderComponent } from "obsidian";
+import { choosePreset, PRESETS, setScene } from "../settingsDefaults";
+import { safeAdjustment } from "../v2/direct";
+import { validateEdit, type EditorEntry } from "../v2/edits";
+import {
+  ItemView,
+  WorkspaceLeaf,
+  TFile,
+  debounce,
+  SliderComponent,
+} from "obsidian";
 import type AchmageSlides from "../main";
-import {
-  TYPOGRAPHIC_SCALES,
-  type TypographicScaleName,
-} from "../settings";
-import {
-  AUDIT_MAX_PASSES,
-  AUDIT_SHRINK_MARGIN,
-  AUDIT_TOLERANCE_PX,
-  auditedRenderOffscreen,
-  runAuditLoop,
-} from "../audit/auditLoop";
+import { TYPOGRAPHIC_SCALES, type TypographicScaleName } from "../settings";
 
 export const SLIDE_VIEW_TYPE = "achmage-slide-preview";
 const MP4_FORMAT_NAME = "MP4";
@@ -57,6 +56,63 @@ export class SlidePreviewView extends ItemView {
   // v5.5 Phase 4 — monotonically increasing token; a newer render() invalidates
   // an in-flight closed-loop audit so stale passes abandon instead of fighting.
   private renderToken = 0;
+  private controller?: AbortController;
+  private renderedPath = "";
+  private editorEntries: EditorEntry[] = [];
+  private pageKeys: string[] = [];
+  private async saveAdjustment(key: string, raw: unknown) {
+    const file = this.currentFile;
+    if (
+      !file ||
+      this.renderedPath !== file.path ||
+      !this.pageKeys.includes(key)
+    )
+      return;
+    let message = "이 장에 저장했습니다.";
+    try {
+      const patch = safeAdjustment(raw);
+      const all = { ...this.plugin.settings.slideEdits };
+      const note = { ...all[file.path] };
+      if (Object.keys(patch).length) note[key] = patch;
+      else delete note[key];
+      if (Object.keys(note).length) all[file.path] = note;
+      else delete all[file.path];
+      this.plugin.settings.slideEdits = all;
+      await this.plugin.persistDisplay();
+    } catch (err) {
+      message = "저장 실패 · " + String(err);
+    }
+    this.iframe?.contentWindow?.postMessage(
+      { __achmage: "adjust-result", message },
+      "*",
+    );
+  }
+  private async saveFigure(key: string, raw: unknown) {
+    const file = this.currentFile;
+    const entry = this.editorEntries.find((e) => e.key === key);
+    if (!file || !entry || this.renderedPath !== file.path) return;
+    try {
+      const s = this.plugin.settings;
+      const edits = { ...s.figureEdits };
+      const note = { ...edits[file.path] };
+      if (raw === null) delete note[key];
+      else note[key] = validateEdit(entry, raw);
+      if (Object.keys(note).length) edits[file.path] = note;
+      else delete edits[file.path];
+      s.figureEdits = edits;
+      await this.plugin.persistDisplay();
+      await this.renderCurrentFile();
+    } catch (err) {
+      this.iframe?.contentWindow?.postMessage(
+        {
+          __achmage: "figure-error",
+          message:
+            err instanceof Error ? err.message : "도식을 저장하지 못했습니다.",
+        },
+        "*",
+      );
+    }
+  }
 
   constructor(leaf: WorkspaceLeaf, plugin: AchmageSlides) {
     super(leaf);
@@ -77,23 +133,217 @@ export class SlidePreviewView extends ItemView {
     return "presentation";
   }
 
+  private updateTools?: () => void;
+  private foldTimeout?: number;
+  syncDisplay(): void {
+    this.updateTools?.();
+    const s = this.plugin.settings;
+    if (!s) return;
+    this.iframe?.contentWindow?.postMessage(
+      {
+        __achmage: "controls",
+        auto: s.autoHideControls !== false,
+        scene: s.sceneOpacity ?? 1,
+        wash: s.tier3WashOpacity,
+        bodyWash: s.bodyWashOpacity,
+      },
+      "*",
+    );
+  }
+  private setAuto(auto: boolean) {
+    this.plugin.settings.autoHideControls = auto;
+    void this.plugin
+      .saveDisplaySettings()
+      .catch(() => this.setStatus("Error: toolbar preference"));
+  }
+
+  private installDisplayTools(
+    toolbar: HTMLElement,
+    container: HTMLElement,
+    hotspot: HTMLElement,
+  ) {
+    const reveal = () => {
+      window.clearTimeout(this.foldTimeout);
+      container.classList.add("tools-open");
+    };
+    const fold = () => {
+      window.clearTimeout(this.foldTimeout);
+      this.foldTimeout = window.setTimeout(
+        () => container.classList.remove("tools-open"),
+        600,
+      );
+    };
+    for (const edge of [hotspot, toolbar]) {
+      edge.addEventListener("pointerenter", reveal);
+      edge.addEventListener("pointerleave", fold);
+      edge.addEventListener("focusin", reveal);
+      edge.addEventListener("focusout", fold);
+    }
+    hotspot.addEventListener("click", () => {
+      reveal();
+      toolbar.querySelector("button")?.focus();
+    });
+    const pin = toolbar.createEl("button", { cls: "asu-pin" });
+    pin.onclick = () =>
+      this.setAuto(this.plugin.settings.autoHideControls === false);
+    if (!this.plugin.settings) return;
+    const menu = toolbar.createEl("details", { cls: "asu-scene" });
+    const summary = menu.createEl("summary", { text: "배경" });
+    const panel = menu.createDiv("asu-scene-menu");
+    const themes = panel.createEl("select", {
+      attr: { "aria-label": "디자인 프리셋" },
+    });
+    for (const [value, text] of Object.entries(PRESETS))
+      themes.createEl("option", { value, text });
+    themes.onchange = () => {
+      choosePreset(this.plugin.settings, themes.value);
+      void this.plugin.saveSettings();
+    };
+    const mode = panel.createEl("select", {
+      attr: { "aria-label": "바탕과 글자 색상" },
+    });
+    for (const [value, text] of Object.entries({
+      auto: "자동 명암",
+      light: "라이트",
+      dark: "다크",
+    }))
+      mode.createEl("option", { value, text });
+    mode.onchange = () => {
+      this.plugin.settings.tier3WashMode = mode.value as
+        | "auto"
+        | "light"
+        | "dark";
+      void this.plugin.saveSettings();
+    };
+    function range(title: string) {
+      const label = panel.createEl("label", { text: title });
+      const input = label.createEl("input", {
+        type: "range",
+        attr: { min: "0", max: "100", step: "5", "aria-label": title },
+      });
+      const value = label.createEl("output");
+      return {
+        input,
+        show: (v: number) => {
+          input.value = String(Math.round(v * 100));
+          value.textContent = input.value + "%";
+        },
+      };
+    }
+    const scene = range("이미지"),
+      wash = range("표지 워시"),
+      bodyWash = range("본문 워시");
+    for (const { input } of [scene, wash, bodyWash]) {
+      input.oninput = () => {
+        setScene(
+          this.plugin.settings,
+          Number(scene.input.value) / 100,
+          Number(wash.input.value) / 100,
+          Number(bodyWash.input.value) / 100,
+        );
+        this.syncDisplay();
+      };
+      input.onchange = () => void this.plugin.saveDisplaySettings();
+    }
+    const actions = panel.createDiv("asu-scene-actions");
+    const enabled = actions.createEl("button");
+    enabled.onclick = () => {
+      this.plugin.settings.tier3Backgrounds =
+        !this.plugin.settings.tier3Backgrounds;
+      void this.plugin.saveSettings();
+    };
+    actions.createEl("button", { text: "내 이미지" }).onclick = () => {
+      menu.open = false;
+      this.plugin.pickSceneImage();
+    };
+    actions.createEl("button", { text: "초기화" }).onclick = () => {
+      choosePreset(
+        this.plugin.settings,
+        this.plugin.settings.defaultTheme,
+        true,
+      );
+      void this.plugin.saveSettings();
+    };
+    menu.addEventListener("toggle", () => {
+      if (menu.open) {
+        const other = toolbar.querySelector<HTMLElement>(
+          ".achmage-typo-popover",
+        );
+        if (other) other.hidden = true;
+      }
+    });
+    menu.addEventListener("focusout", (e) => {
+      if (!menu.contains(e.relatedTarget as Node | null)) menu.open = false;
+    });
+    toolbar.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        menu.open = false;
+        summary.blur();
+        this.iframe?.focus();
+        container.classList.remove("tools-open");
+      }
+    });
+    this.updateTools = () => {
+      const s = this.plugin.settings,
+        auto = s.autoHideControls !== false;
+      container.dataset.brand = s.defaultTheme;
+      container.classList.toggle("asu-auto-tools", auto);
+      pin.textContent = auto ? "고정" : "자동 숨김";
+      pin.setAttribute("aria-pressed", String(!auto));
+      scene.show(s.sceneOpacity ?? 1);
+      wash.show(s.tier3WashOpacity);
+      bodyWash.show(s.bodyWashOpacity ?? 0.55);
+      scene.input.disabled =
+        wash.input.disabled =
+        bodyWash.input.disabled =
+          !s.tier3Backgrounds;
+      enabled.textContent = s.tier3Backgrounds ? "배경 끄기" : "배경 켜기";
+      mode.value = s.tier3WashMode;
+      themes.value = s.defaultTheme;
+    };
+    this.updateTools();
+  }
+
   async onOpen(): Promise<void> {
     const container = this.containerEl.children[1] as HTMLElement;
     container.empty();
     container.addClass("achmage-slide-container");
 
+    const hotspot = container.createEl("button", {
+      cls: "asu-top-edge",
+      attr: { "aria-label": "상단 도구 열기" },
+    });
     // Create toolbar
     const toolbar = container.createDiv("achmage-toolbar");
 
-    const refreshBtn = toolbar.createEl("button", { text: "Refresh" });
+    const ko = (
+      toolbar.ownerDocument.documentElement.lang || navigator.language
+    ).startsWith("ko");
+    const refreshBtn = toolbar.createEl("button", {
+      text: ko ? "새로고침" : "Refresh",
+    });
     refreshBtn.addEventListener("click", () => void this.renderCurrentFile());
 
-    const exportBtn = toolbar.createEl("button", { text: "Export HTML" });
-    exportBtn.addEventListener("click", () => void this.exportHTML());
+    const share = toolbar.createEl("details", { cls: "asu-export" });
+    share.createEl("summary", { text: ko ? "내보내기" : "Export" });
+    const formats = share.createDiv("asu-export-menu");
+    const exportBtn = formats.createEl("button", {
+      text: ko ? "HTML 문서" : "Export HTML",
+    });
+    exportBtn.addEventListener("click", () => {
+      share.open = false;
+      void this.exportHTML();
+    });
+    share.addEventListener("focusout", (e) => {
+      if (!share.contains(e.relatedTarget as Node | null)) share.open = false;
+    });
+    share.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") share.open = false;
+    });
 
-    this.exportMp4Button = toolbar.createEl("button", {
+    this.exportMp4Button = formats.createEl("button", {
       cls: "achmage-export-mp4-button",
-      text: `Export ${MP4_FORMAT_NAME}`,
+      text: ko ? "MP4 동영상" : `Export ${MP4_FORMAT_NAME}`,
       attr: {
         type: "button",
         "aria-label": `Export current preview note as ${MP4_FORMAT_NAME}`,
@@ -102,6 +352,7 @@ export class SlidePreviewView extends ItemView {
     this.exportMp4Button.disabled = true;
     this.exportMp4Button.addEventListener("click", () => {
       const file = this.currentFile;
+      share.open = false;
       if (file) this.plugin.openVideoExport(file);
     });
 
@@ -109,6 +360,7 @@ export class SlidePreviewView extends ItemView {
     // BASE slider, SCALE dropdown, RESET). Persists to settings via
     // plugin.saveSettings(), which already triggers an iframe re-render.
     this.installTypoQuickControl(toolbar, container);
+    this.installDisplayTools(toolbar, container, hotspot);
 
     this.statusEl = toolbar.createSpan({
       cls: "achmage-status",
@@ -120,16 +372,25 @@ export class SlidePreviewView extends ItemView {
       cls: "achmage-slide-iframe",
       attr: { title: "Achmage slide preview" },
     });
+    this.iframe.addEventListener("focus", () => {
+      for (const el of Array.from(toolbar.querySelectorAll("details")))
+        el.open = false;
+      const type = toolbar.querySelector<HTMLElement>(".achmage-typo-popover");
+      if (type) type.hidden = true;
+      toolbar.querySelector(".achmage-typo-btn")?.classList.remove("is-open");
+      container.classList.remove("tools-open");
+    });
+    this.iframe.allowFullscreen = true;
     this.iframe.setAttribute(
       "sandbox",
-      "allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+      "allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox",
     );
 
     // Listen for active file changes
     this.registerEvent(
       this.app.workspace.on("active-leaf-change", () => {
         this.onActiveFileChange();
-      })
+      }),
     );
 
     // Listen for file modifications (debounced)
@@ -143,9 +404,9 @@ export class SlidePreviewView extends ItemView {
             }
           },
           500,
-          true
-        )
-      )
+          true,
+        ),
+      ),
     );
 
     // PR3 follow-up — install the iframe→parent hotkey bridge so user-bound
@@ -160,6 +421,9 @@ export class SlidePreviewView extends ItemView {
   }
 
   async onClose(): Promise<void> {
+    window.clearTimeout(this.foldTimeout);
+    this.controller?.abort();
+    this.renderToken++;
     if (this.hotkeyBridgeListener) {
       window.removeEventListener("message", this.hotkeyBridgeListener);
       this.hotkeyBridgeListener = null;
@@ -183,6 +447,31 @@ export class SlidePreviewView extends ItemView {
   private installHotkeyBridge(): void {
     if (this.hotkeyBridgeListener) return;
     const listener = (event: MessageEvent): void => {
+      if (event.source !== this.iframe?.contentWindow || !event.source) return;
+      const change = event.data as {
+        __achmage?: string;
+        key?: string;
+        patch?: unknown;
+        auto?: boolean;
+      } | null;
+      if (
+        change?.__achmage === "controls" &&
+        typeof change.auto === "boolean"
+      ) {
+        this.setAuto(change.auto);
+        return;
+      }
+      if (change?.__achmage === "adjust" && typeof change.key === "string") {
+        void this.saveAdjustment(
+          change.key,
+          (event.data as { items: unknown }).items,
+        );
+        return;
+      }
+      if (change?.__achmage === "figure" && typeof change.key === "string") {
+        void this.saveFigure(change.key, change.patch);
+        return;
+      }
       const data = event.data as IframeHotkeyMessage | null;
       if (!data || data.__achmage !== "hotkey") return;
       if (event.source !== this.iframe?.contentWindow) return;
@@ -190,9 +479,11 @@ export class SlidePreviewView extends ItemView {
       // 1) Try direct command lookup via Obsidian's hotkey API.
       const commandId = this.findCommandByHotkey(data);
       if (commandId) {
-        const commands = (this.app as unknown as {
-          commands: { executeCommandById: (id: string) => boolean };
-        }).commands;
+        const commands = (
+          this.app as unknown as {
+            commands: { executeCommandById: (id: string) => boolean };
+          }
+        ).commands;
         try {
           commands.executeCommandById(commandId);
         } catch {
@@ -214,7 +505,7 @@ export class SlidePreviewView extends ItemView {
             metaKey: data.metaKey,
             bubbles: true,
             cancelable: true,
-          })
+          }),
         );
       } catch {
         // ignore
@@ -265,7 +556,7 @@ export class SlidePreviewView extends ItemView {
 
   private hotkeyMatches(
     hk: { key: string; modifiers?: string[] },
-    data: IframeHotkeyMessage
+    data: IframeHotkeyMessage,
   ): boolean {
     // Obsidian stores keys with single uppercase letter for alpha (e.g. "A"),
     // and uses "Mod" as a cross-platform alias for Ctrl/Meta. Normalize both
@@ -304,6 +595,7 @@ export class SlidePreviewView extends ItemView {
    * baseFontSize change until the user opened the popover.
    */
   refresh(): void {
+    this.syncDisplay();
     if (this.updateTypoLabel) this.updateTypoLabel();
     if (this.currentFile) {
       void this.renderCurrentFile();
@@ -325,6 +617,10 @@ export class SlidePreviewView extends ItemView {
   private async renderCurrentFile(): Promise<void> {
     if (!this.currentFile || !this.iframe) return;
 
+    const token = ++this.renderToken;
+    this.controller?.abort();
+    this.controller = new AbortController();
+    const signal = this.controller.signal;
     try {
       this.setStatus("Rendering...");
 
@@ -352,42 +648,41 @@ export class SlidePreviewView extends ItemView {
       }
 
       const iframe = this.iframe;
-      // v5.7 — basename을 await 전에 로컬로 캡처(closure 안에서 this.currentFile
-      // narrowing이 풀리는 것을 피함, markdown 캡처와 동일 패턴).
-      const title = this.currentFile.basename;
-      const markdown = await this.app.vault.read(this.currentFile);
-
-      // v5.5 Phase 4 — closed-loop overflow correction on the live iframe.
-      // Render predictively, measure the real rendered geometry, and if any
-      // frame overflows feed a per-logical budget shrink back and re-render
-      // until it fits. Most decks converge on pass 0 (no re-render). The shared
-      // runAuditLoop is identical to the export path (offscreen) and the
-      // acceptance harness.
-      const token = ++this.renderToken;
-      const { deck, predictiveOverflowPx } = await runAuditLoop(
-        iframe,
-        (budgetShrink) =>
-          this.plugin.renderer.render(markdown, this.app.vault, {
-            restoreGroup: this.lastViewedGroup,
-            restoreFrame: this.lastViewedFrame,
-            budgetShrink,
-            title,
-          }),
+      const file = this.currentFile;
+      const same = this.renderedPath === file.path;
+      const markdown = await this.app.vault.read(file);
+      if (signal.aborted) return;
+      const deck = await this.plugin.renderer.renderMeasured(
+        markdown,
+        this.app.vault,
         {
-          maxPasses: AUDIT_MAX_PASSES,
-          tolerancePx: AUDIT_TOLERANCE_PX,
-          shrinkMargin: AUDIT_SHRINK_MARGIN,
-          isStale: () => token !== this.renderToken,
-        }
+          restoreGroup: same ? this.lastViewedGroup : 0,
+          restoreFrame: same ? this.lastViewedFrame : 0,
+          title: file.basename,
+          sourcePath: file.path,
+          host: iframe.ownerDocument,
+          signal,
+          editable: true,
+        },
       );
       if (token !== this.renderToken) return;
-
+      this.renderedPath = file.path;
+      this.editorEntries = deck.editorEntries ?? [];
+      this.pageKeys = deck.pageKeys ?? [];
+      iframe.srcdoc = deck.html;
+      const stats = deck.layoutStats;
       this.setStatus(
-        predictiveOverflowPx > AUDIT_TOLERANCE_PX
-          ? `${deck.slideCount} slides · overflow auto-fixed`
-          : `${deck.slideCount} slides`
+        deck.slideCount +
+          " slides" +
+          (stats?.storage === "hit"
+            ? " · cached"
+            : stats?.storage === "partial"
+              ? " · " + stats.reused + " sections reused"
+              : "") +
+          (stats?.held ? " · " + stats.held + "개 편집 보류" : ""),
       );
     } catch (error) {
+      if (token !== this.renderToken) return;
       console.error("Achmage Slides render error:", error);
       this.setStatus(`Error: ${error}`);
     }
@@ -397,26 +692,15 @@ export class SlidePreviewView extends ItemView {
     if (!this.currentFile) return;
 
     try {
-      // v5.7 — basename을 await 전에 로컬로 캡처(closure narrowing 회피).
-      const title = this.currentFile.basename;
-      const markdown = await this.app.vault.read(this.currentFile);
-      // v5.5 Phase 6 — run the same closed loop via a detached offscreen iframe
-      // so the exported HTML is overflow-free, matching the live preview.
-      const { deck } = await auditedRenderOffscreen(
-        (budgetShrink) =>
-          this.plugin.renderer.render(markdown, this.app.vault, { budgetShrink, title }),
-        {
-          maxPasses: AUDIT_MAX_PASSES,
-          tolerancePx: AUDIT_TOLERANCE_PX,
-          shrinkMargin: AUDIT_SHRINK_MARGIN,
-        }
+      const file = this.currentFile;
+      const markdown = await this.app.vault.read(file);
+      const deck = await this.plugin.renderer.renderMeasured(
+        markdown,
+        this.app.vault,
+        { title: file.basename, sourcePath: file.path },
       );
-
-      const exportPath = this.currentFile.path.replace(/\.md$/, ".slides.html");
-
-      // v7.0/v8.0 — 원격(https) 배경 + 본문 <img>를 data URI로 임베드해 자체완결 HTML로 내보낸다.
-      const html = await this.plugin.embedRemoteAssets(deck.html);
-      await this.app.vault.adapter.write(exportPath, html);
+      const exportPath = file.path.replace(/\.md$/, ".slides.html");
+      await this.app.vault.adapter.write(exportPath, deck.html);
       this.setStatus(`Exported: ${exportPath}`);
     } catch (error) {
       console.error("Achmage Slides export error:", error);
@@ -427,19 +711,23 @@ export class SlidePreviewView extends ItemView {
   private setStatus(text: string): void {
     if (this.statusEl) {
       this.statusEl.textContent = text;
+      this.statusEl.parentElement?.classList.toggle(
+        "needs-attention",
+        /error|편집 보류/i.test(text),
+      );
     }
   }
 
   private installTypoQuickControl(
     toolbar: HTMLElement,
-    container: HTMLElement
+    container: HTMLElement,
   ): void {
     const typoBtn = toolbar.createEl("button", {
       cls: "achmage-typo-btn",
     });
 
     const popover = toolbar.createDiv("achmage-typo-popover");
-    popover.setCssStyles({ display: "none" });
+    popover.hidden = true;
 
     // ── BASE row ──
     const baseRow = popover.createDiv("achmage-typo-row");
@@ -466,7 +754,7 @@ export class SlidePreviewView extends ItemView {
     baseValue.max = "40";
     baseValue.step = "1";
     baseValue.title = "Click to type a value (16–40)";
-    baseRow.createSpan({ cls: "achmage-typo-unit", text: "pt" });
+    baseRow.createSpan({ cls: "achmage-typo-unit", text: "px" });
 
     // ── SCALE row ──
     const scaleRow = popover.createDiv("achmage-typo-row");
@@ -491,33 +779,32 @@ export class SlidePreviewView extends ItemView {
     // ── reset row ──
     const resetBtn = popover.createEl("button", {
       cls: "achmage-typo-reset",
-      text: `Reset → ${TYPO_RESET_BASE_FONT_SIZE}pt · Minor Second`,
+      text: `Reset → ${TYPO_RESET_BASE_FONT_SIZE}px · Minor Second`,
     });
 
     const renderLabels = () => {
       const s = this.plugin.settings;
       const ratio = TYPOGRAPHIC_SCALES[s.typographicScale].ratio;
-      typoBtn.textContent = `Type ${s.baseFontSize}pt`;
+      typoBtn.textContent = `Type ${s.baseFontSize}px`;
       // Only sync the input value when it isn't being edited so we don't
       // clobber the user's keystrokes mid-typing.
-      if (activeDocument.activeElement !==baseValue) {
+      if (activeDocument.activeElement !== baseValue) {
         baseValue.value = String(s.baseFontSize);
       }
       // Also sync the slider position so the popover reflects the current
       // value next time it's opened. Mirrors openPopover's sync logic but
       // also handles the case where the popover is already open while the
       // user presses a hotkey.
-      if (activeDocument.activeElement !==baseSlider) {
+      if (activeDocument.activeElement !== baseSlider) {
         baseSlider.value = String(s.baseFontSize);
       }
-      if (activeDocument.activeElement !==scaleSelect) {
+      if (activeDocument.activeElement !== scaleSelect) {
         scaleSelect.value = s.typographicScale;
       }
       const h3 = Math.round(s.baseFontSize * ratio);
       const h2 = Math.round(s.baseFontSize * Math.pow(ratio, 2));
       const h1 = Math.round(s.baseFontSize * Math.pow(ratio, 3));
-      computedEl.textContent =
-        `H1 ${h1}px · H2 ${h2}px · H3 ${h3}px · Body ${s.baseFontSize}px (×${ratio.toFixed(3)})`;
+      computedEl.textContent = `H1 ${h1}px · H2 ${h2}px · H3 ${h3}px · Body ${s.baseFontSize}px (×${ratio.toFixed(3)})`;
     };
     renderLabels();
     // PR3 follow-up — expose to refresh() so external setting changes
@@ -529,7 +816,7 @@ export class SlidePreviewView extends ItemView {
       const fallback = this.plugin.settings.baseFontSize;
       const clamped = Math.max(
         16,
-        Math.min(40, Number.isFinite(raw) ? raw : fallback)
+        Math.min(40, Number.isFinite(raw) ? raw : fallback),
       );
       baseValue.value = String(clamped);
       if (this.plugin.settings.baseFontSize !== clamped) {
@@ -567,7 +854,7 @@ export class SlidePreviewView extends ItemView {
     });
 
     const closePopover = () => {
-      popover.setCssStyles({ display: "none" });
+      popover.hidden = true;
       typoBtn.removeClass("is-open");
     };
     const openPopover = () => {
@@ -576,24 +863,24 @@ export class SlidePreviewView extends ItemView {
       baseSlider.value = String(this.plugin.settings.baseFontSize);
       scaleSelect.value = this.plugin.settings.typographicScale;
       renderLabels();
-      popover.setCssStyles({ display: "flex" });
+      popover.hidden = false;
       typoBtn.addClass("is-open");
     };
 
     typoBtn.addEventListener("click", (e) => {
       e.stopPropagation();
-      if (popover.style.display === "none") openPopover();
+      if (popover.hidden) openPopover();
       else closePopover();
     });
 
     popover.addEventListener("click", (e) => e.stopPropagation());
 
     container.addEventListener("click", () => {
-      if (popover.style.display !== "none") closePopover();
+      if (!popover.hidden) closePopover();
     });
 
     this.containerEl.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && popover.style.display !== "none") {
+      if (e.key === "Escape" && !popover.hidden) {
         closePopover();
       }
     });

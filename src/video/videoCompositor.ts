@@ -1,3 +1,5 @@
+import { sampleDirection } from "./videoTimeline";
+import type { MotionCue } from "./videoTypes";
 import type {
   VideoDeckArtifactV1,
   VideoDeckArtifactFrameV1,
@@ -19,6 +21,7 @@ export interface VideoCompositorProgressV1 {
 }
 
 export interface VideoFrameCompositorOptionsV1 {
+  readonly directionFrames?:number;
   readonly activeDocument: Document;
   readonly signal?: AbortSignal;
   readonly onProgress?: (progress: VideoCompositorProgressV1) => void;
@@ -30,7 +33,10 @@ export interface VideoFrameCompositorOptionsV1 {
  * not overflow the JavaScript argument stack.
  */
 export function standaloneSvgToDataUri(svg: string): string {
-  const bytes = new TextEncoder().encode(svg);
+  const bytes = new TextEncoder().encode(svg) as Uint8Array & { toBase64?: () => string };
+  if (typeof bytes.toBase64 === "function") {
+    return "data:image/svg+xml;base64," + bytes.toBase64();
+  }
   let binary = "";
   const chunkSize = 0x8000;
   for (let offset = 0; offset < bytes.length; offset += chunkSize) {
@@ -70,7 +76,7 @@ export async function rasterizeStandaloneSvg(
   if (!context) throw new Error("Video export could not create a 2D canvas context.");
 
   const image = activeWindow.createEl("img");
-  image.decoding = "sync";
+  image.decoding = "async";
   image.width = canvas.width;
   image.height = canvas.height;
   image.src = standaloneSvgToDataUri(svg);
@@ -105,6 +111,41 @@ export class VideoFrameCompositor {
   private readonly outputContext: OffscreenCanvasRenderingContext2D;
   private readonly decoded = new Map<number, HTMLCanvasElement>();
   private disposed = false;
+  private readonly cues=new Map<number,MotionCue[]>();
+  private direct(index:number,frame:number,hold:number) {
+    const svg=this.artifact.frames[index].svg;
+    let boxes=this.cues.get(index);
+    if(!boxes){
+      const data=svg.match(/data-cues="([0-9,;]+)"/)?.[1];
+      boxes=(data?.split(";")??[]).map(s=>s.split(",").map(Number)).filter((r):r is [number,number,number,number]=>r.length===4&&r.every(Number.isFinite));
+      this.cues.set(index,boxes);
+    }
+    const c=this.outputContext;
+    const warm=svg.includes(" bloom ");
+    const hero=/data-kind="(?:cover|divider)"/.test(svg);
+    sampleDirection(frame,hold,boxes.length).forEach((t,i)=>{
+      if(t<=0||t>=1)return;
+      const [x,y,w,h]=boxes[i];
+      c.save();
+      const line=c.createLinearGradient(x,y,x+w,y+h);
+      line.addColorStop(0,warm?"#ff6a2e":"#33e6ff");
+      line.addColorStop(.5,warm?"#ff3070":"#398cff");
+      line.addColorStop(1,"#b565ff");
+      c.globalAlpha=Math.sin(Math.PI*t);
+      c.shadowBlur=28;c.shadowColor=warm?"#ff4777":"#46bfff";
+      c.lineWidth=6;c.strokeStyle=line;
+      c.beginPath();
+      if(hero){
+        c.moveTo(x,y+h+24);c.lineTo(x+w*(1-(1-t)**3),y+h+24);
+        c.moveTo(1250,1080);
+        c.bezierCurveTo(1410+440*t,500,1390+460*t,810,1850,0);
+      }else{
+        c.setLineDash([2*(w+h)*Math.min(1,t*2),2*(w+h)]);
+        c.roundRect(x-5,y-5,w+10,h+10,Math.min(28,h/3));
+      }
+      c.stroke();c.restore();
+    });
+  }
 
   constructor(artifact: VideoDeckArtifactV1, options: VideoFrameCompositorOptionsV1) {
     if (artifact.width !== 1920 || artifact.height !== 1080 || artifact.frames.length === 0) {
@@ -140,6 +181,7 @@ export class VideoFrameCompositor {
 
     if (sample.kind === "hold") {
       context.drawImage(current, 0, 0);
+      if(this.options.directionFrames)this.direct(sample.currentFrameIndex,sample.holdFrameIndex,this.options.directionFrames);
     } else {
       const next = await this.getDecoded(sample.nextFrameIndex);
       throwIfAborted(this.options.signal);
@@ -180,6 +222,10 @@ export class VideoFrameCompositor {
   private async getDecoded(frameIndex: number): Promise<HTMLCanvasElement> {
     const cached = this.decoded.get(frameIndex);
     if (cached) return cached;
+    // Give input and cancellation a turn before processing another full font and image payload.
+    await new Promise<void>((resume) => window.setTimeout(resume, 0));
+    this.assertUsable();
+    throwIfAborted(this.options.signal);
     const frame = this.frameAt(frameIndex);
     const standaloneSvg = buildStandaloneSvg(
       frame.svg,

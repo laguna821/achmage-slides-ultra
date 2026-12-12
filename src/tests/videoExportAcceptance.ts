@@ -5,7 +5,6 @@ import {
   VideoExportService,
   type VideoExportStatus,
 } from "../video/videoExportService";
-import type { SlideRenderer } from "../engine/slideRenderer";
 
 declare global {
   interface Window {
@@ -87,7 +86,7 @@ async function run(): Promise<void> {
   const service = new VideoExportService({
     app,
     activeDocument: document,
-    createRenderer: () => ({}) as SlideRenderer,
+    createRenderer: () => ({renderMeasured: async () => { throw new Error("Unexpected render in preflight"); }}),
   });
   const internals = service as unknown as ServiceInternals;
   const fileA = makeFile("notes/Deck A.md");

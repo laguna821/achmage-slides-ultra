@@ -1,4 +1,4 @@
-﻿import type { Vault } from "obsidian";
+import type { Vault } from "obsidian";
 import { type AchmageSettings, TYPOGRAPHIC_SCALES } from "../settings";
 import { MarpEngine, type SlideRenderResult } from "./marpEngine";
 import { FONT_FACE_CSS } from "../themes/fontFace";
@@ -23,7 +23,7 @@ import {
   type VideoDeckArtifactDraftV1,
 } from "../video/videoTypes";
 // PR1 (majestic-eagle, 2026-05-15) — Atlas/semantic detour architecture
-// deprecated per dogma #18 (BLUEPRINT.md §1). Pipeline reverts to v3 old's
+// deprecated per dogma #18 (BLUEPRINT.md `1). Pipeline reverts to v3 old's
 // 4-stage shape: convertObsidian → injectFrontmatter → injectTypography →
 // splitOverflowingSlides → marpEngine.render → buildPresentationHTML. The
 // V5 measurement layer (PretextMeasurementEngine, chromeMetrics, codeMetrics,
@@ -39,6 +39,9 @@ import {
 const BODY_COLUMN_RATIO = 0.8;
 
 export interface RenderedDeck {
+  pageKeys?:string[];
+  layoutStats?:import("../v2/cache").LayoutStats;
+  editorEntries?:import("../v2/edits").EditorEntry[];
   html: string;
   slideCount: number;
   /** Present only for an explicit video-export render. */
@@ -46,6 +49,10 @@ export interface RenderedDeck {
 }
 
 export interface SlideRendererRenderOptions {
+  editable?:boolean;
+  host?: Document;
+  sourcePath?: string;
+  signal?: AbortSignal;
   /** Reserved for future strict-validation modes. Currently unused. */
   strictFinalHtmlValidation?: boolean;
   /**

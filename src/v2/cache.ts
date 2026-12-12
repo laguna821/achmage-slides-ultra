@@ -1,0 +1,253 @@
+import type { Vault } from "obsidian";
+import type { AchmageSettings } from "../settings";
+import type { SlideRendererRenderOptions } from "../engine/slideRenderer";
+import type { EditorEntry, FigurePatch } from "./edits";
+import type { Page } from "./layout";
+import type { Group } from "./source";
+
+const SCHEMA = "2.0.0-rc.6";
+const LIMIT = 80 * 1024 * 1024;
+interface Snapshot {
+  id: string;
+  at: number;
+  engine: string;
+  source: string;
+  patch: string;
+  parts: string[];
+  pages: Page[];
+  entries: EditorEntry[];
+  bytes: number;
+}
+export interface LayoutStats {
+  parsed: boolean;
+  measured: number;
+  reused: number;
+  storage: "disabled" | "miss" | "partial" | "hit" | "unavailable";
+  held: number;
+}
+export const digest = async (t: string) =>
+  Array.from(
+    new Uint8Array(
+      await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)),
+    ),
+    (v) => v.toString(16).padStart(2, "0"),
+  ).join("");
+const openStores = new Map<string, Promise<IDBDatabase>>();
+function open(name: string) {
+  let existing = openStores.get(name);
+  if (!existing) {
+    existing = new Promise<IDBDatabase>((resolve, reject) => {
+      const r = indexedDB.open("asu-layout-" + name, 1);
+      r.onupgradeneeded = () =>
+        r.result
+          .createObjectStore("notes", { keyPath: "id" })
+          .createIndex("age", "at");
+      r.onerror = () => reject(r.error ?? new Error("Cache unavailable"));
+      r.onsuccess = () => {
+        r.result.onversionchange = () => {
+          r.result.close();
+          openStores.delete(name);
+        };
+        resolve(r.result);
+      };
+    });
+    openStores.set(name, existing);
+  }
+  return existing;
+}
+function request<T>(r: IDBRequest<T>) {
+  return new Promise<T>((resolve, reject) => {
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error ?? new Error("Cache operation failed"));
+  });
+}
+async function location(vault: Vault) {
+  const adapter = vault.adapter as { getBasePath?: () => string } | undefined;
+  return digest(adapter?.getBasePath?.() ?? vault.getName());
+}
+export async function clearLayoutCache(vault: Vault) {
+  const db = await open(await location(vault));
+  await request(
+    db.transaction("notes", "readwrite").objectStore("notes").clear(),
+  );
+}
+async function write(db: IDBDatabase, data: Snapshot) {
+  const tx = db.transaction("notes", "readwrite");
+  return new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onabort = () =>
+      reject(tx.error ?? new Error("Layout cache unavailable"));
+    const store = tx.objectStore("notes");
+    store.put(data);
+    const cursor = store.index("age").openCursor(null, "prev");
+    let bytes = 0,
+      count = 0;
+    cursor.onsuccess = () => {
+      const c = cursor.result;
+      if (!c) return;
+      const snapshot = c.value as Snapshot;
+      bytes += snapshot.bytes;
+      if (++count > 25 || bytes > LIMIT) c.delete();
+      c.continue();
+    };
+  });
+}
+
+export class LayoutCache {
+  stats: LayoutStats = {
+    parsed: true,
+    measured: 0,
+    reused: 0,
+    storage: "disabled",
+    held: 0,
+  };
+  private db?: IDBDatabase;
+  private old?: Snapshot;
+  private parts: string[] = [];
+  private id = "";
+  private engine = "";
+  private source = "";
+  private patch = "";
+  private patches: Record<string, FigurePatch> = {};
+
+  async lookup(
+    text: string,
+    vault: Vault,
+    settings: AchmageSettings,
+    assets: Record<string, string>,
+    opts: SlideRendererRenderOptions,
+  ) {
+    if (
+      !opts.sourcePath ||
+      !vault.getName ||
+      settings.cacheLayouts === false ||
+      Object.keys(opts.budgetShrink ?? {}).length
+    )
+      return;
+    try {
+      this.db = await open(await location(vault));
+      this.id = await digest(opts.sourcePath);
+      const {
+        figureEdits,
+        slideEdits,
+        previousSettings,
+        autoHideControls,
+        bodyWashOpacity,
+        sceneOpacity,
+        sceneLevels,
+        tier3WashOpacity,
+        tier3BgOverrides,
+        ...style
+      } = settings;
+      void autoHideControls;
+      void bodyWashOpacity;
+      void sceneOpacity;
+      void sceneLevels;
+      void tier3WashOpacity;
+      void tier3BgOverrides;
+      void slideEdits;
+      void previousSettings;
+      this.patches = figureEdits?.[opts.sourcePath] ?? {};
+      this.patch = await digest(JSON.stringify(this.patches));
+      // Local asset changes invalidate only notes containing an image reference.
+      const images = /!\[/.test(text)
+        ? vault
+            .getFiles()
+            .filter((f) =>
+              /^(png|jpeg|jpg|webp|gif|avif|svg)$/i.test(f.extension),
+            )
+            .map((f) => [f.path, f.stat.mtime, f.stat.size])
+            .sort()
+        : [];
+      this.engine = await digest(
+        JSON.stringify([
+          SCHEMA,
+          typeof process === "undefined"
+            ? "browser"
+            : (process.versions?.chrome ?? "desktop"),
+          style,
+          assets.mark,
+          images,
+        ]),
+      );
+      this.source = await digest(JSON.stringify([opts.title, text]));
+      const value = (await request(
+        this.db.transaction("notes").objectStore("notes").get(this.id),
+      )) as Snapshot | undefined;
+      this.stats.storage = "miss";
+      if (
+        value?.engine !== this.engine ||
+        !Array.isArray(value.pages) ||
+        !Array.isArray(value.entries) ||
+        !Array.isArray(value.parts)
+      )
+        return;
+      this.old = value;
+      if (value.source === this.source && value.patch === this.patch) {
+        this.stats.parsed = false;
+        this.stats.storage = "hit";
+        this.stats.reused = value.parts.length;
+        return value;
+      }
+    } catch {
+      this.stats.storage = "unavailable";
+      this.db = undefined;
+    }
+  }
+  async prepare(groups: Group[]) {
+    if (this.db)
+      this.parts = await Promise.all(
+        groups.map((g) => digest(JSON.stringify(g))),
+      );
+  }
+  reuse(group: number, chapter: number, pages: Page[], entries: EditorEntry[]) {
+    const old = this.old;
+    if (!old || old.parts[group] !== this.parts[group]) return false;
+    const prior = old.pages.filter((p) => p.group === group);
+    if (!prior.length || prior[0].chapter !== chapter) return false;
+    const changes = old.entries.filter((e) => e.group === group);
+    if (
+      changes.some(
+        (e) => JSON.stringify(this.patches[e.key] ?? null) !== e.revision,
+      )
+    )
+      return false;
+    const offset = pages.length - old.pages.indexOf(prior[0]);
+    for (const e of changes) entries.push({ ...e, page: e.page + offset });
+    for (const p of prior) {
+      const num = String(pages.length + 1).padStart(2, "0");
+      pages.push({
+        ...p,
+        html: p.html.replace(
+          /(<div class="folio">)\d+(?=<\/div>)/,
+          (_, tag: string) => tag + num,
+        ),
+      });
+    }
+    this.stats.reused++;
+    this.stats.storage = "partial";
+    return true;
+  }
+  async save(pages: Page[], entries: EditorEntry[], signal?: AbortSignal) {
+    if (!this.db || signal?.aborted) return;
+    const bytes =
+      pages.reduce((n, p) => n + p.html.length * 2, 0) +
+      JSON.stringify(entries).length * 2;
+    if (bytes > LIMIT / 2) return;
+    try {
+      await write(this.db, {
+        id: this.id,
+        source: this.source,
+        patch: this.patch,
+        engine: this.engine,
+        at: Date.now(),
+        bytes,
+        pages,
+        entries,
+        parts: this.parts,
+      });
+    } catch {
+      this.stats.storage = "unavailable";
+    }
+  }
+}

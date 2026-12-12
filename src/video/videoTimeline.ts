@@ -233,3 +233,15 @@ export function sampleVideoTimeline(
     ...transition,
   };
 }
+
+/** A slide-local timeline. A late or repeated render never advances state. */
+export function sampleDirection(frame:number,hold:number,count:number) {
+  if(count<1||frame<0||frame>=hold)return [];
+  const t=frame/Math.max(1,hold-1);
+  const span=count===1?.84:Math.max(.20,1.4/count);
+  const duration=Math.min(.84,span);
+  return Array.from({length:count},(_,i)=>{
+    const start=.04+i*(.91-duration)/Math.max(count-1,1);
+    return Math.min(1,Math.max(0,(t-start)/duration));
+  });
+}

@@ -1,43 +1,127 @@
 import type { AchmageSettings } from "./settings";
 
-/**
- * v7.0 — 테마별 Tier 3 배경의 기본 override(고급 R2 호스팅 이미지). 번들된 작은 webp
- * 보다 화질이 좋아 기본값으로 미리 채운다. 토글 ON이면 바로 이 이미지가 깔린다.
- * export 시에는 main.ts가 이 URL을 data URI로 임베드 → 공유한 덱은 R2를 거치지 않음
- * (보는 사람 트래픽 0). 비우면 번들 webp로 폴백. 사용자가 자기 이미지로 교체 가능.
- */
-export const TIER3_R2_DEFAULTS: Record<string, string> = {
-  "cmds-dark-native-1920-v5":
-    "https://pub-acf6ad93f2ec4a5e8fa12e94d0c9b151.r2.dev/1782455192282-25e3327d-8e22-4875-8067-e1ab475d9804.png",
-  "obsidian-cyan":
-    "https://pub-acf6ad93f2ec4a5e8fa12e94d0c9b151.r2.dev/1782456921569-446811ce-af08-4ffb-83ef-82899708103e.png",
-  "cobalt-sand":
-    "https://pub-acf6ad93f2ec4a5e8fa12e94d0c9b151.r2.dev/1782457033197-20e26db9-2809-48cd-b991-f603129168f6.png",
-  "deep-navy-ice":
-    "https://pub-acf6ad93f2ec4a5e8fa12e94d0c9b151.r2.dev/1782460619709-a60262ce-d7c3-4ef3-984d-384877843606.png",
-  "graphite-topaz":
-    "https://pub-acf6ad93f2ec4a5e8fa12e94d0c9b151.r2.dev/1782460724511-9be9cec8-3406-48e5-97e6-82f0a8c3871d.png",
-  "arctic-violet":
-    "https://pub-acf6ad93f2ec4a5e8fa12e94d0c9b151.r2.dev/1782460840473-cb21efc2-6980-4206-83e2-611581451ca0.png",
-  "hallym-light":
-    "https://pub-acf6ad93f2ec4a5e8fa12e94d0c9b151.r2.dev/1782461087155-a90098fc-9b4e-451a-8039-812109ca1f5a.png",
+export const PRESETS = {
+  signature: "Achmage Signature",
+  hallym: "Hallym",
+  spectrum: "Energy Spectrum",
+  bloom: "Energy Bloom",
 };
+export type Preset = keyof typeof PRESETS;
+export function presetFor(name: string): Preset {
+  if (Object.prototype.hasOwnProperty.call(PRESETS, name))
+    return name as Preset;
+  if (name === "hallym-light") return "hallym";
+  if (name === "arctic-violet" || name === "obsidian-cyan") return "spectrum";
+  if (name === "graphite-topaz" || name === "cobalt-sand") return "bloom";
+  return "signature";
+}
 
+export const sceneDefaults = {
+  signature: { scene: 0.95, wash: 0.3, body: 0.55 },
+  hallym: { scene: 0.9, wash: 0.4, body: 0.6 },
+  spectrum: { scene: 1, wash: 0.15, body: 0.5 },
+  bloom: { scene: 0.95, wash: 0.2, body: 0.55 },
+} satisfies Record<Preset, SceneLevels>;
+export type SceneLevels = { scene: number; wash: number; body: number };
+const unit = (v: number, fallback: number) =>
+  Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : fallback;
+export function setScene(
+  s: AchmageSettings,
+  scene: number,
+  wash: number,
+  body = s.bodyWashOpacity,
+) {
+  const key = presetFor(s.defaultTheme),
+    initial = sceneDefaults[key];
+  const pair = {
+    scene: unit(scene, initial.scene),
+    wash: unit(wash, initial.wash),
+    body: unit(body ?? initial.body, initial.body),
+  };
+  s.sceneLevels = { ...s.sceneLevels, [key]: pair };
+  s.tier3WashOpacity = pair.wash;
+  s.sceneOpacity = pair.scene;
+  s.bodyWashOpacity = pair.body;
+}
+export function choosePreset(s: AchmageSettings, theme: string, reset = false) {
+  const key = presetFor(theme);
+  s.defaultTheme = key;
+  const pair = (!reset && s.sceneLevels?.[key]) || sceneDefaults[key];
+  setScene(s, pair.scene, pair.wash, pair.body ?? sceneDefaults[key].body);
+  if (reset) {
+    delete s.tier3BgOverrides[key];
+    s.tier3WashMode = "auto";
+    s.tier3Backgrounds = true;
+  }
+}
 export const DEFAULT_SETTINGS: AchmageSettings = {
-  settingsVersion: 9,
-  defaultTheme: "hallym-light",
+  settingsVersion: 10,
+  defaultTheme: "signature",
   baseFontSize: 28,
   typographicScale: "minorThird",
   headingDivider: [1, 2],
   autoPaginate: true,
   defaultTransition: "fade",
-  mathEngine: "mathjax",
+  mathEngine: "katex",
   autoContinuedFrames: true,
-  tier2Layouts: false,
-  // v7.0 — Tier 3 (기본 off, 켜야만 동작 → off면 회귀 0)
-  tier3BodyPolishing: false,
-  tier3Backgrounds: false,
+  tier2Layouts: true,
+  tier3BodyPolishing: true,
+  tier3Backgrounds: true,
   tier3WashMode: "auto",
-  tier3WashOpacity: 0.6,
-  tier3BgOverrides: { ...TIER3_R2_DEFAULTS },
+  tier3WashOpacity: sceneDefaults.signature.wash,
+  sceneOpacity: sceneDefaults.signature.scene,
+  bodyWashOpacity: sceneDefaults.signature.body,
+  autoHideControls: true,
+  tier3BgOverrides: {},
+  fontChoice: "auto",
+  hallymMark: "",
+  motion: "auto",
+  autoChart: true,
+  autoDiagrams: true,
+  proseLayout: true,
+  cacheLayouts: true,
 };
+
+export function migrate(
+  input: Partial<AchmageSettings> | null,
+  restore = false,
+): AchmageSettings {
+  const old = restore ? input?.previousSettings : input;
+  const previousSettings =
+    input?.previousSettings ??
+    (old && (old.settingsVersion ?? 0) < 10
+      ? (JSON.parse(JSON.stringify(old)) as Partial<AchmageSettings>)
+      : undefined);
+  const s = {
+    ...DEFAULT_SETTINGS,
+    ...old,
+    previousSettings,
+    settingsVersion: 10,
+  };
+  const upgrading = (old?.settingsVersion ?? 0) < 10 && !restore;
+  if (upgrading)
+    s.tier2Layouts = s.tier3BodyPolishing = s.tier3Backgrounds = true;
+  s.defaultTheme = presetFor(s.defaultTheme);
+  s.baseFontSize = Math.round(
+    Math.min(40, Math.max(16, Number(s.baseFontSize) || 28)),
+  );
+  if (upgrading) {
+    s.tier3WashMode = "auto";
+    s.sceneLevels = {};
+  }
+  if (restore && old)
+    setScene(
+      s,
+      old.sceneOpacity ?? sceneDefaults[presetFor(s.defaultTheme)].scene,
+      s.tier3WashOpacity,
+    );
+  choosePreset(s, s.defaultTheme);
+  s.tier3BgOverrides = {};
+  for (const [key, value] of Object.entries(old?.tier3BgOverrides ?? {})) {
+    if (typeof value !== "string" || /^(?:https?:|data:|app:)/i.test(value))
+      continue;
+    if (key === old?.defaultTheme || !s.tier3BgOverrides[presetFor(key)])
+      s.tier3BgOverrides[presetFor(key)] = value;
+  }
+  return s;
+}
