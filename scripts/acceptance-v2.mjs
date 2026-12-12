@@ -753,6 +753,148 @@ try {
       () => !window.xss && !document.querySelector("img[src^=http]"),
     ),
   );
+  // A reliable seekable clock checks what is drawn, independent of machine speed.
+  const motionNote = [
+    "## 인용문",
+    "> 인용된 문구는 그대로 남습니다.",
+    "## 작은 표",
+    "|열|설명|순서|\n|---|---|---|\n|A|a|1|\n|B|b|2|\n|C|c|3|",
+    "## 긴 표",
+    "|열|설명|순서|\n|---|---|---|\n|A|a|1|\n|B|b|2|\n|C|c|3|\n|D|d|4|\n|E|e|5|",
+    "## 경로",
+    "~~~pele\nflowchart LR\nA --> B --> C\n~~~",
+  ].join("\n\n");
+  const rhythms = new Set();
+  for (const defaultTheme of ["signature", "hallym", "spectrum", "bloom"]) {
+    await render(motionNote, { defaultTheme });
+    const parts = await page.evaluate(() =>
+      window.art.frames.map(
+        (f) => JSON.parse(atob(f.svg.match(/data-motion="([^"]+)"/)[1])).parts,
+      ),
+    );
+    const quote = parts.find((ps) => ps.some((p) => p.role === "quote"));
+    assert.equal(quote.filter((p) => p.role === "rail").length, 1);
+    assert.equal(
+      quote.some((p) => p.role === "block"),
+      false,
+    );
+    const cells = parts.flat().filter((p) => p.role === "cell");
+    assert.equal(cells.length, 9);
+    rhythms.add(cells.map((c) => c.start).join(","));
+    const rows = parts.flat().filter((p) => p.role === "row");
+    assert.equal(rows.length, 5);
+    assert.ok(rows.every((p) => p.start + p.ms <= 650));
+    assert.ok(parts.flat().find((p) => p.diagram)?.diagram.lines.length >= 2);
+    const result = await inspect(() => {
+      const go = () => document.getElementById("next").click();
+      const active = () => document.querySelector(".slide:not([hidden])");
+      const text = document.body.innerText;
+      go();
+      const q = active().querySelector("blockquote");
+      const rail = q?.dataset.rail;
+      const cleared = () =>
+        !document.querySelector("[data-motion-part],[data-rail],.entry-fx");
+      q.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          pointerType: "touch",
+          clientX: 82,
+          clientY: 460,
+        }),
+      );
+      const pressed = q.dataset.point === "press" && cleared();
+      q.dispatchEvent(
+        new PointerEvent("pointerup", {
+          bubbles: true,
+          pointerType: "touch",
+          clientX: 82,
+          clientY: 460,
+        }),
+      );
+      go();
+      const count = active().querySelectorAll(
+        '[data-motion-part="cell"]',
+      ).length;
+      const col = active().querySelector("td:nth-child(2)");
+      col.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          pointerType: "mouse",
+        }),
+      );
+      const cross = col
+        .closest("table")
+        .querySelectorAll("td.motion-peer").length;
+      go();
+      const long = active().querySelectorAll('[data-motion-part="row"]').length;
+      document.getElementById("read").click();
+      return {
+        rail,
+        pressed,
+        count,
+        cross,
+        long,
+        clean: cleared(),
+        text: Boolean(text),
+      };
+    });
+    assert.deepEqual(result, {
+      rail: "left",
+      pressed: true,
+      count: 9,
+      cross: 3,
+      long: 5,
+      clean: true,
+      text: true,
+    });
+    const videoCheck = await page.evaluate(async () => {
+      const artifact = await normalizeVideoDeckArtifact(window.art, {
+        activeDocument: document,
+        vault: { getFiles: () => [] },
+        sourcePath: "sample.md",
+      });
+      const timeline = createVideoTimeline(artifact.frames, 0.5);
+      const animated = new VideoFrameCompositor(artifact, {
+        activeDocument: document,
+        directionFrames: timeline.holdFrames,
+      });
+      const still = new VideoFrameCompositor(artifact, {
+        activeDocument: document,
+      });
+      const digest = async (c, f) => {
+        const canvas = await c.render(sampleVideoTimeline(timeline, f));
+        return Array.from(
+          new Uint8Array(
+            await crypto.subtle.digest(
+              "SHA-256",
+              canvas.getContext("2d").getImageData(0, 0, 1920, 1080).data,
+            ),
+          ),
+        ).join("-");
+      };
+      const start = 2 * (timeline.holdFrames + timeline.transitionFrames);
+      try {
+        const mid = await digest(animated, start + 6);
+        const settled = await digest(still, start);
+        return [
+          mid !== settled,
+          (await digest(animated, start - 1)) !==
+            (await digest(still, start - 1)),
+          (await digest(animated, start + 6)) === mid,
+          (await digest(animated, start + 14)) === settled,
+          animated.getRetainedFrameIndices().length <= 2,
+        ];
+      } finally {
+        animated.dispose();
+        still.dispose();
+      }
+    });
+    assert.deepEqual(videoCheck, [true, true, true, true, true]);
+  }
+  assert.equal(rhythms.size, 4);
+  console.log(
+    "Component rails, distinct assembly, touch, row/column, graph, MP4 transition, deterministic seek and static tail OK",
+  );
   const sample =
     "## 연구 주제\n- 첫 번째 질문\n- 조사 범위\n- 관찰 결과\n- 후속 과제\n- 데이터 공개\n\n## 변화율\n| 구분 | 비율 |\n|---|---:|\n| 서울 | -23% |\n| 춘천 | 57% |\n| 제주 | 15% |\n\n## 흐름\n~~~mermaid\nflowchart LR\nA[조사] --> B[분석] --> C[검토]\n~~~";
   for (const defaultTheme of ["signature", "hallym", "spectrum", "bloom"]) {
@@ -781,7 +923,7 @@ try {
     );
     assert.equal(await p.locator('[data-backdrop="material"]').count(), 1);
     assert.equal(await p.locator('[data-backdrop="data"]').count(), 2);
-    const entrance = await p.evaluate(() => {
+    const entrance = await p.evaluate(async () => {
       const key = (key) =>
         document.dispatchEvent(
           new KeyboardEvent("keydown", {
@@ -793,24 +935,29 @@ try {
       const count = () => document.querySelectorAll(".entry-fx").length;
       key("ArrowRight");
       const card = document.querySelector(".slide:not([hidden])");
-      const marks = card.querySelectorAll(".entry-fx path");
+      const marks = card.querySelectorAll(".item[data-motion-part]");
       const bounds = () =>
         Array.from(card.querySelectorAll(".item"), (e) =>
           e.getBoundingClientRect().toJSON(),
         );
-      const before = bounds(),
-        rule = marks[0],
-        animation = rule?.getAnimations()[0];
-      if (!animation) throw Error("No page entry on keyboard navigation");
-      animation.pause();
-      animation.currentTime = 65;
-      const first = parseFloat(getComputedStyle(rule).strokeDashoffset);
-      animation.currentTime = 335;
-      const second = parseFloat(getComputedStyle(rule).strokeDashoffset);
-      const stable = JSON.stringify(before) === JSON.stringify(bounds());
+      const before = bounds();
+      const canvas = card.querySelector("canvas.entry-fx");
+      const rule = card.querySelector(".headline[data-rail]");
+      if (!canvas || !rule || !marks.length)
+        throw Error("No component entry on keyboard navigation");
+      const initial = marks[0].style.clipPath;
       const outside =
         !card.querySelector(".sheet .entry-fx") &&
-        getComputedStyle(rule.ownerSVGElement).pointerEvents === "none";
+        getComputedStyle(canvas).pointerEvents === "none";
+      // A cold first paint can be later than the stagger of the first card.
+      const deadline = performance.now() + 1800;
+      while (
+        initial === marks[0].style.clipPath &&
+        performance.now() < deadline
+      )
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      const follow = initial !== marks[0].style.clipPath;
+      const stable = JSON.stringify(before) === JSON.stringify(bounds());
       const stage = document.getElementById("stage");
       for (const [type, clientX] of [
         ["pointerdown", 730],
@@ -826,14 +973,14 @@ try {
         );
       const bars = Array.from(
         document.querySelectorAll(".slide:not([hidden]) .track i"),
-        (bar) => bar.getAnimations().length,
+        (bar) => bar.dataset.motionPart === "bar" && !!bar.style.clipPath,
       );
       const old = card.querySelectorAll(".entry-fx").length;
       key("ArrowRight");
       key("ArrowLeft");
       key("Home");
       return {
-        follow: first > second,
+        follow,
         stable,
         outside,
         bars,
@@ -846,13 +993,18 @@ try {
       follow: true,
       stable: true,
       outside: true,
-      bars: [1, 1, 1],
+      bars: [true, true, true],
       old: 0,
       single: 1,
-      marks: defaultTheme === "hallym" ? 12 : 6,
+      marks: 5,
     });
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await p.waitForFunction(() => !document.querySelector(".entry-fx"));
+    await p.waitForFunction(
+      () =>
+        !document.body.classList.contains("reactive") &&
+        document.getElementById("replay").disabled &&
+        !document.querySelector(".entry-fx,[data-motion-part],[data-rail]"),
+    );
     assert.equal(
       await p.evaluate(() => {
         document.getElementById("next").click();
@@ -862,6 +1014,11 @@ try {
       0,
     );
     await page.emulateMedia({ reducedMotion: "no-preference" });
+    await p.waitForFunction(
+      () =>
+        document.body.classList.contains("reactive") &&
+        !document.getElementById("replay").disabled,
+    );
     await page.waitForTimeout(590);
     await page.screenshot({ path: "build/v2/" + defaultTheme + "-cover.png" });
     await page.mouse.move(720, 897);
@@ -982,8 +1139,16 @@ try {
     true,
   );
   await page.emulateMedia({ reducedMotion: "reduce" });
+  // Check input styling, replay availability and the animation together.
   await iframe.waitForFunction(
-    () => !document.body.classList.contains("active"),
+    () =>
+      matchMedia("(prefers-reduced-motion: reduce)").matches &&
+      !document.body.classList.contains("active") &&
+      !document.body.classList.contains("reactive") &&
+      document.getElementById("replay").disabled &&
+      !document.querySelector(".entry-fx,[data-motion-part],[data-rail]"),
+    null,
+    { polling: 40 },
   );
   await page.emulateMedia({ reducedMotion: "no-preference" });
   const movie = await page.evaluate(async () => {

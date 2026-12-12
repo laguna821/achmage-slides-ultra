@@ -1,5 +1,5 @@
-import { sampleDirection } from "./videoTimeline";
-import type { MotionCue } from "./videoTypes";
+import { motionTime } from "./videoTimeline";
+import { motionEngine, hiddenRails, type MotionPlan } from "../v2/motion";
 import type {
   VideoDeckArtifactV1,
   VideoDeckArtifactFrameV1,
@@ -9,6 +9,7 @@ import type { VideoTimelineSampleV1 } from "./videoTimeline";
 const SVG_OPEN_RE = /<svg\b([^>]*)>/i;
 
 export interface RasterizeStandaloneSvgOptionsV1 {
+  readonly alpha?: boolean;
   readonly activeDocument: Document;
   readonly signal?: AbortSignal;
 }
@@ -21,7 +22,7 @@ export interface VideoCompositorProgressV1 {
 }
 
 export interface VideoFrameCompositorOptionsV1 {
-  readonly directionFrames?:number;
+  readonly directionFrames?: number;
   readonly activeDocument: Document;
   readonly signal?: AbortSignal;
   readonly onProgress?: (progress: VideoCompositorProgressV1) => void;
@@ -33,14 +34,18 @@ export interface VideoFrameCompositorOptionsV1 {
  * not overflow the JavaScript argument stack.
  */
 export function standaloneSvgToDataUri(svg: string): string {
-  const bytes = new TextEncoder().encode(svg) as Uint8Array & { toBase64?: () => string };
+  const bytes = new TextEncoder().encode(svg) as Uint8Array & {
+    toBase64?: () => string;
+  };
   if (typeof bytes.toBase64 === "function") {
     return "data:image/svg+xml;base64," + bytes.toBase64();
   }
   let binary = "";
   const chunkSize = 0x8000;
   for (let offset = 0; offset < bytes.length; offset += chunkSize) {
-    binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize));
+    binary += String.fromCharCode(
+      ...bytes.subarray(offset, offset + chunkSize),
+    );
   }
   return `data:image/svg+xml;base64,${btoa(binary)}`;
 }
@@ -50,21 +55,25 @@ export function buildStandaloneSvg(
   physicalSvg: string,
   sharedCss: string,
   width = 1920,
-  height = 1080
+  height = 1080,
 ): string {
   const match = SVG_OPEN_RE.exec(physicalSvg);
   if (!match || match.index !== physicalSvg.search(/\S/)) {
-    throw new Error("Video export expected each physical frame to be a root SVG element.");
+    throw new Error(
+      "Video export expected each physical frame to be a root SVG element.",
+    );
   }
   const style = `<style data-achmage-video-css="">${escapeXmlText(sharedCss)}</style>`;
-  return `${physicalSvg.slice(0, match.index + match[0].length)}${style}${physicalSvg.slice(match.index + match[0].length)}`
-    .replace(/<svg\b/, `<svg data-achmage-video-size="${width}x${height}"`);
+  return `${physicalSvg.slice(0, match.index + match[0].length)}${style}${physicalSvg.slice(match.index + match[0].length)}`.replace(
+    /<svg\b/,
+    `<svg data-achmage-video-size="${width}x${height}"`,
+  );
 }
 
 /** Decode and paint one frame through the proven origin-clean data-URI path. */
 export async function rasterizeStandaloneSvg(
   svg: string,
-  options: RasterizeStandaloneSvgOptionsV1
+  options: RasterizeStandaloneSvgOptionsV1,
 ): Promise<HTMLCanvasElement> {
   throwIfAborted(options.signal);
   const activeDocument = options.activeDocument;
@@ -72,8 +81,12 @@ export async function rasterizeStandaloneSvg(
   const canvas = activeWindow.createEl("canvas");
   canvas.width = 1920;
   canvas.height = 1080;
-  const context = canvas.getContext("2d", { alpha: false });
-  if (!context) throw new Error("Video export could not create a 2D canvas context.");
+  const context = canvas.getContext("2d", {
+    alpha: options.alpha ?? false,
+    willReadFrequently: true,
+  });
+  if (!context)
+    throw new Error("Video export could not create a 2D canvas context.");
 
   const image = activeWindow.createEl("img");
   image.decoding = "async";
@@ -91,9 +104,12 @@ export async function rasterizeStandaloneSvg(
   } catch (error) {
     releaseCanvas(canvas);
     if (isAbortError(error)) throw error;
-    throw new Error(`Video export could not decode a standalone slide SVG. ${errorMessage(error)}`, {
-      cause: error,
-    });
+    throw new Error(
+      `Video export could not decode a standalone slide SVG. ${errorMessage(error)}`,
+      {
+        cause: error,
+      },
+    );
   } finally {
     image.src = "";
   }
@@ -102,7 +118,7 @@ export async function rasterizeStandaloneSvg(
 /**
  * Random-access compositor used by the streaming encoder. It retains at most
  * the source and destination bitmap canvases for the requested timeline
- * sample; it never builds an array of rasterized deck frames.
+ * sample. Directed video also uses two scratch layers for one incoming page.
  */
 export class VideoFrameCompositor {
   private readonly artifact: VideoDeckArtifactV1;
@@ -111,45 +127,122 @@ export class VideoFrameCompositor {
   private readonly outputContext: OffscreenCanvasRenderingContext2D;
   private readonly decoded = new Map<number, HTMLCanvasElement>();
   private disposed = false;
-  private readonly cues=new Map<number,MotionCue[]>();
-  private direct(index:number,frame:number,hold:number) {
-    const svg=this.artifact.frames[index].svg;
-    let boxes=this.cues.get(index);
-    if(!boxes){
-      const data=svg.match(/data-cues="([0-9,;]+)"/)?.[1];
-      boxes=(data?.split(";")??[]).map(s=>s.split(",").map(Number)).filter((r):r is [number,number,number,number]=>r.length===4&&r.every(Number.isFinite));
-      this.cues.set(index,boxes);
-    }
-    const c=this.outputContext;
-    const warm=svg.includes(" bloom ");
-    const hero=/data-kind="(?:cover|divider)"/.test(svg);
-    sampleDirection(frame,hold,boxes.length).forEach((t,i)=>{
-      if(t<=0||t>=1)return;
-      const [x,y,w,h]=boxes[i];
-      c.save();
-      const line=c.createLinearGradient(x,y,x+w,y+h);
-      line.addColorStop(0,warm?"#ff6a2e":"#33e6ff");
-      line.addColorStop(.5,warm?"#ff3070":"#398cff");
-      line.addColorStop(1,"#b565ff");
-      c.globalAlpha=Math.sin(Math.PI*t);
-      c.shadowBlur=28;c.shadowColor=warm?"#ff4777":"#46bfff";
-      c.lineWidth=6;c.strokeStyle=line;
-      c.beginPath();
-      if(hero){
-        c.moveTo(x,y+h+24);c.lineTo(x+w*(1-(1-t)**3),y+h+24);
-        c.moveTo(1250,1080);
-        c.bezierCurveTo(1410+440*t,500,1390+460*t,810,1850,0);
-      }else{
-        c.setLineDash([2*(w+h)*Math.min(1,t*2),2*(w+h)]);
-        c.roundRect(x-5,y-5,w+10,h+10,Math.min(28,h/3));
-      }
-      c.stroke();c.restore();
-    });
+  private readonly motion = motionEngine();
+  private layer?: {
+    index: number;
+    plan: MotionPlan;
+    background: HTMLCanvasElement;
+    ink: HTMLCanvasElement;
+  };
+
+  private releaseLayer() {
+    if (!this.layer) return;
+    releaseCanvas(this.layer.background);
+    releaseCanvas(this.layer.ink);
+    this.layer = undefined;
   }
 
-  constructor(artifact: VideoDeckArtifactV1, options: VideoFrameCompositorOptionsV1) {
-    if (artifact.width !== 1920 || artifact.height !== 1080 || artifact.frames.length === 0) {
-      throw new Error("Video compositor requires a non-empty 1920x1080 artifact.");
+  /** Decode only one incoming page's stationary and transparent paint layers.
+   * The fully composed bitmap remains authoritative after the motion stops. */
+  private async directed(
+    index: number,
+    frame: number,
+    still: HTMLCanvasElement,
+  ) {
+    const c = this.outputContext,
+      hold = this.options.directionFrames;
+    if (!hold) {
+      c.drawImage(still, 0, 0);
+      return;
+    }
+    if (this.layer?.index !== index) {
+      this.releaseLayer();
+      const svg = this.frameAt(index).svg;
+      const raw = svg.match(/data-motion="([A-Za-z0-9+/=]+)"/)?.[1];
+      if (!raw) {
+        c.drawImage(still, 0, 0);
+        return;
+      }
+      const plan = JSON.parse(atob(raw)) as MotionPlan;
+      if (!plan.parts.length) {
+        c.drawImage(still, 0, 0);
+        return;
+      }
+      const decode = (css: string, alpha = false) =>
+        rasterizeStandaloneSvg(
+          buildStandaloneSvg(svg, this.artifact.sharedCss + "\n" + css),
+          {
+            activeDocument: this.options.activeDocument,
+            signal: this.options.signal,
+            alpha,
+          },
+        );
+      const background = await decode(
+        hiddenRails + "[data-frag],[data-frag] *{visibility:hidden!important}",
+      );
+      try {
+        const ink = await decode(
+          hiddenRails +
+            ".sheet{background:transparent!important}.sheet *{visibility:hidden}.sheet [data-frag],.sheet [data-frag] *{visibility:visible}",
+          true,
+        );
+        if (this.disposed || this.options.signal?.aborted) {
+          releaseCanvas(ink);
+          this.assertUsable();
+          throwIfAborted(this.options.signal);
+        }
+        this.layer = { index, plan, background, ink };
+      } catch (error) {
+        releaseCanvas(background);
+        throw error;
+      }
+    }
+    const { background, ink, plan } = this.layer;
+    const time = motionTime(frame, hold, plan.duration);
+    if (time >= plan.duration) {
+      c.drawImage(still, 0, 0);
+      return;
+    }
+    c.drawImage(background, 0, 0);
+    const states = plan.parts.map((p) => this.motion.sample(plan, p, time));
+    for (const [i, p] of plan.parts.entries()) {
+      if (p.edge || p.role === "mark") continue;
+      const s = states[i],
+        [x, y] = p.box;
+      if (s.opacity <= 0 || s.width <= 0 || s.height <= 0) continue;
+      c.save();
+      c.translate(x, y);
+      c.beginPath();
+      if (s.path) c.clip(new Path2D(s.path));
+      else {
+        c.roundRect(s.x + s.dx, s.y + s.dy, s.width, s.height, s.radius);
+        c.clip();
+      }
+      c.globalAlpha = s.opacity;
+      c.drawImage(ink, -x + s.dx, -y + s.dy);
+      c.restore();
+    }
+    for (const [i, p] of plan.parts.entries()) {
+      const s = states[i];
+      if (p.edge && s.u === 1) {
+        const [x, y, w, h] = p.box;
+        c.drawImage(still, x, y, w, h, x, y, w, h);
+      } else this.motion.paint(c, plan, p, s);
+    }
+  }
+
+  constructor(
+    artifact: VideoDeckArtifactV1,
+    options: VideoFrameCompositorOptionsV1,
+  ) {
+    if (
+      artifact.width !== 1920 ||
+      artifact.height !== 1080 ||
+      artifact.frames.length === 0
+    ) {
+      throw new Error(
+        "Video compositor requires a non-empty 1920x1080 artifact.",
+      );
     }
     this.artifact = artifact;
     this.options = options;
@@ -157,20 +250,29 @@ export class VideoFrameCompositor {
     // by an Obsidian pop-out document fails that check in the plugin's main
     // realm, whereas this module-realm OffscreenCanvas is accepted everywhere.
     if (typeof OffscreenCanvas === "undefined") {
-      throw new Error("MP4 export requires OffscreenCanvas in this Obsidian/Electron runtime.");
+      throw new Error(
+        "MP4 export requires OffscreenCanvas in this Obsidian/Electron runtime.",
+      );
     }
     this.output = new OffscreenCanvas(artifact.width, artifact.height);
-    const context = this.output.getContext("2d", { alpha: false });
-    if (!context) throw new Error("Video export could not create the output canvas.");
+    // Pin the readback path. Switching raster backends mid-export changes
+    // antialiased edge channels when seeking back to the very same sample.
+    const context = this.output.getContext("2d", {
+      alpha: false,
+      willReadFrequently: true,
+    });
+    if (!context)
+      throw new Error("Video export could not create the output canvas.");
     this.outputContext = context;
   }
 
   async render(sample: VideoTimelineSampleV1): Promise<OffscreenCanvas> {
     this.assertUsable();
     throwIfAborted(this.options.signal);
-    const required = sample.kind === "transition"
-      ? new Set([sample.currentFrameIndex, sample.nextFrameIndex])
-      : new Set([sample.currentFrameIndex]);
+    const required =
+      sample.kind === "transition"
+        ? new Set([sample.currentFrameIndex, sample.nextFrameIndex])
+        : new Set([sample.currentFrameIndex]);
     this.evictExcept(required);
 
     const current = await this.getDecoded(sample.currentFrameIndex);
@@ -180,29 +282,36 @@ export class VideoFrameCompositor {
     context.clearRect(0, 0, this.output.width, this.output.height);
 
     if (sample.kind === "hold") {
-      context.drawImage(current, 0, 0);
-      if(this.options.directionFrames)this.direct(sample.currentFrameIndex,sample.holdFrameIndex,this.options.directionFrames);
+      await this.directed(
+        sample.currentFrameIndex,
+        sample.holdFrameIndex,
+        current,
+      );
     } else {
       const next = await this.getDecoded(sample.nextFrameIndex);
       throwIfAborted(this.options.signal);
       const progress = sample.progress;
       if (sample.axis === "vertical") {
         context.drawImage(current, 0, -progress * this.output.height);
-        context.drawImage(next, 0, (1 - progress) * this.output.height);
+        context.translate(0, (1 - progress) * this.output.height);
       } else {
         context.drawImage(current, -progress * this.output.width, 0);
-        context.drawImage(next, (1 - progress) * this.output.width, 0);
+        context.translate((1 - progress) * this.output.width, 0);
       }
+      await this.directed(sample.nextFrameIndex, 0, next);
+      context.resetTransform();
     }
 
     // Keep the same origin-clean invariant after composition too.
     context.getImageData(0, 0, 1, 1);
-    this.options.onProgress?.(Object.freeze({
-      phase: "compositing-frame",
-      frameIndex: sample.absoluteFrame,
-      completed: sample.absoluteFrame + 1,
-      total: sample.absoluteFrame + 1,
-    }));
+    this.options.onProgress?.(
+      Object.freeze({
+        phase: "compositing-frame",
+        frameIndex: sample.absoluteFrame,
+        completed: sample.absoluteFrame + 1,
+        total: sample.absoluteFrame + 1,
+      }),
+    );
     return this.output;
   }
 
@@ -216,6 +325,7 @@ export class VideoFrameCompositor {
     this.disposed = true;
     for (const canvas of this.decoded.values()) releaseCanvas(canvas);
     this.decoded.clear();
+    this.releaseLayer();
     releaseCanvas(this.output);
   }
 
@@ -231,7 +341,7 @@ export class VideoFrameCompositor {
       frame.svg,
       this.artifact.sharedCss,
       this.artifact.width,
-      this.artifact.height
+      this.artifact.height,
     );
     const canvas = await rasterizeStandaloneSvg(standaloneSvg, {
       activeDocument: this.options.activeDocument,
@@ -245,18 +355,26 @@ export class VideoFrameCompositor {
       throw error;
     }
     this.decoded.set(frameIndex, canvas);
-    this.options.onProgress?.(Object.freeze({
-      phase: "decoding-frame",
-      frameIndex,
-      completed: frameIndex + 1,
-      total: this.artifact.frames.length,
-    }));
+    this.options.onProgress?.(
+      Object.freeze({
+        phase: "decoding-frame",
+        frameIndex,
+        completed: frameIndex + 1,
+        total: this.artifact.frames.length,
+      }),
+    );
     return canvas;
   }
 
   private frameAt(index: number): VideoDeckArtifactFrameV1 {
-    if (!Number.isInteger(index) || index < 0 || index >= this.artifact.frames.length) {
-      throw new RangeError(`Video compositor frame ${index} is outside the artifact.`);
+    if (
+      !Number.isInteger(index) ||
+      index < 0 ||
+      index >= this.artifact.frames.length
+    ) {
+      throw new RangeError(
+        `Video compositor frame ${index} is outside the artifact.`,
+      );
     }
     return this.artifact.frames[index];
   }
@@ -270,25 +388,28 @@ export class VideoFrameCompositor {
   }
 
   private assertUsable(): void {
-    if (this.disposed) throw new Error("Video compositor has already been disposed.");
+    if (this.disposed)
+      throw new Error("Video compositor has already been disposed.");
   }
 }
 
 async function waitForImageDecode(
   image: HTMLImageElement,
-  signal?: AbortSignal
+  signal?: AbortSignal,
 ): Promise<void> {
   throwIfAborted(signal);
   let abortListener: (() => void) | undefined;
   const aborted = new Promise<never>((_, reject) => {
     if (!signal) return;
-    abortListener = () => reject(new DOMException("Video export was cancelled.", "AbortError"));
+    abortListener = () =>
+      reject(new DOMException("Video export was cancelled.", "AbortError"));
     signal.addEventListener("abort", abortListener, { once: true });
   });
   try {
     await Promise.race([image.decode(), aborted]);
   } finally {
-    if (signal && abortListener) signal.removeEventListener("abort", abortListener);
+    if (signal && abortListener)
+      signal.removeEventListener("abort", abortListener);
   }
 }
 
@@ -298,7 +419,8 @@ function releaseCanvas(canvas: HTMLCanvasElement | OffscreenCanvas): void {
 }
 
 function throwIfAborted(signal?: AbortSignal): void {
-  if (signal?.aborted) throw new DOMException("Video export was cancelled.", "AbortError");
+  if (signal?.aborted)
+    throw new DOMException("Video export was cancelled.", "AbortError");
 }
 
 function isAbortError(error: unknown): boolean {

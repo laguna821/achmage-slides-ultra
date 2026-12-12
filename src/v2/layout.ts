@@ -173,18 +173,6 @@ export async function paginate(
           throw new Error(
             "Slide " + (pages.length + 1) + " failed the final bounds check.",
           );
-        if (d.energy) {
-          const cues = Array.from(
-            sheet.querySelectorAll(
-              ".hero,.headline,.item,.bar,.diagram,.prose>div",
-            ),
-            (e) => {
-              const r = e.getBoundingClientRect();
-              return [r.x, r.y, r.width, r.height].map(Math.round).join(",");
-            },
-          );
-          if (cues.length) sheet.setAttribute("data-cues", cues.join(";"));
-        }
         pages.push({
           key: "",
           chapter,

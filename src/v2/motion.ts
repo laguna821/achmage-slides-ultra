@@ -1,0 +1,874 @@
+/** A part uses physical slide coordinates after all text edits, transforms and pagination.
+ * No note text or executable input is included in the video description. */
+type Box = [number, number, number, number];
+type Role =
+  | "cap"
+  | "rule"
+  | "rail"
+  | "spine"
+  | "section"
+  | "folio"
+  | "header"
+  | "cell"
+  | "row"
+  | "card"
+  | "step"
+  | "bullet"
+  | "block"
+  | "quote"
+  | "note"
+  | "photo"
+  | "code"
+  | "bar"
+  | "diagram"
+  | "subhead"
+  | "mark"
+  | "cover";
+type Diagram = { kind: string; parts: Box[]; lines: number[][]; circle?: Box };
+export type Part = {
+  role: Role;
+  box: Box;
+  start: number;
+  ms: number;
+  sign?: number;
+  edge?: string;
+  color?: string;
+  diagram?: Diagram;
+};
+export type MotionPlan = {
+  brand: string;
+  dark: boolean;
+  parts: Part[];
+  duration: number;
+};
+type Paint = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+
+// All runtime helpers live in the factory. Its source also travels inside offline HTML.
+export function motionEngine() {
+  const clamp = (n: number) => Math.min(1, Math.max(0, n));
+  const round = (n: number) => Math.round(n * 100) / 100;
+  function measure(sheet: HTMLElement) {
+    const win = sheet.ownerDocument.defaultView!;
+    const page = sheet.getBoundingClientRect(),
+      scale = 1920 / page.width;
+    const box = (e: Element): Box => {
+      const r = e.getBoundingClientRect();
+      return [
+        round((r.left - page.x) * scale),
+        round((r.top - page.y) * scale),
+        round(r.width * scale),
+        round(r.height * scale),
+      ];
+    };
+    const brand =
+      ["spectrum", "hallym", "bloom"].find((b) =>
+        sheet.classList.contains(b),
+      ) ?? "signature";
+    const bloom = brand === "bloom",
+      hallym = brand === "hallym",
+      spectrum = brand === "spectrum";
+    const parts: Part[] = [],
+      targets: HTMLElement[] = [];
+    const plan: MotionPlan = {
+      brand,
+      dark: sheet.classList.contains("dark"),
+      parts,
+      duration: 0,
+    };
+    const all = (q: string) =>
+      Array.from(sheet.querySelectorAll<HTMLElement>(q));
+    const css = (e: Element, p?: string) => win.getComputedStyle(e, p);
+    const accent = css(sheet).getPropertyValue("--accent").trim();
+    function add(
+      e: HTMLElement,
+      role: Role,
+      start: number,
+      ms: number,
+      rect = box(e),
+      extra: Partial<Part> = {},
+    ) {
+      if (!rect.every(Number.isFinite) || rect[2] <= 0 || rect[3] <= 0) return;
+      start = Math.min(810, Math.round(start));
+      ms = Math.min(1200 - start, Math.round(ms));
+      targets.push(e);
+      parts.push({ role, box: rect, start, ms, ...extra });
+      plan.duration = Math.max(plan.duration, start + ms);
+    }
+    const gap = (i: number, n: number, span = 380) =>
+      Math.round(i * Math.min(95, span / Math.max(1, n - 1)));
+    const hasTitle = !!sheet.querySelector(".headline,.hero");
+    const intro = hasTitle ? 150 : 45;
+    for (const e of all(".hero,.headline,.running,.folio")) {
+      const [x, y, w, h] = box(e),
+        style = css(e, "::before"),
+        s = css(e);
+      const f = e.offsetWidth ? w / e.offsetWidth : 1;
+      const cap = e.matches(".hero,.headline"),
+        folio = e.matches(".folio");
+      if (style.display !== "none" && style.content !== "none") {
+        const width = parseFloat(style.width) * f,
+          height = parseFloat(style.height) * f;
+        const left = x + parseFloat(s.paddingLeft) * f;
+        add(
+          e,
+          cap ? "cap" : folio ? "folio" : "section",
+          folio ? 415 : 0,
+          cap ? 510 : 365,
+          [left, cap ? y : y + (h - height) / 2, width, height],
+          { edge: "before", color: accent, sign: e.matches(".hero") ? 1 : 0 },
+        );
+      }
+      if (e.matches(".headline")) {
+        const t = parseFloat(s.borderBottomWidth) * f;
+        add(e, "rule", hallym ? 0 : 74, 485, [x, y + h - t, w, t], {
+          edge: "bottom",
+          color: s.borderBottomColor,
+        });
+      }
+      if (e.matches(".hero")) add(e, "cover", 66, 785);
+    }
+    // Preserve real rules. Only their paint is replaced while growing.
+    function border(
+      e: HTMLElement,
+      side: "left" | "top" | "bottom",
+      start: number,
+    ) {
+      const [x, y, w, h] = box(e),
+        s = css(e),
+        f = e.offsetWidth ? w / e.offsetWidth : 1;
+      const t = parseFloat(s.getPropertyValue("border-" + side + "-width")) * f;
+      if (t < 2.5) return;
+      add(
+        e,
+        side === "left" ? "rail" : "spine",
+        start,
+        405,
+        side === "left"
+          ? [x, y, t, h]
+          : [x, side === "bottom" ? y + h - t : y, w, t],
+        { edge: side, color: s.getPropertyValue("border-" + side + "-color") },
+      );
+    }
+    const atom = ".item,blockquote,.table-note,.diagram,pre,table,.prose";
+    all("blockquote,.table-note")
+      .filter((e) => !e.parentElement!.closest(atom))
+      .forEach((e, i, a) => {
+        const note = e.matches(".table-note"),
+          t = note ? 515 : intro + gap(i, a.length);
+        border(e, "left", t);
+        add(e, note ? "note" : "quote", t + 84, 460);
+      });
+    const headings = all(
+      ".area>h1,.area>h2,.area>h3,.area>h4,.area>h5,.area>h6,.preface> :is(h1,h2,h3,h4,h5,h6)",
+    );
+    headings.forEach((e, i, a) => {
+      const t = gap(i, a.length, 200);
+      border(e, "left", t);
+      add(e, "subhead", t + 32, 380);
+    });
+    const cards = all(".tiles>.item");
+    const pivot = cards.find((e) => e.matches(".key")) ?? cards[0];
+    const order = cards.slice().sort((a, b) => {
+      if (a === b) return 0;
+      if (a === pivot) return -1;
+      if (b === pivot) return 1;
+      if (!bloom || a.closest(".steps,.entries,.flat")) return 0;
+      const distance = (e: HTMLElement) =>
+        Math.hypot(
+          e.offsetLeft - pivot.offsetLeft,
+          e.offsetTop - pivot.offsetTop,
+        );
+      return distance(a) - distance(b);
+    });
+    order.forEach((e, i, a) => {
+      const kind =
+        e.closest(".flat,.entries") && !e.closest(".ordered")
+          ? "bullet"
+          : e.closest(".steps,.ordered,.flat")
+            ? "step"
+            : "card";
+      add(
+        e,
+        kind,
+        intro + gap(i, a.length, 440),
+        kind === "card" ? 515 : 385,
+        box(e),
+        { sign: e.matches(".key") ? 1 : 0 },
+      );
+    });
+    all(
+      ".prose>div,.area>.prose.solo,.area>.prose.basic,.lead,.evidence,.area>p,.preface>p,.long-item,.area>ul>li,.area>ol>li,.record",
+    )
+      .filter(
+        (e) =>
+          !e.closest(".item") &&
+          !e.parentElement?.matches(".prose.solo,.prose.basic") &&
+          !e.querySelector("img,blockquote,pre,table,.diagram,.table-note"),
+      )
+      .forEach((e, i, a) => {
+        const parent = e.parentElement!,
+          idx = Array.from(parent.children).indexOf(e);
+        const t =
+          intro +
+          gap(i, a.length, 360) +
+          (idx > 0 &&
+          parent.matches(".resolve,.thesis,.afterword,.continuation")
+            ? 112
+            : 0);
+        const reverse = parent.matches(".contrast") && idx === 0;
+        for (const edge of ["left", "top", "bottom"] as const)
+          border(e, edge, t);
+        const role = e.matches("li,.long-item")
+          ? "bullet"
+          : parent.matches(".facts,.ask,.resolve")
+            ? "card"
+            : parent.matches(".thesis,.afterword") && idx > 0
+              ? "quote"
+              : "block";
+        add(e, role, t + 32, 430, box(e), {
+          sign: reverse ? -1 : parent.matches(".contrast") ? 1 : 0,
+        });
+      });
+    for (const table of all(".area table").filter(
+      (e) => !e.closest(".item,blockquote,.prose"),
+    )) {
+      const rows = Array.from(table.querySelectorAll<HTMLElement>("tbody>tr"));
+      const cols = table.querySelectorAll("thead th").length;
+      const continued =
+        !!Number(table.dataset.panel) ||
+        (!!rows[0] && !rows[0].dataset.row?.endsWith("-0"));
+      const small =
+        !continued &&
+        !table.hasAttribute("data-divided") &&
+        rows.length <= 4 &&
+        cols <= 5 &&
+        rows.length * cols <= 16;
+      if (!continued)
+        Array.from(table.querySelectorAll<HTMLElement>("thead th")).forEach(
+          (e, i) => {
+            add(e, "header", Math.round((i * 94) / Math.max(1, cols - 1)), 202);
+          },
+        );
+      rows.forEach((row, i) => {
+        if (small) {
+          Array.from(row.children).forEach((child, j) => {
+            const u = i / Math.max(rows.length - 1, 1),
+              v = j / Math.max(cols - 1, 1);
+            const phase = bloom
+              ? Math.hypot(u - 0.5, v - 0.5) * 1.4
+              : spectrum
+                ? (i + j) / Math.max(1, cols + rows.length - 2)
+                : hallym
+                  ? (j * rows.length + i) / Math.max(1, cols * rows.length - 1)
+                  : 0.68 * u + 0.32 * v;
+            add(
+              child as HTMLElement,
+              "cell",
+              95 + Math.round(247 * phase),
+              243,
+              box(child),
+              { sign: j % 2 ? -1 : 1 },
+            );
+          });
+        } else {
+          const t = (continued ? 5 : 127) + gap(i, rows.length, 267);
+          const r = box(row);
+          // A repeated key column in a split panel stays readable throughout.
+          if (continued && cols > 1 && row.firstElementChild) {
+            const dx = box(row.firstElementChild)[2];
+            r[0] += dx;
+            r[2] -= dx;
+          }
+          add(row, "row", t, 240, r, { sign: continued && cols > 1 ? 1 : 0 });
+        }
+      });
+    }
+    all(".track i").forEach((e, i, a) => {
+      const zero = e.parentElement?.querySelector<HTMLElement>("b");
+      add(e, "bar", intro + gap(i, a.length, 365), 575, box(e), {
+        sign:
+          zero && parseFloat(e.style.left) < parseFloat(zero.style.left)
+            ? -1
+            : 1,
+      });
+    });
+    all(".area pre,.area img")
+      .filter((e) => !e.parentElement?.closest(atom))
+      .forEach((e) => add(e, e.matches("img") ? "photo" : "code", intro, 536));
+    all(".area mark,.area>p>strong,.lead strong")
+      .filter((e) => !e.closest(atom) && e.getClientRects().length === 1)
+      .forEach((e, i, a) => add(e, "mark", 395 + gap(i, a.length, 255), 335));
+    for (const e of all(".area .diagram")) {
+      const r = box(e),
+        svg = e.querySelector("svg");
+      const d: Diagram = { kind: "figure", parts: [], lines: [] };
+      if (svg && e.dataset.detail === "0") {
+        const kind = svg.getAttribute("aria-roledescription") ?? "";
+        const nodes = Array.from(
+          svg.querySelectorAll(
+            kind === "timeline" ? ".pele-period" : ".pele-node",
+          ),
+        );
+        const edges = Array.from(
+          svg.querySelectorAll<SVGPathElement>(
+            "path.pele-axis,.pele-edge>path:not(.pele-marker),path.pele-edge",
+          ),
+        );
+        const slices = svg.querySelector(".pele-slices");
+        if (slices) {
+          d.kind = "pie";
+          const [x, y, w, h] = box(slices);
+          d.circle = [
+            round(x - r[0] + w / 2),
+            round(y - r[1] + h / 2),
+            Math.max(w, h) / 2 + 3,
+            0,
+          ];
+          for (const legend of Array.from(
+            svg.querySelectorAll(".pele-legend-item"),
+          )) {
+            const [lx, ly, lw, lh] = box(legend);
+            d.parts.push([lx - r[0], ly - r[1], lw, lh]);
+          }
+        } else if (nodes.length && nodes.length <= 32 && edges.length <= 48) {
+          d.kind = kind;
+          const root = nodes.findIndex((n) => n.matches(".pele-root"));
+          if (root > 0) nodes.unshift(...nodes.splice(root, 1));
+          for (const node of nodes) {
+            const [x, y, w, h] = box(node);
+            d.parts.push([
+              round(x - r[0] - 2),
+              round(y - r[1] - 2),
+              w + 4,
+              h + 4,
+            ]);
+          }
+          for (const path of edges) {
+            const tx = path.getScreenCTM(),
+              len = path.getTotalLength();
+            if (!tx || !len) continue;
+            const pts: number[] = [];
+            for (let i = 0; i <= 12; i++) {
+              const p = path
+                .getPointAtLength((len * i) / 12)
+                .matrixTransform(tx);
+              pts.push(
+                round((p.x - page.x) * scale - r[0]),
+                round((p.y - page.y) * scale - r[1]),
+              );
+            }
+            d.lines.push(pts);
+          }
+        }
+      }
+      add(e, "diagram", intro, 939, r, { diagram: d });
+    }
+    return { plan, targets };
+  }
+
+  // A union of local shapes works as a CSS clip in Chromium and as a Canvas path
+  // in the compositor. No graph text needs to be copied or drawn with a second font.
+  function diagramPath(d: Diagram, t: number, w: number, h: number) {
+    if (t >= 0.965) return "";
+    let path = "M0 0";
+    function rect(x: number, y: number, a: number, b: number) {
+      if (a > 0 && b > 0)
+        path += "M" + x + " " + y + "h" + a + "v" + b + "h" + -a + "Z";
+    }
+    if (d.circle) {
+      const [x, y, r] = d.circle,
+        a = Math.PI * 2 * clamp(t * 1.04);
+      path +=
+        "M" +
+        x +
+        " " +
+        y +
+        "v" +
+        -r +
+        "A" +
+        r +
+        " " +
+        r +
+        " 0 " +
+        (a > Math.PI ? 1 : 0) +
+        " 1 " +
+        (x + r * Math.sin(a)) +
+        " " +
+        (y - r * Math.cos(a)) +
+        "Z";
+    }
+    const timeline = d.kind === "timeline";
+    d.parts.forEach(([x, y, a, b], i) => {
+      const delay = d.circle
+        ? (0.76 * i) / d.parts.length
+        : timeline
+          ? 0.22 + (0.5 * i) / d.parts.length
+          : (0.68 * i) / Math.max(1, d.parts.length - 1);
+      const p = clamp((t - delay) * 4.7);
+      rect(x + (a * (1 - p)) / 2, y + (b * (1 - p)) / 2, a * p, b * p);
+    });
+    // Follow the actual routed polyline. Fall back to a whole-diagram wipe
+    // for dense graphs, opaque families and tiled details.
+    d.lines.forEach((pts, i) => {
+      const p = clamp(
+        (t - (timeline ? 0 : 0.08 + (0.54 * i) / Math.max(1, d.lines.length))) *
+          3,
+      );
+      for (let j = 2; j < pts.length && j - 2 < p * (pts.length - 2); j += 2) {
+        const x = pts[j - 2],
+          y = pts[j - 1],
+          f = clamp((p * (pts.length - 2) - j + 2) / 2);
+        const dx = (pts[j] - x) * f,
+          dy = (pts[j + 1] - y) * f;
+        rect(
+          x + Math.min(0, dx) - 6,
+          y + Math.min(0, dy) - 6,
+          Math.abs(dx) + 12,
+          Math.abs(dy) + 12,
+        );
+      }
+    });
+    if (!d.parts.length && !d.circle) rect(0, 0, w * clamp(t * 1.16), h);
+    return path;
+  }
+
+  function sample(plan: MotionPlan, part: Part, time: number) {
+    const {
+      box: [, , w, h],
+      sign,
+      role,
+      diagram,
+    } = part;
+    const u = clamp((time - part.start) / part.ms);
+    const bloom = plan.brand === "bloom",
+      spectrum = plan.brand === "spectrum",
+      academy = plan.brand === "hallym";
+    // Deliberate anticipation, fast travel, then a quiet landing.
+    const p = bloom
+      ? clamp(1 - Math.pow(1 - u, 3.3))
+      : academy
+        ? 1 - (1 - u) ** 2
+        : spectrum
+          ? u * u * (3 - 2 * u)
+          : 1 - (1 - u) ** 3;
+    let x = 0,
+      y = 0,
+      width = w,
+      height = h,
+      dx = 0,
+      dy = 0,
+      opacity = 1,
+      radius = 0,
+      path = "";
+    if (part.edge) {
+      if (part.edge === "left") {
+        height = h * p;
+        y = bloom ? (h - height) / 2 : 0;
+      } else {
+        width = w * p;
+        x = bloom ? (w - width) / 2 : 0;
+      }
+    } else if (role === "diagram" && diagram) {
+      path = diagramPath(diagram, u, w, h);
+    } else if (role === "cell" || role === "header" || role === "row") {
+      opacity = clamp(p * 2.5);
+      const inset = (1 - p) * Math.min(8, h * 0.16, w * 0.1);
+      dx =
+        role === "row" ? 0 : inset * (academy ? 0 : spectrum ? -1 : sign || 1);
+      dy = inset * (academy ? -1 : 1);
+      x = inset;
+      y = inset;
+      width = w - x * 2;
+      height = h - y * 2;
+      radius = bloom ? inset * 3 : 0;
+    } else if (role === "card" || role === "photo") {
+      const k = 1 - p;
+      x = k * w * (bloom ? 0.5 : academy ? 0.14 : spectrum ? 0.32 : 0);
+      y = k * h * (bloom ? 0.5 : academy ? 0.5 : spectrum ? 0.32 : 0);
+      width =
+        w * (1 - (bloom ? 1 : academy ? 0.28 : spectrum ? 0.64 : 0.97) * k);
+      height = h * (1 - (bloom ? 1 : academy ? 1 : spectrum ? 0.64 : 0.18) * k);
+      radius = bloom ? k * Math.min(w, h) * 0.72 : spectrum ? 34 * k : 0;
+      opacity = clamp(u * 6);
+    } else if (role === "bar") {
+      width = w * p;
+      x = sign === -1 ? w - width : 0;
+    } else if (role === "code") {
+      height = h * p;
+    } else if (role === "cover") {
+      opacity = 0.42 + 0.58 * p;
+    } else if (role === "block") {
+      opacity = 0.18 + 0.82 * p;
+      width = w * (0.38 + 0.62 * p);
+      x = sign === -1 ? w - width : 0;
+    } else {
+      width = w * p;
+      if (role === "subhead") opacity = 0.4 + 0.6 * p;
+    }
+    return { u, p, x, y, width, height, dx, dy, opacity, radius, path };
+  }
+
+  type Sample = ReturnType<typeof sample>;
+  function colors(plan: MotionPlan) {
+    return plan.brand === "bloom"
+      ? ["#ff8c31", "#ff2d78", "#ffcc69"]
+      : plan.brand === "spectrum"
+        ? ["#16dfff", "#315aff", "#bc5eff"]
+        : plan.brand === "hallym"
+          ? ["#00b5ad", "#0066b3", "#009dba"]
+          : plan.dark
+            ? ["#5de1d3", "#8fcaff", "#c1fff2"]
+            : ["#00716c", "#1864a8", "#00b8a0"];
+  }
+  // One painting path for canvas in the player and the MP4. The settled
+  // pixels always come from the original frame, including repeated headers.
+  function paint(c: Paint, plan: MotionPlan, part: Part, s: Sample) {
+    if (!s.u || s.u === 1) return;
+    const {
+      role,
+      box: [x, y, w, h],
+      sign,
+      edge,
+    } = part;
+    const { u, p } = s,
+      [lead, base, hit] = colors(plan);
+    const bloom = plan.brand === "bloom",
+      academy = plan.brand === "hallym",
+      energy = bloom || plan.brand === "spectrum";
+    const power = Math.sin(Math.PI * u);
+    c.save();
+    c.translate(x, y);
+    function glint(a: number, b: number, r: number, alpha: number) {
+      const g = c.createRadialGradient(a, b, 0, a, b, r);
+      g.addColorStop(0, hit);
+      g.addColorStop(0.32, lead + "99");
+      g.addColorStop(1, base + "00");
+      c.fillStyle = g;
+      c.globalAlpha = alpha * power;
+      c.fillRect(a - r, b - r, r * 2, r * 2);
+    }
+    function line(
+      x1: number,
+      y1: number,
+      x2: number,
+      y2: number,
+      size: number,
+      alpha = 1,
+    ) {
+      const g = c.createLinearGradient(x1, y1, x2, y2);
+      g.addColorStop(0, lead);
+      if (academy) {
+        g.addColorStop(0.55, lead);
+        g.addColorStop(0.55, base);
+      } else {
+        g.addColorStop(0.64, base);
+        g.addColorStop(0.94, hit);
+      }
+      g.addColorStop(1, base);
+      c.lineCap = academy ? "butt" : "round";
+      c.globalAlpha = alpha;
+      c.strokeStyle = g;
+      c.lineWidth = size;
+      c.beginPath();
+      c.moveTo(x1, y1);
+      c.lineTo(x2, y2);
+      c.stroke();
+    }
+    if (edge) {
+      const vertical = edge === "left",
+        thick = vertical ? w : h;
+      const a = vertical ? w / 2 : s.x + s.width,
+        b = vertical ? s.y + s.height : h / 2;
+      const k = role === "cap" ? 1 + 0.35 * power : 1;
+      line(vertical ? a : s.x, vertical ? s.y : b, a, b, thick * k);
+      if (part.color && u > 0.65 && !(academy && part.role === "cap")) {
+        c.globalAlpha = clamp((u - 0.65) / 0.35);
+        c.fillStyle = part.color;
+        c.fillRect(s.x, s.y, s.width, s.height);
+      }
+      if (energy) {
+        glint(a, b, role === "cap" ? 63 : 40, 0.92);
+        if (bloom) glint(vertical ? a : s.x, vertical ? s.y : b, 39, 0.77);
+      } else if (!academy) {
+        c.globalAlpha = power;
+        c.fillStyle = hit;
+        c.beginPath();
+        c.arc(a, b, thick * 0.58 + 2, 0, 7);
+        c.fill();
+      }
+    } else if (role === "cover") {
+      const X = 1920 - x - w;
+      if (X > 90) {
+        c.translate(w + 22, -y);
+        c.globalAlpha = power * 0.74;
+        c.lineWidth = academy ? 9 : 5;
+        c.lineCap = "round";
+        for (let j = 0; j < (energy ? 3 : 2); j++) {
+          const k = clamp((u - j * 0.075) * 1.48);
+          c.strokeStyle = [lead, base, hit][j];
+          c.setLineDash([1800 * k, 2200]);
+          c.beginPath();
+          if (academy) {
+            c.moveTo(0, 915 - j * 18);
+            c.lineTo(X * 0.52, 915 - j * 18);
+            c.lineTo(X * 0.52, 165 + j * 18);
+            c.lineTo(X, 165 + j * 18);
+          } else {
+            c.moveTo(0, 1090);
+            c.bezierCurveTo(
+              X * (bloom ? 1 : 0.38),
+              820 - j * 130,
+              X * (bloom ? -0.18 : 0.86),
+              407 + j * 120,
+              X * (0.75 + j * 0.085),
+              -16,
+            );
+          }
+          c.stroke();
+        }
+        if (energy) glint(X * 0.52, 1080 * (1 - p), 200, 0.38);
+      }
+    } else if (role === "cell" || role === "header" || role === "row") {
+      const at = role === "row" ? w * p : w * 0.98;
+      if (role === "cell") {
+        // A short bevel makes contact visible even on white, borderless tables.
+        const pad = (1 - p) * 7 + 1;
+        const g = c.createLinearGradient(0, pad, w, h - pad);
+        g.addColorStop(0, lead + "59");
+        g.addColorStop(0.58, base + "15");
+        g.addColorStop(1, hit + "54");
+        c.globalAlpha = power * 0.84;
+        c.fillStyle = g;
+        c.beginPath();
+        c.roundRect(
+          pad,
+          pad,
+          Math.max(0, w - 2 * pad),
+          Math.max(0, h - 2 * pad),
+          bloom ? 15 * (1 - p) : academy ? 0 : 4,
+        );
+        c.fill();
+        c.lineWidth = 2;
+        c.strokeStyle = lead;
+        c.stroke();
+        line(pad, pad, (w - pad) * p, pad, 4, power * 0.9);
+      }
+      line(0, h - 1, at, h - 1, role === "header" ? 5 : 3, power * 0.89);
+      if (energy && u > 0.22) glint(at, h - 1, role === "row" ? 32 : 23, 0.7);
+    } else if (role === "card" || role === "photo") {
+      const a = s.x + s.width,
+        b = s.y + s.height;
+      if (bloom) {
+        c.globalAlpha = power * 0.82;
+        c.strokeStyle = hit;
+        c.lineWidth = 4;
+        c.beginPath();
+        c.roundRect(
+          s.x + 2,
+          s.y + 2,
+          Math.max(0, s.width - 4),
+          Math.max(0, s.height - 4),
+          Math.min(49, s.radius + 14),
+        );
+        c.stroke();
+        glint(a - 18, s.y + 16, 95, 0.62);
+      } else if (academy) {
+        line(s.x, s.y, a, s.y, 6, power);
+        line(a, b, s.x, b, 4, power);
+      } else if (energy) {
+        line(s.x + 12, b - 3, a - 9, b - 3, 5, power);
+        glint(a - 9, b - 4, 66, 0.96);
+        line(s.x + 4, b - 15, s.x + 4, s.y + 13, 4, power);
+      } else {
+        line(1, 2, 1, b - 4, 5, power);
+        line(1, b - 4, a, b - 4, 4, power);
+      }
+    } else if (role === "bar") {
+      const a = sign === -1 ? s.x : s.width;
+      if (energy) glint(a, h / 2, 37, 0.86);
+      else line(a, 0, a, h, 4, power);
+    } else if (role === "code") {
+      line(1, 0, 1, s.height, 5, power);
+    } else if (role === "mark") {
+      c.fillStyle = lead;
+      c.globalAlpha = power * 0.28;
+      c.fillRect(0, h * (1 - p), w, h * p);
+      line(0, h - 2, w * p, h - 2, 4, power);
+    } else if (role === "step" || role === "bullet") {
+      c.fillStyle = lead;
+      c.globalAlpha = power * 0.85;
+      c.beginPath();
+      c.arc(Math.min(w * 0.06, 30), Math.min(h * 0.5, 32), 5 + 5 * power, 0, 7);
+      c.fill();
+      line(0, h - 2, s.width, h - 2, 3, power);
+    } else if (role === "quote" || role === "note") {
+      if (energy) glint(s.width, Math.min(26, h / 2), 42, 0.33);
+    } else if (role === "diagram" && part.diagram) {
+      const d = part.diagram;
+      for (const l of d.lines) {
+        const t = clamp(
+          (u -
+            0.08 -
+            (0.54 * d.lines.indexOf(l)) / Math.max(1, d.lines.length)) *
+            3,
+        );
+        if (t > 0 && t < 1) {
+          const j = 2 * Math.floor(t * (l.length / 2 - 1));
+          glint(l[j], l[j + 1], energy ? 26 : 13, 0.77);
+        }
+      }
+    } else {
+      const end = sign === -1 ? w - s.width : s.width;
+      line(sign === -1 ? w : 0, h - 2, end, h - 2, 4, power * 0.84);
+      if (energy) glint(end, h - 2, 35, 0.75);
+    }
+    c.restore();
+  }
+  return { measure, paint, sample };
+}
+
+// Only the video copy is stamped. The cache, editable source runs and their page
+// hashes are independent of the presentation timeline.
+export const hiddenRails = `
+[data-rail~="before"]::before{visibility:hidden!important}
+[data-rail~="left"]{border-left-color:transparent!important}
+[data-rail~="bottom"]{border-bottom-color:transparent!important}
+[data-rail~="top"]{border-top-color:transparent!important;border-image:none!important}
+`;
+export function stageMotion(
+  doc: Document,
+  engine: ReturnType<typeof motionEngine>,
+  enabled: () => boolean,
+) {
+  const win = doc.defaultView!;
+  let dispose: () => void = () => {},
+    serial = 0;
+  function stop() {
+    serial++;
+    dispose();
+    dispose = () => {};
+  }
+  function start(sheet: HTMLElement) {
+    stop();
+    if (!enabled()) return;
+    const token = serial;
+    function run() {
+      if (
+        token !== serial ||
+        !enabled() ||
+        !sheet.getBoundingClientRect().width
+      )
+        return;
+      const { plan, targets } = engine.measure(sheet);
+      if (!plan.duration) return;
+      const canvas = doc.createElement("canvas");
+      canvas.width = 1920;
+      canvas.height = 1080;
+      canvas.className = "entry-fx";
+      canvas.setAttribute("aria-hidden", "true");
+      const c = canvas.getContext("2d");
+      if (!c) return;
+      const factors = targets.map(
+        (e, i) => e.offsetWidth / plan.parts[i].box[2],
+      );
+      const begin = win.performance.now();
+      let raf = 0;
+      sheet.parentElement!.appendChild(canvas);
+      function reset(e: HTMLElement) {
+        if (e.dataset.motionPart === "row")
+          for (const cell of Array.from(e.children) as HTMLElement[]) {
+            cell.style.removeProperty("opacity");
+            cell.style.removeProperty("translate");
+            if (!cell.getAttribute("style")) cell.removeAttribute("style");
+          }
+        e.removeAttribute("data-motion-part");
+        e.style.removeProperty("translate");
+        e.style.removeProperty("clip-path");
+        e.style.removeProperty("opacity");
+        if (!e.getAttribute("style")) e.removeAttribute("style");
+      }
+      dispose = () => {
+        win.cancelAnimationFrame(raf);
+        canvas.remove();
+        for (const e of targets) {
+          if (e.hasAttribute("data-motion-part")) reset(e);
+          e.removeAttribute("data-rail");
+        }
+      };
+      const draw = (now: number) => {
+        if (token !== serial) return;
+        const t = Math.max(0, now - begin);
+        if (!enabled() || t >= plan.duration) {
+          stop();
+          return;
+        }
+        c.clearRect(0, 0, 1920, 1080);
+        for (const [i, part] of plan.parts.entries()) {
+          const e = targets[i],
+            s = engine.sample(plan, part, t);
+          if (part.edge) {
+            const edges = new Set(
+              (e.dataset.rail ?? "").split(" ").filter(Boolean),
+            );
+            if (s.u === 1) edges.delete(part.edge);
+            else edges.add(part.edge);
+            if (edges.size) e.dataset.rail = [...edges].join(" ");
+            else e.removeAttribute("data-rail");
+          } else if (part.role === "mark") {
+            // Inline highlights remain fully selectable throughout.
+          } else if (s.u === 1) {
+            if (e.dataset.motionPart) reset(e);
+          } else {
+            e.dataset.motionPart = part.role;
+            const [, , w, h] = part.box;
+            const pct = (v: number, total: number) =>
+              Math.max(0, (v * 100) / total) + "%";
+            if (part.role === "diagram") {
+              const factor = factors[i];
+              const path = s.path.replace(/-?(?:\d+\.?\d*|\.\d+)/g, (n) =>
+                String(+n * factor),
+              );
+              // Arc flags must remain integers for scaled pie charts.
+              e.style.clipPath = s.path
+                ? "path('" + (part.diagram?.circle ? s.path : path) + "')"
+                : "none";
+            } else if (part.role !== "cover") {
+              const radius = s.radius ? " round " + s.radius + "px" : "";
+              const sticky = part.role === "row" && part.sign;
+              const left = sticky ? 0 : pct(s.x, w);
+              const top = sticky ? 0 : pct(s.y, h);
+              e.style.clipPath =
+                "inset(" +
+                top +
+                " " +
+                pct(w - s.width - s.x, w) +
+                " " +
+                (sticky ? "0" : pct(h - s.height - s.y, h)) +
+                " " +
+                left +
+                radius +
+                ")";
+            }
+            if (part.role === "row" && part.sign) {
+              const first = e.firstElementChild as HTMLElement;
+              for (const td of Array.from(e.children) as HTMLElement[])
+                if (td !== first) {
+                  td.style.opacity = String(s.opacity);
+                  td.style.translate = "0 " + s.dy + "px";
+                }
+            } else {
+              e.style.opacity = String(s.opacity);
+              if (s.dx || s.dy) e.style.translate = s.dx + "px " + s.dy + "px";
+            }
+          }
+          engine.paint(c, plan, part, s);
+        }
+        raf = win.requestAnimationFrame(draw);
+      };
+      draw(begin);
+    }
+    if (doc.fonts.status === "loading") void doc.fonts.ready.then(run);
+    else run();
+  }
+  return { start, stop };
+}

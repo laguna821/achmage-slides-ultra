@@ -86,7 +86,7 @@ export class VideoExportModal extends Modal {
     }
 
     const options = form.createDiv("achmage-video-options");
-    const mode=form.createEl("label",{text:"Automatic choreography for Energy presets "});
+    const mode=form.createEl("label",{text:"Automatic component motion · all themes "});
     this.direction=mode.createEl("input",{attr:{type:"checkbox"}});
     const holdId = "achmage-video-hold-seconds";
     options.createEl("label", {

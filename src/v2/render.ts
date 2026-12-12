@@ -1,3 +1,4 @@
+import { motionEngine } from "./motion";
 import { digest, LayoutCache } from "./cache";
 import { adjusted } from "./direct";
 import type { Vault } from "obsidian";
@@ -81,6 +82,33 @@ export async function compose(
   );
   cache.stats.held = held;
   if (!pages.length) throw new Error("No displayable content was found.");
+  // Resolve split tables even when loading cached RC2 pages. Mark only the
+  // presentation copy, after stable edit addresses have been assigned.
+  const divided = new Set<string>();
+  const seen = new Set<string>();
+  for (const p of pages) {
+    for (const [, id] of p.html.matchAll(
+      /<tr [^>]*data-row="(g\d+b\d+)-\d+"/g,
+    )) {
+      if (!seen.has(id)) continue;
+      divided.add(id);
+    }
+    for (const [, id] of p.html.matchAll(/<tr [^>]*data-row="(g\d+b\d+)-\d+"/g))
+      seen.add(id);
+  }
+  if (divided.size)
+    for (const [index, p] of pages.entries()) {
+      const html = p.html.replace(
+        /<table\b(?=[^>]*data-panel)[^>]*>[\s\S]*?<\/table>/g,
+        (table) => {
+          const id = table.match(/data-row="(g\d+b\d+)-/)?.[1];
+          return id && divided.has(id)
+            ? table.replace("<table ", '<table data-divided="true" ')
+            : table;
+        },
+      );
+      if (html !== p.html) pages[index] = { ...p, html };
+    }
   const deck: RenderedDeck = {
     slideCount: pages.length,
     editorEntries: entries,
@@ -109,17 +137,52 @@ export async function compose(
       title: p.title,
       totalFrames: totals[p.group],
     }));
-    const slides = pages.map((p) => {
-      const section = new DOMParser().parseFromString(p.html, "text/html").body
-        .firstElementChild!;
-      section.classList.add("asu-native-1920-v5");
-      const body = new XMLSerializer().serializeToString(section);
-      return (
-        '<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080"><foreignObject width="1920" height="1080">' +
-        body +
-        "</foreignObject></svg>"
-      );
-    });
+    const slides: string[] = [];
+    const viewport = host.createElement("iframe");
+    viewport.className = "achmage-measure-plane";
+    host.body.appendChild(viewport);
+    try {
+      const doc = viewport.contentDocument!;
+      const style = doc.createElement("style");
+      style.textContent = "body{margin:0}" + d.css;
+      doc.head.appendChild(style);
+      const engine = motionEngine();
+      for (const page of pages) {
+        options.signal?.throwIfAborted();
+        const section = doc.importNode(
+          new DOMParser().parseFromString(page.html, "text/html").body
+            .firstElementChild!,
+          true,
+        ) as HTMLElement;
+        section.classList.add("asu-native-1920-v5");
+        doc.body.replaceChildren(section);
+        void section.offsetWidth;
+        await doc.fonts.ready;
+        const { plan, targets } = engine.measure(section);
+        plan.parts.forEach(({ edge, role, sign }, i) => {
+          const target = targets[i];
+          if (edge)
+            target.dataset.rail = (
+              (target.dataset.rail ?? "") +
+              " " +
+              edge
+            ).trim();
+          else if (role === "row" && sign) {
+            for (const cell of Array.from(target.children).slice(1))
+              cell.setAttribute("data-frag", "cell");
+          } else if (role !== "mark") target.dataset.frag = role;
+        });
+        section.dataset.motion = btoa(JSON.stringify(plan));
+        const body = new XMLSerializer().serializeToString(section);
+        slides.push(
+          '<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080"><foreignObject width="1920" height="1080">' +
+            body +
+            "</foreignObject></svg>",
+        );
+      }
+    } finally {
+      viewport.remove();
+    }
     deck.videoArtifactDraft = buildVideoDeckArtifactDraft(slides, d.css, map);
   }
   return deck;

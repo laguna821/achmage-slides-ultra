@@ -1,3 +1,5 @@
+import { motionEngine, stageMotion, hiddenRails } from "./motion";
+import { installInteractions, reactionStyle } from "./interaction";
 import {
   directStyle,
   directScript,
@@ -16,6 +18,9 @@ function installPlayer(
   energy: boolean,
   reduce: boolean,
   hideControls: boolean,
+  engine: ReturnType<typeof motionEngine>,
+  mount: typeof stageMotion,
+  reactions: typeof installInteractions,
 ) {
   const el = (id: string) => doc.getElementById(id)!;
   const slides = Array.from(doc.querySelectorAll<HTMLElement>(".sheet"));
@@ -129,7 +134,10 @@ function installPlayer(
   const zoom = el("zoom") as HTMLDialogElement;
   const help = el("help") as HTMLDialogElement;
   const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
-  const moving = () => energy && !reduce && !motion.matches && !doc.hidden;
+  // Keep one snapshot for the whole player. Sampling the subscribed query in
+  // a frame can see the new value before Chromium dispatches its change event.
+  let prefersReduced = motion.matches;
+  const moving = () => energy && !reduce && !prefersReduced && !doc.hidden;
   const names = cards.map((c) => c.dataset.title ?? "");
   const searchText = () =>
     slides.map((s, i) =>
@@ -212,212 +220,15 @@ function installPlayer(
       );
     });
   }
-  // Animate a separate layer in slide coordinates. Nothing is added to the
-  // measured sheet, saved edits, cache, print tree or export artifact.
-  const canAnimate = () => !reduce && !motion.matches && !doc.hidden;
-  let overlay: SVGSVGElement | undefined;
-  const entrances = new Set<Animation>();
-  let generation = 0;
-  function stopEntry() {
-    generation++;
-    for (const a of entrances) a.cancel();
-    entrances.clear();
-    overlay?.remove();
-    overlay = undefined;
-  }
-  function entry(index: number) {
-    if (!canAnimate()) return;
-    const sheet = slides[index],
-      card = cards[index],
-      version = generation;
-    const brand = doc.body.dataset.brand!;
-    const academy = brand === "hallym",
-      bloom = brand === "bloom";
-    const colors = bloom
-      ? ["#ff8736", "#ff287a", "#a54cf7"]
-      : energy
-        ? ["#46ffef", "#339fff", "#ce61ff"]
-        : academy
-          ? ["#00cabb", "#009dba", "#137ce0"]
-          : ["#0aa594", "#35d4be", "#437fcd"];
-    function draw() {
-      if (version !== generation || index !== current || !canAnimate()) return;
-      const box = sheet.getBoundingClientRect();
-      if (!box.width || !box.height) return;
-      const sx = 1920 / box.width,
-        sy = 1080 / box.height;
-      const ns = "http://www.w3.org/2000/svg";
-      const layer = doc.createElementNS(ns, "svg");
-      layer.classList.add("entry-fx");
-      layer.setAttribute("aria-hidden", "true");
-      layer.setAttribute("viewBox", "0 0 1920 1080");
-      const gradient = doc.createElementNS(ns, "linearGradient");
-      gradient.id = "asu-entry-gradient";
-      // A horizontal rule has a zero-height bounding box. Use the slide as
-      // the gradient coordinate system so the rule remains visible.
-      gradient.setAttribute("gradientUnits", "userSpaceOnUse");
-      gradient.setAttribute("x2", "1920");
-      colors.forEach((value, i) => {
-        const stop = doc.createElementNS(ns, "stop");
-        stop.setAttribute("stop-color", value);
-        stop.setAttribute("offset", String(i / 2));
-        gradient.appendChild(stop);
-      });
-      layer.appendChild(gradient);
-      overlay = layer;
-      card.appendChild(layer);
-      const play = (anim: Animation) => {
-        entrances.add(anim);
-        anim.onfinish = () => {
-          entrances.delete(anim);
-          if (version === generation && !entrances.size) {
-            layer.remove();
-            overlay = undefined;
-          }
-        };
-      };
-      function stroke(
-        path: string,
-        delay: number,
-        width: number,
-        color = "url(#asu-entry-gradient)",
-        duration = energy ? 1120 : 920,
-      ) {
-        const line = doc.createElementNS(ns, "path");
-        line.setAttribute("d", path);
-        line.setAttribute("pathLength", "1");
-        line.setAttribute("fill", "none");
-        line.setAttribute("stroke", color);
-        line.setAttribute("stroke-width", String(width));
-        line.setAttribute("stroke-dasharray", "1 1");
-        line.setAttribute("stroke-linecap", academy ? "square" : "round");
-        line.setAttribute("opacity", "0");
-        layer.appendChild(line);
-        play(
-          line.animate(
-            [
-              { strokeDashoffset: "1", opacity: 0, offset: 0 },
-              { strokeDashoffset: ".86", opacity: 1, offset: 0.1 },
-              { strokeDashoffset: "0", opacity: 0.98, offset: 0.63 },
-              { strokeDashoffset: "0", opacity: 0, offset: 1 },
-            ],
-            { duration, delay, easing: "cubic-bezier(.23,.55,.34,1)" },
-          ),
-        );
-      }
-      const candidates = Array.from(
-        sheet.querySelectorAll<HTMLElement>(
-          ".hero,.headline,.preface>h3,.area>h3,.item,.bar,.diagram,.prose>div,.evidence,table,pre,.lead,blockquote,.table-note",
-        ),
-      ).filter(
-        (e) => !e.closest(".item .item,.item table,.item pre,.item blockquote"),
-      );
-      if (!candidates.length)
-        candidates.push(
-          ...Array.from(sheet.querySelectorAll<HTMLElement>(".area>*")),
-        );
-      const targets = candidates.slice(0, 16);
-      for (const [i, item] of targets.entries()) {
-        const r = item.getBoundingClientRect();
-        const x = (r.left - box.left) * sx,
-          y = (r.top - box.top) * sy,
-          w = r.width * sx,
-          h = r.height * sy;
-        if (!w || !h) continue;
-        const delay = i * Math.min(115, 480 / Math.max(1, targets.length - 1));
-        const cover = item.classList.contains("hero"),
-          table = item.matches("table");
-        const bar = item.querySelector<HTMLElement>(".track i");
-        if (item.classList.contains("bar") && bar) {
-          const zero = item.querySelector<HTMLElement>(".track b");
-          const origin =
-            zero && parseFloat(bar.style.left) < parseFloat(zero.style.left)
-              ? "right center"
-              : "left center";
-          play(
-            bar.animate(
-              [
-                { transform: "scaleX(0)", transformOrigin: origin },
-                { transform: "scaleX(1)", transformOrigin: origin },
-              ],
-              {
-                duration: 770,
-                delay,
-                fill: "backwards",
-                easing: "cubic-bezier(.2,.78,.21,1)",
-              },
-            ),
-          );
-          continue;
-        }
-        const bottom = Math.min(1046, y + h + (cover ? 26 : 8));
-        const end = x + w;
-        if (cover || item.matches(".headline,h3") || table) {
-          const at = table
-            ? y +
-              (item.querySelector("thead")?.getBoundingClientRect().height ??
-                0) *
-                sy
-            : bottom;
-          stroke("M" + x + " " + at + " H" + end, delay, energy ? 7 : 6);
-          if (academy) {
-            stroke(
-              "M" + x + " " + (at + 8) + " H" + (x + w * 0.38),
-              delay + 90,
-              4,
-              "#00b5ad",
-            );
-          } else if (cover && energy) {
-            stroke(
-              bloom
-                ? "M1150 1090 Q1610 712 1470 476 T1840 -20"
-                : "M1210 1090 C1480 470 1640 860 1850 -30",
-              80,
-              7,
-            );
-            stroke("M1380 1100 Q1490 690 1740 510 T1930 20", 145, 3, colors[0]);
-          }
-          continue;
-        }
-        if (energy) {
-          const pad = 6,
-            a = x - pad,
-            b = y - pad,
-            u = end + pad,
-            v = y + h + pad;
-          const rad = Math.min(bloom ? 39 : 23, h / 3, w / 3);
-          stroke(
-            `M${a + rad} ${b} H${u - rad} Q${u} ${b} ${u} ${b + rad} V${v - rad}
-             Q${u} ${v} ${u - rad} ${v} H${a + rad} Q${a} ${v} ${a} ${v - rad}
-             V${b + rad} Q${a} ${b} ${a + rad} ${b}`,
-            delay,
-            6,
-          );
-        } else if (academy) {
-          stroke("M" + x + " " + bottom + " H" + end, delay, 6, "#0073c8");
-          stroke(
-            "M" + x + " " + bottom + " H" + (x + w * 0.46),
-            delay + 92,
-            6,
-            "#00c1af",
-          );
-        } else {
-          stroke(
-            `M${x - 6} ${y} V${bottom - 16} Q${x - 6} ${bottom} ${x + 10} ${bottom} H${x + w * 0.78}`,
-            delay,
-            5,
-          );
-        }
-      }
-      if (!entrances.size) {
-        layer.remove();
-        overlay = undefined;
-      }
-    }
-    if (doc.fonts.status === "loading") void doc.fonts.ready.then(draw);
-    else draw();
-  }
-  function go(to: number) {
+  const canAnimate = () => !reduce && !prefersReduced && !doc.hidden;
+  const entrance = mount(doc, engine, () => canAnimate() && !reading);
+  const stopEntry = entrance.stop;
+  const resetReactions = reactions(doc, canAnimate, stopEntry);
+  el("replay").onclick = () => {
+    resetReactions();
+    entrance.start(slides[current]);
+  };
+  function go(to: number, play = true) {
     stopEntry();
     doc.dispatchEvent(new Event("pagechange"));
     current = Math.max(0, Math.min(slides.length - 1, to));
@@ -429,7 +240,9 @@ function installPlayer(
     status();
     if (reading) stage.scrollTop = cards[current].offsetTop;
     else stage.scrollTop = 0;
-    entry(current);
+    (el("replay") as HTMLButtonElement).disabled =
+      reading || reduce || prefersReduced;
+    if (play) entrance.start(slides[current]);
   }
   el("prev").onclick = () => go(current - 1);
   el("next").onclick = () => go(current + 1);
@@ -437,7 +250,7 @@ function installPlayer(
     reading = !reading;
     stage.classList.toggle("reading", reading);
     el("read").textContent = reading ? "Present" : "Read";
-    go(current);
+    go(current, false);
   };
   el("fit").onclick = () => {
     fullWidth = !fullWidth;
@@ -445,7 +258,7 @@ function installPlayer(
     stage.classList.remove("reading");
     el("fit").textContent = fullWidth ? "Fit" : "Width";
     el("read").textContent = "Read";
-    go(current);
+    go(current, false);
   };
   stage.onscroll = () => {
     if (reading) {
@@ -605,6 +418,8 @@ function installPlayer(
     });
   }
   function enlarge(pic: Element) {
+    stopEntry();
+    resetReactions();
     const copy = pic.cloneNode(true) as HTMLElement;
     copy.style.removeProperty("height");
     copy.removeAttribute("tabindex");
@@ -705,25 +520,39 @@ function installPlayer(
   function clear() {
     stopEntry();
     fx.style.removeProperty("opacity");
-    for (const a of doc.getAnimations()) a.cancel();
+    resetReactions();
+    for (const a of fx.getAnimations({ subtree: true })) a.cancel();
   }
   function setMotion() {
     doc.body.classList.toggle("active", moving());
+    doc.body.classList.toggle("reactive", canAnimate());
+    (el("replay") as HTMLButtonElement).disabled =
+      reading || reduce || prefersReduced;
     if (!canAnimate()) clear();
   }
-  motion.addEventListener("change", setMotion);
-  doc.addEventListener("visibilitychange", setMotion);
+  motion.addEventListener("change", (event) => {
+    prefersReduced = event.matches;
+    setMotion();
+  });
+  doc.addEventListener("visibilitychange", () => {
+    prefersReduced = motion.matches;
+    setMotion();
+  });
   setMotion();
   function pulse(e: PointerEvent) {
-    if (!moving()) return;
+    if (!moving() || reading || !(e.target as Element).closest?.(".sheet"))
+      return;
     fx.style.transform =
       "translate3d(" + (e.clientX - 190) + "px," + (e.clientY - 190) + "px,0)";
-    fx.style.opacity = e.buttons ? ".84" : ".48";
+    fx.style.opacity = e.buttons ? ".47" : ".22";
     window.clearTimeout(timer);
     timer = window.setTimeout(() => {
       fx.style.removeProperty("opacity");
     }, 220);
-    if (e.type === "pointerdown") {
+    if (
+      e.type === "pointerdown" &&
+      (e.target as Element).closest(".hero,.scene,.veil")
+    ) {
       for (let i = 0; i < 9; i++) {
         const ray = doc.createElement("i");
         fx.appendChild(ray);
@@ -746,20 +575,6 @@ function installPlayer(
   }
   doc.addEventListener("pointermove", pulse);
   doc.addEventListener("pointerdown", pulse);
-  function light(e: Event) {
-    const row = (e.target as Element)
-      .closest?.("[data-row]")
-      ?.getAttribute("data-row");
-    doc
-      .querySelectorAll(".linked")
-      .forEach((e) => e.classList.remove("linked"));
-    if (row)
-      doc
-        .querySelectorAll('[data-row="' + row + '"]')
-        .forEach((e) => e.classList.add("linked"));
-  }
-  doc.addEventListener("focusin", light);
-  doc.addEventListener("pointerover", light);
   new ResizeObserver(size).observe(stage);
   go(current);
 }
@@ -796,8 +611,6 @@ body{margin:0;background:#0c1220;color:#f4f7ff;display:grid;height:100dvh;grid-t
 #stage{position:relative;overflow:auto;outline:none}
 .slide{position:relative;margin:auto;width:var(--w);height:var(--h);overflow:hidden}
 .entry-fx{position:absolute;inset:0;pointer-events:none;z-index:2;width:100%;height:100%}
-body[data-brand="spectrum"] .entry-fx{filter:drop-shadow(0 0 10px #309fff) drop-shadow(0 0 22px #7453ffab)}
-body[data-brand="bloom"] .entry-fx{filter:drop-shadow(0 0 9px #ff5388) drop-shadow(0 0 18px #ff894aad)}
 body[data-brand="bloom"] #fx{background:radial-gradient(circle,transparent 7%,#ffbf5770 20%,#ff579a59 34%,#a35bff2b 50%,transparent 69%)}
 body[data-brand="bloom"] #fx i{background:linear-gradient(90deg,#ffbf56,#ff3581)}
 @media print{.entry-fx,#fx{display:none!important}}
@@ -828,12 +641,6 @@ dialog::backdrop{background:#05091ec4}dialog>button:first-child{float:right}
 #results button{text-align:left;overflow-wrap:anywhere}#zoom{width:93vw;height:90vh;max-height:90vh}#pan{margin-top:12px;overflow:auto;height:calc(100% - 55px)}
 #picture .diagram{cursor:default;height:100%}
 #picture{position:relative;isolation:isolate}.sheet .linked{outline:3px solid var(--accent);outline-offset:-3px}
-.active .sheet :is(.item,.bar,tr,.hero,h1,h2,h3,a,pre,img,.diagram,blockquote,p){transition:box-shadow .36s ease,filter .25s ease,border-radius .45s cubic-bezier(.25,1.7,.5,1)}
-.active .sheet :is(.item,.bar,tr,pre,img,.diagram,blockquote):is(:hover,:focus-visible,.linked){
-  box-shadow:inset 0 0 0 4px var(--shine),0 14px 44px color-mix(in srgb,var(--wave) 36%,transparent);border-radius:18px 54px 18px 54px}
-.active .sheet :is(.hero,h1,h2,h3,a,p):hover{filter:drop-shadow(0 5px 14px color-mix(in srgb,var(--shine) 40%,transparent))}
-.active .sheet:is(.cover,.divider) .scene{transition:transform .72s cubic-bezier(.18,.82,.21,1),filter .5s;transform-origin:76% 52%}
-.active .sheet:has(.hero:is(:hover,:focus-within)) .scene{transform:scale(1.055);filter:saturate(1.3) brightness(1.08)}
 .active button:active{transform:scale(.94)}
 #fx{position:fixed;top:0;left:0;width:380px;height:380px;border-radius:50%;background:radial-gradient(circle,transparent 8%,#32d4ff62 20%,#995dff55 32%,#ff638a30 46%,transparent 68%);pointer-events:none;opacity:0;transition:opacity .36s;z-index:10}
 #fx i{position:absolute;top:50%;left:50%;height:5px;width:28px;background:linear-gradient(90deg,#64eeff,#d83cff);border-radius:8px}
@@ -851,8 +658,6 @@ body[data-brand] #tray #pin{color:var(--ui)}
 body[data-brand] :is(#tray,#results) button:is(:hover,:focus-visible,[aria-pressed=true]){background-color:var(--hot)}
 body[data-brand="hallym"] :is(#tray,#tray button,dialog,#results button,#query){border-radius:5px}
 body[data-brand="hallym"] #tray{border-bottom:2px solid var(--ui)}
-body[data-brand="hallym"] .sheet :is(.item,.bar,tr,.diagram):is(:hover,:focus-visible,.linked){box-shadow:inset 0 -5px 0 #00a99e}
-body[data-brand="signature"] .sheet :is(.item,.bar,tr,.diagram):is(:hover,:focus-visible,.linked){box-shadow:inset 0 0 0 3px #1caa9b,0 4px 18px #092c451e}
 body:is([data-brand="bloom"],[data-brand="spectrum"]) :is(#tray,dialog){border-radius:30px}
 body.active #tray button:is(:hover,:focus-visible),body.active #results button:is(:hover,:focus-visible){border-radius:13px 23px 9px 20px;box-shadow:inset 0 -3px var(--ui),0 2px 18px color-mix(in srgb,var(--ui) 32%,transparent)}
 body.active #tray button,body.active #results button{transition:box-shadow .19s,border-radius .23s,background-color .16s}
@@ -863,11 +668,12 @@ body.active #index[open]{animation:asu-menu .28s ease-out}
 @media(max-width:760px){#dock #jump-hint{display:none}}
 @media(prefers-reduced-motion:reduce){#tray,#sections button:before{transition:none}}
 @media(max-width:600px){#tray{gap:1px;border-radius:15px}#tray button{padding:9px;font-size:13px}button{font-size:13px;padding:9px}#keys{display:none}}
+${hiddenRails}${reactionStyle}
 ${entries ? directStyle : ""}</style></head><body>${entries ? directMarkup(actions, bases) : ""}
 <main id="stage" tabindex="-1">${pages.map((p, i) => `<div class="slide" data-title="${escape(p.title)}" ${i ? "hidden" : ""}>${p.html}</div>`).join("")}</main>
-<nav id="dock" aria-label="Presentation"><div id="sections" aria-label="Sections"></div><div id="jump-hint" aria-hidden="true"></div><div id="tray"><button id="prev" aria-label="Previous">←</button><span id="count" aria-live="polite"></span><button id="next" aria-label="Next">→</button><button id="find">Search</button><button id="read" title="읽기 / 발표">Read</button><button id="fit" title="너비 / 화면 맞춤">Width</button>${editor ? '<button id="edit">도식 편집</button>' : ""}<button id="fs" aria-label="Fullscreen">⛶</button><button id="keys" aria-label="Keyboard shortcuts">?</button><button id="pin" aria-pressed="false">고정</button></div></nav>
+<nav id="dock" aria-label="Presentation"><div id="sections" aria-label="Sections"></div><div id="jump-hint" aria-hidden="true"></div><div id="tray"><button id="prev" aria-label="Previous">←</button><span id="count" aria-live="polite"></span><button id="next" aria-label="Next">→</button><button id="find">Search</button><button id="read" title="읽기 / 발표">Read</button><button id="fit" title="너비 / 화면 맞춤">Width</button>${editor ? '<button id="edit">도식 편집</button>' : ""}<button id="fs" aria-label="Fullscreen">⛶</button><button id="replay" title="이 장의 동작 다시 재생" aria-label="동작 다시 재생">↻</button><button id="keys" aria-label="Keyboard shortcuts">?</button><button id="pin" aria-pressed="false">고정</button></div></nav>
 ${editor}<dialog id="index" aria-label="Search"><button aria-label="Close">×</button><input id="query" aria-label="Search slides" autocomplete="off" placeholder="제목, 본문, 페이지 번호"><div id="results"></div></dialog>
 <dialog id="zoom" aria-label="Zoom"><button aria-label="Close">×</button><button id="minus">−</button> <button id="plus">+</button><div id="pan"><div id="picture"></div></div></dialog>
 <dialog id="help" aria-label="Keyboard shortcuts"><button aria-label="Close">×</button><h2>키보드</h2><p>다음 장&emsp;→ ↓ N PageDown Space</p><p>이전 장&emsp;← ↑ P PageUp Shift + Space</p><p>처음과 끝&emsp;Home / End</p><p>검색&emsp;/&emsp;&emsp;전체 화면&emsp;F&emsp;&emsp;닫기&emsp;Esc</p></dialog><div aria-hidden="true" id="fx"></div>
-<script>(${installPlayer.toString()})(document,${settings});${entries ? directScript() : ""}</script></body></html>`;
+<script>(${installPlayer.toString()})(document,${settings},(${motionEngine.toString()})(),(${stageMotion.toString()}),(${installInteractions.toString()}));${entries ? directScript() : ""}</script></body></html>`;
 }

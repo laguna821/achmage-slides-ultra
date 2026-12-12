@@ -11,8 +11,12 @@ import {
 } from "./videoTypes";
 
 const HOLD_TICKS_PER_SECOND = Math.round(1 / VIDEO_HOLD_STEP_SECONDS);
-const HOLD_MIN_TICKS = Math.round(VIDEO_HOLD_MIN_SECONDS * HOLD_TICKS_PER_SECOND);
-const HOLD_MAX_TICKS = Math.round(VIDEO_HOLD_MAX_SECONDS * HOLD_TICKS_PER_SECOND);
+const HOLD_MIN_TICKS = Math.round(
+  VIDEO_HOLD_MIN_SECONDS * HOLD_TICKS_PER_SECOND,
+);
+const HOLD_MAX_TICKS = Math.round(
+  VIDEO_HOLD_MAX_SECONDS * HOLD_TICKS_PER_SECOND,
+);
 const HOLD_STEP_EPSILON = 1e-7;
 
 export interface VideoTimelinePlanV1 {
@@ -68,11 +72,13 @@ export function validateVideoHoldSeconds(value: number): number {
   const ticks = Math.round(value * HOLD_TICKS_PER_SECOND);
   if (ticks < HOLD_MIN_TICKS || ticks > HOLD_MAX_TICKS) {
     throw new RangeError(
-      `Slide hold must be between ${VIDEO_HOLD_MIN_SECONDS} and ${VIDEO_HOLD_MAX_SECONDS} seconds.`
+      `Slide hold must be between ${VIDEO_HOLD_MIN_SECONDS} and ${VIDEO_HOLD_MAX_SECONDS} seconds.`,
     );
   }
   if (Math.abs(value * HOLD_TICKS_PER_SECOND - ticks) > HOLD_STEP_EPSILON) {
-    throw new RangeError(`Slide hold must use ${VIDEO_HOLD_STEP_SECONDS}-second steps.`);
+    throw new RangeError(
+      `Slide hold must use ${VIDEO_HOLD_STEP_SECONDS}-second steps.`,
+    );
   }
 
   return ticks / HOLD_TICKS_PER_SECOND;
@@ -91,16 +97,23 @@ export function smoothstep(progress: number): number {
 
 export function smartTransitionForFrames(
   current: VideoDeckFrameIdentityV1,
-  next: VideoDeckFrameIdentityV1
-): { readonly axis: VideoTransitionAxis; readonly direction: VideoTransitionDirection } {
+  next: VideoDeckFrameIdentityV1,
+): {
+  readonly axis: VideoTransitionAxis;
+  readonly direction: VideoTransitionDirection;
+} {
   return current.logicalIndex === next.logicalIndex
     ? { axis: "vertical", direction: "up" }
     : { axis: "horizontal", direction: "left" };
 }
 
-export function validateVideoFrameSequence(frames: readonly VideoDeckFrameIdentityV1[]): void {
+export function validateVideoFrameSequence(
+  frames: readonly VideoDeckFrameIdentityV1[],
+): void {
   if (frames.length === 0) {
-    throw new RangeError("A video deck must contain at least one physical frame.");
+    throw new RangeError(
+      "A video deck must contain at least one physical frame.",
+    );
   }
 
   let previousLogical = -1;
@@ -115,7 +128,9 @@ export function validateVideoFrameSequence(frames: readonly VideoDeckFrameIdenti
       ["frameCount", frame.frameCount],
     ] as const) {
       if (!Number.isInteger(value) || value < 0) {
-        throw new RangeError(`${name} must be a non-negative integer at physical frame ${index}.`);
+        throw new RangeError(
+          `${name} must be a non-negative integer at physical frame ${index}.`,
+        );
       }
     }
 
@@ -123,7 +138,9 @@ export function validateVideoFrameSequence(frames: readonly VideoDeckFrameIdenti
       throw new RangeError(`physicalIndex must equal sequence index ${index}.`);
     }
     if (frame.frameCount < 1) {
-      throw new RangeError(`frameCount must be at least one at physical frame ${index}.`);
+      throw new RangeError(
+        `frameCount must be at least one at physical frame ${index}.`,
+      );
     }
     if (frame.logicalIndex < previousLogical) {
       throw new RangeError("Logical section order cannot move backwards.");
@@ -131,34 +148,42 @@ export function validateVideoFrameSequence(frames: readonly VideoDeckFrameIdenti
 
     if (frame.logicalIndex !== previousLogical) {
       if (previousLogical >= 0 && expectedFrameIndex !== currentFrameCount) {
-        throw new RangeError(`Logical section ${previousLogical} ended before its declared frameCount.`);
+        throw new RangeError(
+          `Logical section ${previousLogical} ended before its declared frameCount.`,
+        );
       }
       if (frame.logicalIndex !== previousLogical + 1) {
-        throw new RangeError("Logical section indices must be contiguous from zero.");
+        throw new RangeError(
+          "Logical section indices must be contiguous from zero.",
+        );
       }
       previousLogical = frame.logicalIndex;
       expectedFrameIndex = 0;
       currentFrameCount = frame.frameCount;
     } else if (frame.frameCount !== currentFrameCount) {
-      throw new RangeError(`frameCount changed inside logical section ${frame.logicalIndex}.`);
+      throw new RangeError(
+        `frameCount changed inside logical section ${frame.logicalIndex}.`,
+      );
     }
 
     if (frame.frameIndex !== expectedFrameIndex) {
       throw new RangeError(
-        `Expected frameIndex ${expectedFrameIndex} in logical section ${frame.logicalIndex}.`
+        `Expected frameIndex ${expectedFrameIndex} in logical section ${frame.logicalIndex}.`,
       );
     }
     expectedFrameIndex += 1;
   });
 
   if (expectedFrameIndex !== currentFrameCount) {
-    throw new RangeError(`Logical section ${previousLogical} ended before its declared frameCount.`);
+    throw new RangeError(
+      `Logical section ${previousLogical} ended before its declared frameCount.`,
+    );
   }
 }
 
 export function createVideoTimeline(
   frames: readonly VideoDeckFrameIdentityV1[],
-  holdSeconds: number = VIDEO_HOLD_DEFAULT_SECONDS
+  holdSeconds: number = VIDEO_HOLD_DEFAULT_SECONDS,
 ): VideoTimelinePlanV1 {
   validateVideoFrameSequence(frames);
   const normalizedHoldSeconds = validateVideoHoldSeconds(holdSeconds);
@@ -180,10 +205,16 @@ export function createVideoTimeline(
 /** O(1) random access: no per-output-frame timeline array is allocated. */
 export function sampleVideoTimeline(
   plan: VideoTimelinePlanV1,
-  absoluteFrame: number
+  absoluteFrame: number,
 ): VideoTimelineSampleV1 {
-  if (!Number.isInteger(absoluteFrame) || absoluteFrame < 0 || absoluteFrame >= plan.totalFrames) {
-    throw new RangeError(`Frame ${absoluteFrame} is outside 0..${plan.totalFrames - 1}.`);
+  if (
+    !Number.isInteger(absoluteFrame) ||
+    absoluteFrame < 0 ||
+    absoluteFrame >= plan.totalFrames
+  ) {
+    throw new RangeError(
+      `Frame ${absoluteFrame} is outside 0..${plan.totalFrames - 1}.`,
+    );
   }
 
   const nonFinalSegmentFrames = plan.holdFrames + plan.transitionFrames;
@@ -217,7 +248,8 @@ export function sampleVideoTimeline(
   const nextFrameIndex = currentFrameIndex + 1;
   const nextFrame = plan.frames[nextFrameIndex];
   const transitionFrameIndex = segmentFrameIndex - plan.holdFrames;
-  const linearProgress = (transitionFrameIndex + 1) / (VIDEO_TRANSITION_FRAMES + 1);
+  const linearProgress =
+    (transitionFrameIndex + 1) / (VIDEO_TRANSITION_FRAMES + 1);
   const transition = smartTransitionForFrames(currentFrame, nextFrame);
 
   return {
@@ -234,14 +266,15 @@ export function sampleVideoTimeline(
   };
 }
 
-/** A slide-local timeline. A late or repeated render never advances state. */
-export function sampleDirection(frame:number,hold:number,count:number) {
-  if(count<1||frame<0||frame>=hold)return [];
-  const t=frame/Math.max(1,hold-1);
-  const span=count===1?.84:Math.max(.20,1.4/count);
-  const duration=Math.min(.84,span);
-  return Array.from({length:count},(_,i)=>{
-    const start=.04+i*(.91-duration)/Math.max(count-1,1);
-    return Math.min(1,Math.max(0,(t-start)/duration));
-  });
+/** A frame sample is independent of the encoder clock and seek order.
+ * Even a 0.5 s hold has a settled tail, including its very last frame. */
+export function motionTime(frame: number, hold: number, duration: number) {
+  const last = Math.max(
+    1,
+    Math.min(
+      Math.floor((hold - 1) * 0.74),
+      Math.round((duration * VIDEO_FPS) / 1000),
+    ),
+  );
+  return frame >= last ? duration : (Math.max(0, frame) * duration) / last;
 }

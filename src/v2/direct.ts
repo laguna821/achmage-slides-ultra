@@ -526,15 +526,6 @@ export async function adjusted(
         held++;
         continue;
       }
-      if (el.hasAttribute("data-cues")) {
-        el.dataset.cues = Array.from(
-          el.querySelectorAll(".hero,.headline,.item,.bar,.diagram,.prose>div"),
-          (e) => {
-            const r = e.getBoundingClientRect();
-            return [r.x, r.y, r.width, r.height].map(Math.round).join(",");
-          },
-        ).join(";");
-      }
       originals[p.key] = p.html;
       accepted[p.key] = patch;
       output[i] = { ...p, html: el.outerHTML };
