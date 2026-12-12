@@ -34,6 +34,7 @@
 | R-027 | `video-bounds` | 영상 배경 확대와 본문 경계 분리 | complete | 2026-12-12 | 2027-03-12 | [open](reports/R-027.md) |
 | R-028 | `live-presentation-motion` | 테마별 발표 전환과 동작 줄이기 | complete | 2026-12-12 | 2027-03-12 | [open](reports/R-028.md) |
 | R-029 | `component-choreography` | 실제 부품의 조립과 입력 반응 | complete | 2026-12-12 | 2027-03-12 | [open](reports/R-029.md) |
+| R-030 | `community-v2-promotion` | 커뮤니티 2.0.0 배포와 기본 브랜치 전환 | complete | 2026-12-12 | 2027-03-12 | [open](reports/R-030.md) |
 <!-- research-register:end -->
 
 자동 생성 구간은 직접 수정하지 않는다. 보고서 frontmatter를 수정한 뒤 `npm run research:sync`를 실행한다.

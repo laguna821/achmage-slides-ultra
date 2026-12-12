@@ -329,7 +329,62 @@ for (const [input, detail] of Object.entries(output.inputs ?? {})) {
   inputGroups[group] = (inputGroups[group] ?? 0) + detail.bytesInOutput;
 }
 
+// Audit the actual project inputs of this production build. A removed call
+// must never hide a new or repurposed decoder with the same aggregate count.
+const expectedConversions = [
+  "src/main.ts|btoa(binary)",
+  "src/v2/source.ts|btoa(data)",
+  "src/v2/render.ts|btoa(JSON.stringify(plan))",
+  'src/video/videoArtifact.ts|atob(payload.replace(/\\s/g, ""))',
+  "src/video/videoArtifact.ts|btoa(binary)",
+  "src/video/videoCompositor.ts|btoa(binary)",
+  "src/video/videoCompositor.ts|atob(raw)",
+].sort();
+const conversions = [];
+for (const name of Object.keys(output.inputs ?? {})) {
+  const path = name.replaceAll("\\", "/");
+  if (!path.startsWith("src/") || !path.endsWith(".ts")) continue;
+  const code = readFileSync(resolve(root, path), "utf8");
+  if (!/\b(?:atob|btoa)\b/.test(code)) continue;
+  const file = ts.createSourceFile(path, code, ts.ScriptTarget.Latest);
+  function collect(node) {
+    if (ts.isCallExpression(node) && /^(atob|btoa)$/.test(node.expression.getText(file))) {
+      conversions.push(path + "|" + node.getText(file));
+    }
+    ts.forEachChild(node, collect);
+  }
+  collect(file);
+}
+conversions.sort();
+
+// Check the release workflow's inputs before a version tag exists.
+const manifest = JSON.parse(readFileSync(resolve(root, "manifest.json"), "utf8"));
+const versions = JSON.parse(readFileSync(resolve(root, "versions.json"), "utf8"));
+const version = manifest.version;
+const releaseFailures = [];
+if (typeof version !== "string" || !/^\d+\.\d+\.\d+$/.test(version)) {
+  releaseFailures.push("Expected an unprefixed numeric release version");
+} else {
+  if ([packageJson.version, packageLock.version, packageLock.packages?.[""]?.version]
+      .some((v) => v !== version)) {
+    releaseFailures.push("Release version mismatch in package or lockfile");
+  }
+  if (manifest.id !== "achmage-slides-ultra" || !manifest.minAppVersion ||
+      versions[version] !== manifest.minAppVersion) {
+    releaseFailures.push("Check manifest identity and versions.json compatibility");
+  }
+  const notesPath = "docs/release/" + version + ".md";
+  const sections = readFileSync(resolve(root, notesPath), "utf8").split(/^## /m).slice(1);
+  for (const language of ["English", "한국어"]) {
+    const section = sections.find((s) => s.split(/\r?\n/, 1)[0].trim() === language);
+    if (!section?.slice(language.length).trim()) {
+      releaseFailures.push(notesPath + " needs a nonempty " + language + " section");
+    }
+  }
+}
+
 const result = {
+  release: { version, minAppVersion: manifest.minAppVersion },
   note: "Local preflight only; this is not equivalent to the Obsidian Developer Dashboard Scorecard.",
   main: {
     bytes: main.byteLength,
@@ -364,6 +419,9 @@ const result = {
     newFunction: count(/new Function/g),
     requireFs: count(/require\(["'](?:node:)?fs(?:\/promises)?["']\)/g),
     base64Calls: count(/\b(?:atob|btoa)\s*\(/g),
+    encodes: count(/\bbtoa\s*\(/g),
+    decodes: count(/\batob\s*\(/g),
+    conversions,
   },
   videoDependency: {
     exactMediabunny: packageJson.dependencies?.mediabunny === "1.52.3",
@@ -394,7 +452,7 @@ const result = {
   nodeTypeBoundary,
 };
 
-const failures = [];
+const failures = [...releaseFailures];
 if (result.main.hasBom) failures.push("main.js contains a UTF-8 BOM");
 if (result.main.replacementCharacters > 0) {
   failures.push("main.js contains a Unicode replacement character");
@@ -419,12 +477,13 @@ if (result.css.browserRangeSelectors > result.css.browserRangeMaximum) {
 }
 if (result.bundleTokens.evalCalls !== 1) failures.push("expected exactly one eval call");
 // 2.0 removed Marp from production. Audit loop uses a single fixed expression.
-// FS access belongs to the video transaction. Base64 is used for local images,
-// background images, raster SVG and video artifact resource decode and encode.
+// File access belongs to the video transaction. The seven conversions cover
+// images, raster SVG, video assets and the motion plan round trip.
 if (result.bundleTokens.newFunction !== 0) failures.push("unexpected new Function");
 if (result.bundleTokens.requireFs !== 1) failures.push("expected exactly one audited fs/promises require");
-if (result.bundleTokens.base64Calls !== 5) {
-  failures.push("expected exactly five audited base64 encode/decode calls");
+if (result.bundleTokens.encodes !== 5 || result.bundleTokens.decodes !== 2 ||
+    JSON.stringify(conversions) !== JSON.stringify(expectedConversions)) {
+  failures.push("Unexpected Base64 conversion. Check the call inventory and compiled counts.");
 }
 if (!result.videoDependency.exactMediabunny || !result.videoDependency.exactMediabunnyLock) {
   failures.push("expected exact production dependency and lock integrity for mediabunny@1.52.3");

@@ -2,7 +2,13 @@
 
 Turn an ordinary Obsidian note into a 1920 × 1080 presentation. The desktop plugin reads the note, measures its text, and lays out cards, passages, tables and diagrams. It leaves the source file untouched. You can make presentation-only edits directly in the preview.
 
-**2.0 release candidate** · Obsidian desktop 1.13.4 or later. Read the [upgrade and verification notes](docs/RELEASE-2.0.0.md) before changing a working installation.
+**2.0.0** · Requires Obsidian desktop 1.13.4 or later. [Release notes in English and Korean](docs/release/2.0.0.md) · [한국어 사용 안내](docs/RELEASE-2.0.0.md)
+
+## Install or update
+
+In **Settings → Community plugins**, search for [Achmage Slides Ultra](https://community.obsidian.md/plugins/achmage-slides-ultra), install it and enable it. Existing users can use **Check for updates**. Keep a copy of the previous plugin folder, including `data.json`, before upgrading if you may need to roll back.
+
+For a manual install, download `main.js`, `manifest.json` and `styles.css` from the [same published release](https://github.com/laguna821/achmage-slides-ultra/releases/latest). Place them together in `<vault>/.obsidian/plugins/achmage-slides-ultra/` and reload Obsidian. Keep your own settings file.
 
 ## Start presenting
 
@@ -33,6 +39,8 @@ The **Design**, **Type**, **Layout** and **Playback** panes group the persistent
 
 [How the four backgrounds work](docs/BACKGROUNDS.md) describes the masks and individual presets. Use a local vault image in the background picker. The optional Hallym emblem is supplied locally by the user. It will be embedded in exports if enabled. This project has no implied affiliation with a school or Google.
 
+During playback, a quote's rule grows, small tables assemble cell by cell, and longer ones appear by row. Point to a cell to highlight its row and column. Use **↻** to replay the current slide. Reduced motion and reading view keep the completed layout visible.
+
 ## Where your changes go
 
 Display adjustments are saved with the plugin settings in the vault. Matching uses the note path and the affected slide or figure. Changed or unmatched edits can be held for review. Renaming a note, changing the content of an edited page, or repaginating can detach edits. The plugin never writes those adjustments to the Markdown note.
@@ -42,7 +50,7 @@ An optional per-vault IndexedDB cache contains rendered content, including text.
 ## Exports
 
 - **HTML** writes a standalone `.slides.html` next to the note. An existing export with that name is replaced. The offline presentation includes navigation, search, reading, zoom and applied edits. Authoring controls stay in Obsidian.
-- **MP4** uses the host H.264 encoder for silent 1920 × 1080 video at 30 fps. Energy presets offer optional time-based motion for titles, cards and charts. Encoder availability depends on the desktop installation. The export does not capture the pointer or notes from other tabs.
+- **MP4** uses the host H.264 encoder for silent 1920 × 1080 video at 30 fps. Turn on **Automatic component motion** for timed reveals in any of the four presets. The default keeps the page transitions without the extra reveals. Encoder availability depends on the desktop installation. The export does not capture the pointer or notes from other tabs.
 
 ## Development
 
