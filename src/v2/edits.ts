@@ -30,8 +30,20 @@ export function applyPatch(spec: DiagramSpec, patch?: FigurePatch) {
 export class FigureBook {
   readonly entries: EditorEntry[] = [];
   group = 0;
+  anchor?: string;
   private occurrences = new Map<string, number>();
   constructor(private readonly saved: Record<string, FigurePatch>) {}
+  trial() {
+    const copy = new FigureBook(this.saved);
+    copy.anchor = this.anchor;
+    copy.group = this.group;
+    copy.occurrences = new Map(this.occurrences);
+    return copy;
+  }
+  accept(copy: FigureBook) {
+    this.entries.push(...copy.entries);
+    this.occurrences = copy.occurrences;
+  }
   async add(
     original: DiagramSpec,
     context: string,
@@ -39,7 +51,7 @@ export class FigureBook {
     page: number,
   ) {
     const content = JSON.stringify([
-      this.group,
+      this.anchor ?? this.group,
       original.family,
       context,
       source,
@@ -48,9 +60,22 @@ export class FigureBook {
     this.occurrences.set(content, ordinal + 1);
     const data = new TextEncoder().encode(content + "#" + ordinal);
     const hash = await crypto.subtle.digest("SHA-256", data);
-    const key = Array.from(new Uint8Array(hash), (v) =>
+    let key = Array.from(new Uint8Array(hash), (v) =>
       v.toString(16).padStart(2, "0"),
     ).join("");
+    if (this.anchor && !this.saved[key] && Object.keys(this.saved).length) {
+      const old =
+        JSON.stringify([this.group, original.family, context, source]) +
+        "#" +
+        ordinal;
+      const legacy = Array.from(
+        new Uint8Array(
+          await crypto.subtle.digest("SHA-256", new TextEncoder().encode(old)),
+        ),
+        (v) => v.toString(16).padStart(2, "0"),
+      ).join("");
+      if (this.saved[legacy]) key = legacy;
+    }
     const entry = {
       key,
       group: this.group,

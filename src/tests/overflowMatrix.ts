@@ -281,7 +281,21 @@ async function inspectDeck(
     try {
       await cdp.send("Page.enable");
       await cdp.send("Runtime.enable");
-      await delay(900);
+      // Wait for the exact deck under test. A fixed delay could sample the
+      // initial blank page under load, especially during video export.
+      const deadline = Date.now() + 12_000;
+      for (;;) {
+        const ready = await cdp.send<{ result?: { value?: boolean } }>("Runtime.evaluate", {
+          expression: `location.href === ${JSON.stringify(pathToFileURL(htmlPath).href)} &&
+            document.readyState === 'complete' &&
+            !!document.querySelector('.achmage-frame section.asu-native-1920-v5') &&
+            document.fonts.status === 'loaded'`,
+          returnByValue: true,
+        });
+        if (ready.result?.value) break;
+        if (Date.now() >= deadline) throw new Error("Timed out waiting for deck frames and fonts");
+        await delay(75);
+      }
       const evalResult = await cdp.send<{
         result?: { value?: ProbeResult };
         exceptionDetails?: { exception?: { description?: string }; text?: string };

@@ -24,7 +24,15 @@ type Role =
   | "subhead"
   | "mark"
   | "cover";
-type Diagram = { kind: string; parts: Box[]; lines: number[][]; circle?: Box };
+type Diagram = {
+  kind: string;
+  parts: Box[];
+  lines: number[][];
+  nodeTimes?: number[];
+  lineTimes?: number[];
+  span?: number;
+  circle?: Box;
+};
 export type Part = {
   role: Role;
   box: Box;
@@ -331,9 +339,22 @@ export function motionEngine() {
             d.parts.push([lx - r[0], ly - r[1], lw, lh]);
           }
         } else if (nodes.length && nodes.length <= 32 && edges.length <= 48) {
+          // A cycle or an undirected graph has no unambiguous playback order.
+          const depth = Number(svg.getAttribute("data-depth"));
+          if (svg.hasAttribute("data-network") && !depth) {
+            add(e, "diagram", intro, 939, r, { diagram: d });
+            continue;
+          }
           d.kind = kind;
           const root = nodes.findIndex((n) => n.matches(".pele-root"));
           if (root > 0) nodes.unshift(...nodes.splice(root, 1));
+          if (depth > 0) {
+            d.nodeTimes = nodes.map(
+              (n) => (0.68 * Number(n.getAttribute("data-level"))) / depth,
+            );
+            d.lineTimes = [];
+            d.span = 0.12 + 0.68 / depth;
+          }
           for (const node of nodes) {
             const [x, y, w, h] = box(node);
             d.parts.push([
@@ -357,6 +378,14 @@ export function motionEngine() {
                 round((p.y - page.y) * scale - r[1]),
               );
             }
+            d.lineTimes?.push(
+              0.07 +
+                (0.68 *
+                  Number(
+                    path.closest(".pele-edge")?.getAttribute("data-level"),
+                  )) /
+                  depth,
+            );
             d.lines.push(pts);
           }
         }
@@ -403,7 +432,7 @@ export function motionEngine() {
         ? (0.76 * i) / d.parts.length
         : timeline
           ? 0.22 + (0.5 * i) / d.parts.length
-          : (0.68 * i) / Math.max(1, d.parts.length - 1);
+          : (d.nodeTimes?.[i] ?? (0.68 * i) / Math.max(1, d.parts.length - 1));
       const p = clamp((t - delay) * 4.7);
       rect(x + (a * (1 - p)) / 2, y + (b * (1 - p)) / 2, a * p, b * p);
     });
@@ -411,8 +440,12 @@ export function motionEngine() {
     // for dense graphs, opaque families and tiled details.
     d.lines.forEach((pts, i) => {
       const p = clamp(
-        (t - (timeline ? 0 : 0.08 + (0.54 * i) / Math.max(1, d.lines.length))) *
-          3,
+        (t -
+          (timeline
+            ? 0
+            : (d.lineTimes?.[i] ??
+              0.08 + (0.54 * i) / Math.max(1, d.lines.length)))) /
+          (d.span ?? 1 / 3),
       );
       for (let j = 2; j < pts.length && j - 2 < p * (pts.length - 2); j += 2) {
         const x = pts[j - 2],
@@ -705,12 +738,12 @@ export function motionEngine() {
       if (energy) glint(s.width, Math.min(26, h / 2), 42, 0.33);
     } else if (role === "diagram" && part.diagram) {
       const d = part.diagram;
-      for (const l of d.lines) {
+      for (const [i, l] of d.lines.entries()) {
         const t = clamp(
           (u -
-            0.08 -
-            (0.54 * d.lines.indexOf(l)) / Math.max(1, d.lines.length)) *
-            3,
+            (d.lineTimes?.[i] ??
+              0.08 + (0.54 * i) / Math.max(1, d.lines.length))) /
+            (d.span ?? 1 / 3),
         );
         if (t > 0 && t < 1) {
           const j = 2 * Math.floor(t * (l.length / 2 - 1));

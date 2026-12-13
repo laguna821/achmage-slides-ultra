@@ -1,6 +1,6 @@
 {
   "name": "achmage-slides-ultra",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "description": "Offline, adaptive Markdown presentations for Obsidian.",
   "main": "main.js",
   "scripts": {
@@ -31,7 +31,8 @@
     "acceptance:video-encoder": "node scripts/video-encoder-acceptance.mjs",
     "acceptance:video-export": "node scripts/video-export-acceptance.mjs",
     "acceptance:video-stress": "node scripts/video-stress.mjs",
-    "acceptance:all": "npm run typecheck && npm run build && npm run acceptance:build-determinism && npm run acceptance:scorecard-refactor && npm run acceptance:slider && npm run acceptance:overflow && npm run acceptance:navigation && npm run acceptance:video && npm run acceptance:video-artifact && npm run acceptance:video-visual && npm run acceptance:video-encoder && npm run acceptance:video-export && npm run acceptance:video-stress && npm run acceptance:v2",
+    "acceptance:all": "npm run typecheck && npm run build && npm run acceptance:build-determinism && npm run acceptance:scorecard-refactor && npm run acceptance:slider && npm run acceptance:overflow && npm run acceptance:navigation && npm run acceptance:video && npm run acceptance:video-artifact && npm run acceptance:video-visual && npm run acceptance:video-encoder && npm run acceptance:video-export && npm run acceptance:video-stress && npm run acceptance:v2 && npm run acceptance:v3",
+    "acceptance:v3": "node scripts/haeon.mjs --check && node scripts/acceptance-v3.mjs",
     "acceptance:v2": "node scripts/acceptance-v2.mjs",
     "acceptance:matrix": "cross-env ASU_MATRIX=1 node scripts/acceptance-v2.mjs"
   },

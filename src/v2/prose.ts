@@ -171,10 +171,11 @@ export function prosePages(
   measure: (html: string) => number,
   base: number,
   width: number,
+  density = 1,
 ) {
   // Aim for roughly four to six spoken lines. Reducing type must not turn a slide
   // into a page of dense text. Larger sizes reduce the number of words per slide.
-  const target = Math.min(base * 106, width * 2.15);
+  const target = Math.min(base * 106, width * 2.15) * density;
   const units = paragraphs.flatMap((html, i) =>
     phrases(html, i, measure, target),
   );

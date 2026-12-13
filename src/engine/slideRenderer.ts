@@ -40,6 +40,8 @@ const BODY_COLUMN_RATIO = 0.8;
 
 export interface RenderedDeck {
   pageKeys?:string[];
+  plans?: (import("../v3/planner").LayoutPlan|undefined)[];
+  heldKeys?:string[];
   layoutStats?:import("../v2/cache").LayoutStats;
   editorEntries?:import("../v2/edits").EditorEntry[];
   html: string;
@@ -50,6 +52,7 @@ export interface RenderedDeck {
 
 export interface SlideRendererRenderOptions {
   editable?:boolean;
+  onPartial?:(html:string,sections:number)=>void;
   host?: Document;
   sourcePath?: string;
   signal?: AbortSignal;

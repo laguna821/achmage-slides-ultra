@@ -46,6 +46,13 @@ export const TYPOGRAPHIC_SCALES: Record<
 export interface AchmageSettings {
   /** Settings schema version for migrations */
   settingsVersion: number;
+  layoutEngine?: "v2" | "semantic";
+  density?: import("./v3/semantic").Density;
+  groupPreferences?: Record<
+    string,
+    Record<string, import("./v3/semantic").Preference>
+  >;
+  legacyLayout?: Partial<AchmageSettings>;
   /** Theme to use when frontmatter doesn't specify one */
   defaultTheme: string;
   /** Base font size in px */
@@ -169,7 +176,7 @@ export class AchmageSettingTab extends PluginSettingTab {
     };
     const tr = (label: string) => (kr ? (ko[label] ?? label) : label);
     const names = kr
-      ? ["디자인", "글꼴", "자동 배치", "발표·저장"]
+      ? ["디자인", "글꼴", "슬라이드 구성", "발표·저장"]
       : ["Design", "Type", "Layout", "Playback"];
     const tabs = el.createDiv("asu-tabs");
     tabs.setAttribute("role", "tablist");
@@ -399,6 +406,64 @@ export class AchmageSettingTab extends PluginSettingTab {
         }),
     );
     target = layout;
+    if (s.layoutEngine !== "v2")
+      row(
+        kr ? "슬라이드 구성" : "Slide composition",
+        kr
+          ? "혼합형은 질문과 선언을 크게, 비교할 항목은 한 화면에 모읍니다."
+          : "Adaptive emphasizes questions and keeps comparisons together.",
+      ).addDropdown((d) =>
+        choices(
+          d,
+          kr
+            ? { adaptive: "혼합형", dense: "고밀도형", sparse: "저밀도형" }
+            : { adaptive: "Adaptive", dense: "Dense", sparse: "Sparse" },
+        )
+          .setValue(s.density ?? "adaptive")
+          .onChange(async (v) => {
+            s.density = v === "dense" || v === "sparse" ? v : "adaptive";
+            await save();
+          }),
+      );
+    row(
+      kr ? "배치 엔진" : "Layout engine",
+      kr
+        ? "배치를 전환해도 두 버전의 직접 편집은 보관합니다."
+        : "Switching layouts keeps both versions of your edits.",
+    ).addButton((b) =>
+      b
+        .setButtonText(
+          s.layoutEngine === "v2"
+            ? kr
+              ? "3.0으로 전환"
+              : "Use 3.0"
+            : kr
+              ? "이전 배치로 복원"
+              : "Restore previous layout",
+        )
+        .onClick(async () => {
+          const legacy = s.layoutEngine !== "v2";
+          const {
+            legacyLayout,
+            slideEdits,
+            figureEdits,
+            groupPreferences,
+            previousSettings,
+            ...saved
+          } = s;
+          if (legacyLayout) Object.assign(s, legacyLayout);
+          Object.assign(s, {
+            legacyLayout: saved,
+            slideEdits,
+            figureEdits,
+            groupPreferences,
+            previousSettings,
+            layoutEngine: legacy ? "v2" : "semantic",
+            settingsVersion: 11,
+          });
+          await save(true);
+        }),
+    );
     row(
       "Slide breaks",
       "Start a section at these heading levels. Large blocks always continue safely.",

@@ -5,7 +5,7 @@ import type { EditorEntry, FigurePatch } from "./edits";
 import type { Page } from "./layout";
 import type { Group } from "./source";
 
-const SCHEMA = "2.0.0-rc.7";
+const SCHEMA = { parser: 3, relations: 3, grammar: 10, fonts: 1, themes: 2 };
 const LIMIT = 80 * 1024 * 1024;
 interface Snapshot {
   id: string;
@@ -104,6 +104,7 @@ export class LayoutCache {
   private db?: IDBDatabase;
   private old?: Snapshot;
   private parts: string[] = [];
+  private preferences: Record<string, import("../v3/semantic").Preference> = {};
   private id = "";
   private engine = "";
   private source = "";
@@ -131,6 +132,8 @@ export class LayoutCache {
         figureEdits,
         slideEdits,
         previousSettings,
+        legacyLayout,
+        groupPreferences,
         autoHideControls,
         bodyWashOpacity,
         sceneOpacity,
@@ -147,8 +150,12 @@ export class LayoutCache {
       void tier3BgOverrides;
       void slideEdits;
       void previousSettings;
+      void legacyLayout;
+      this.preferences = groupPreferences?.[opts.sourcePath] ?? {};
       this.patches = figureEdits?.[opts.sourcePath] ?? {};
-      this.patch = await digest(JSON.stringify(this.patches));
+      this.patch = await digest(
+        JSON.stringify([this.patches, this.preferences]),
+      );
       // Local asset changes invalidate only notes containing an image reference.
       const images = /!\[/.test(text)
         ? vault
@@ -197,15 +204,37 @@ export class LayoutCache {
   async prepare(groups: Group[]) {
     if (this.db)
       this.parts = await Promise.all(
-        groups.map((g) => digest(JSON.stringify(g))),
+        groups.map((g) =>
+          digest(
+            JSON.stringify([
+              g.name,
+              g.heading,
+              g.cover,
+              g.semantic?.duplicate,
+              g.semantic?.provisional,
+              g.blocks.map(({ node, ...b }) => [node?.source.hash, b]),
+              this.preferences[g.semantic?.id ?? ""],
+            ]),
+          ),
+        ),
       );
   }
   reuse(group: number, chapter: number, pages: Page[], entries: EditorEntry[]) {
     const old = this.old;
-    if (!old || old.parts[group] !== this.parts[group]) return false;
-    const prior = old.pages.filter((p) => p.group === group);
+    if (!old) return false;
+    const part = this.parts[group];
+    const prev = old.parts[group] === part ? group : old.parts.indexOf(part);
+    if (prev < 0 || (prev !== group && old.parts.lastIndexOf(part) !== prev))
+      return false;
+    const prior = old.pages.filter((p) => p.group === prev);
+    if (prev !== group && prior.some((p) => !p.plan || p.plan.locked))
+      return false;
     if (!prior.length || prior[0].chapter !== chapter) return false;
-    const changes = old.entries.filter((e) => e.group === group);
+    const changes = old.entries.filter((e) => e.group === prev);
+    // A migrated 2.0 patch may still refer to a numeric section. Recheck
+    // those ids across insertions; unaffected figures can move as a unit.
+    if (prev !== group && changes.length && Object.keys(this.patches).length)
+      return false;
     if (
       changes.some(
         (e) => JSON.stringify(this.patches[e.key] ?? null) !== e.revision,
@@ -213,15 +242,19 @@ export class LayoutCache {
     )
       return false;
     const offset = pages.length - old.pages.indexOf(prior[0]);
-    for (const e of changes) entries.push({ ...e, page: e.page + offset });
+    for (const e of changes)
+      entries.push({ ...e, group, page: e.page + offset });
     for (const p of prior) {
       const num = String(pages.length + 1).padStart(2, "0");
       pages.push({
         ...p,
-        html: p.html.replace(
-          /(<div class="folio">)\d+(?=<\/div>)/,
-          (_, tag: string) => tag + num,
-        ),
+        group,
+        html: p.html
+          .replace(/data-section="\d+"/, 'data-section="' + group + '"')
+          .replace(
+            /(<div class="folio">)\d+(?=<\/div>)/,
+            (_, tag: string) => tag + num,
+          ),
       });
     }
     this.stats.reused++;

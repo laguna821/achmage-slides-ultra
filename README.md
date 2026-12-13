@@ -1,12 +1,21 @@
 # Achmage Slides Ultra 1920
 
+**3.0 development preview** · [What changed](docs/release/3.0.0.md) · [Source review and limitations](docs/research/semantic-sources.md)
+
+Follow a branch in a Mermaid flowchart. Hover a node, tap to zoom, or focus the diagram and use ↑ and ↓. The player follows the connections in the note. Forks and merges also determine the order of the entrance animation in a presentation and in MP4.
+
+![A fictional water reuse flowchart with the selected route to cleaning highlighted](docs/demo/haeon/path.jpg)
+
+[Watch the 27-second sample](docs/demo/haeon/spectrum.mp4) · [Full 81-slide video](docs/demo/haeon/haeon-spectrum-full.mp4)
+
+
 [Try a fictional 2032 water reuse report](https://github.com/laguna821/achmage-slides-ultra/blob/6c04f3e4624e29ae90931d361ee2c8f730936ce0/examples/haeon-2032.md). Open this Korean Markdown file in your vault and run **Open slide preview**. Follow 22 projects through 29 tables and 22 diagram blocks. All organizations, places and figures in the example are fictional.
 
 [해온권 2032 · 가상 실증 보고서](https://github.com/laguna821/achmage-slides-ultra/blob/6c04f3e4624e29ae90931d361ee2c8f730936ce0/examples/haeon-2032.md)를 보관함에 저장하고 **Open slide preview**를 실행하세요. 가상 기관 3곳의 사업 22개를 다루며 표 29개와 Mermaid·Pele 도식 22개가 포함되어 있습니다.
 
 Turn an ordinary Obsidian note into a 1920 × 1080 presentation. The desktop plugin reads the note, measures its text, and lays out cards, passages, tables and diagrams. It leaves the source file untouched. You can make presentation-only edits directly in the preview.
 
-**2.0.0** · Requires Obsidian desktop 1.13.4 or later. [Release notes in English and Korean](docs/release/2.0.0.md) · [한국어 사용 안내](docs/RELEASE-2.0.0.md)
+**Stable release 2.0.0** · Requires Obsidian desktop 1.13.4 or later. [Release notes in English and Korean](docs/release/2.0.0.md) · [한국어 사용 안내](docs/RELEASE-2.0.0.md)
 
 ## Install or update
 
@@ -69,7 +78,7 @@ npm run scorecard:preflight
 npm run build
 ```
 
-The deployed files are `main.js`, `manifest.json` and `styles.css`. Preserve the `THIRD_PARTY_NOTICES.md` and the `licenses/MPL-2.0.txt` with redistributed builds. The repository keeps the 1.x engine as a regression fixture. Production previews and export use the asynchronous measured renderer in `src/v2`.
+The deployed files are `main.js`, `manifest.json` and `styles.css`. Preserve the `THIRD_PARTY_NOTICES.md` and the `licenses/MPL-2.0.txt` with redistributed builds. The repository keeps the 1.x engine as a regression fixture. The preview and export pipeline in `src/v2` uses source mapping, layout planning and graph interaction from `src/v3`. The previous layout remains available for compatibility.
 
 ## License
 

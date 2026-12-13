@@ -55,7 +55,9 @@ export function choosePreset(s: AchmageSettings, theme: string, reset = false) {
   }
 }
 export const DEFAULT_SETTINGS: AchmageSettings = {
-  settingsVersion: 10,
+  settingsVersion: 11,
+  layoutEngine: "semantic",
+  density: "adaptive",
   defaultTheme: "signature",
   baseFontSize: 28,
   typographicScale: "minorThird",
@@ -96,7 +98,17 @@ export function migrate(
     ...DEFAULT_SETTINGS,
     ...old,
     previousSettings,
-    settingsVersion: 10,
+    settingsVersion: 11,
+    legacyLayout:
+      input?.legacyLayout ??
+      (old?.settingsVersion === 10
+        ? {
+            ...old,
+            slideEdits: undefined,
+            figureEdits: undefined,
+            previousSettings: undefined,
+          }
+        : undefined),
   };
   const upgrading = (old?.settingsVersion ?? 0) < 10 && !restore;
   if (upgrading)

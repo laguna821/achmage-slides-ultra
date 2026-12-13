@@ -60,6 +60,41 @@ export class SlidePreviewView extends ItemView {
   private renderedPath = "";
   private editorEntries: EditorEntry[] = [];
   private pageKeys: string[] = [];
+  private groups = new Set<string>();
+  private async saveLayout(key: string, raw: unknown) {
+    const file = this.currentFile;
+    if (!file || this.renderedPath !== file.path || !this.groups.has(key))
+      return;
+    const all = { ...this.plugin.settings.groupPreferences },
+      note = { ...all[file.path] };
+    if (raw === null) delete note[key];
+    else {
+      if (typeof raw !== "object") return;
+      const p = raw as Record<string, unknown>;
+      const density = p.density;
+      if (
+        density !== undefined &&
+        density !== "adaptive" &&
+        density !== "sparse" &&
+        density !== "dense"
+      )
+        return;
+      note[key] = {
+        density,
+        pinned: p.pinned === true,
+        alternate: p.alternate === true,
+        hideAuto: p.hideAuto === true,
+      };
+    }
+    all[file.path] = note;
+    this.plugin.settings.groupPreferences = all;
+    try {
+      await this.plugin.persistDisplay();
+      await this.renderCurrentFile();
+    } catch (e) {
+      this.setStatus("구성 저장 실패 · " + String(e));
+    }
+  }
   private async saveAdjustment(key: string, raw: unknown) {
     const file = this.currentFile;
     if (
@@ -461,6 +496,10 @@ export class SlidePreviewView extends ItemView {
         this.setAuto(change.auto);
         return;
       }
+      if (change?.__achmage === "layout" && typeof change.key === "string") {
+        void this.saveLayout(change.key, change.patch);
+        return;
+      }
       if (change?.__achmage === "adjust" && typeof change.key === "string") {
         void this.saveAdjustment(
           change.key,
@@ -663,12 +702,24 @@ export class SlidePreviewView extends ItemView {
           host: iframe.ownerDocument,
           signal,
           editable: true,
+          onPartial: (html, count) => {
+            if (token !== this.renderToken || signal.aborted) return;
+            this.setStatus(count + "개 섹션 배치 완료");
+            if (!same && count === 2) iframe.srcdoc = html;
+          },
         },
       );
       if (token !== this.renderToken) return;
       this.renderedPath = file.path;
       this.editorEntries = deck.editorEntries ?? [];
-      this.pageKeys = deck.pageKeys ?? [];
+      this.pageKeys = (deck.pageKeys ?? []).filter(
+        (_, i) => !deck.plans?.[i]?.locked && !deck.plans?.[i]?.provisional,
+      );
+      this.groups = new Set(
+        deck.plans?.flatMap((p) =>
+          p && !p.locked && !p.provisional ? [p.groupId] : [],
+        ),
+      );
       iframe.srcdoc = deck.html;
       const stats = deck.layoutStats;
       this.setStatus(

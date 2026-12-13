@@ -3,16 +3,29 @@ import katex from "katex";
 import type { Vault } from "obsidian";
 import type { AchmageSettings } from "../settings";
 
-export type Block =
+import {
+  classify,
+  connect,
+  preserveCells,
+  sourceMap,
+  type SemanticGroup,
+  type SemanticNode,
+  type Branch,
+  type SourceNode,
+} from "../v3/semantic";
+export type Block = { node?: SemanticNode } & (
   | { kind: "flow"; html: string }
-  | { kind: "list"; items: string[]; start: number | null }
+  | { kind: "list"; items: string[]; start: number | null; branches?: Branch[] }
   | { kind: "table"; head: string[]; rows: string[][] }
-  | { kind: "code"; lang: string; text: string };
+  | { kind: "code"; lang: string; text: string }
+);
 export interface Group {
   name: string;
   heading: string;
   blocks: Block[];
   cover?: boolean;
+  semantic?: SemanticGroup;
+  headingSource?: SourceNode;
 }
 export function escape(value: string): string {
   return value
@@ -179,7 +192,10 @@ export async function parseNote(
     (m, offset: number) =>
       offset === 0 && /^[\w가-힣-]+\s*:/m.test(m) ? "" : m,
   );
+  const modern = s.layoutEngine !== "v2";
+  if (modern) preserveCells(md);
   const tokens = md.parse(body, {});
+  const spans = modern ? sourceMap(source, body, tokens) : undefined;
   for (const t of tokens)
     for (const c of t.children ?? []) {
       if (c.type !== "image") continue;
@@ -204,7 +220,7 @@ export async function parseNote(
     md.renderer.render(tokens.slice(start, end), md.options, {}).trim();
   const inline = (index: number) =>
     md.renderer.renderInline(tokens[index].children ?? [], md.options, {});
-  for (let i = 0; i < tokens.length; ) {
+  function endOf(i: number) {
     const t = tokens[i];
     let end = i + 1;
     if (t.nesting === 1) {
@@ -215,55 +231,143 @@ export async function parseNote(
         end++;
       end = Math.min(tokens.length, end + 1);
     }
-    if (t.type === "hr") {
-      flush();
-    } else if (
-      t.type === "heading_open" &&
-      s.headingDivider.includes(Number(t.tag.slice(1)))
-    ) {
-      flush();
-      group.heading = render(i, end);
-      group.name = plain(group.heading);
-    } else if (t.type === "fence" || t.type === "code_block") {
-      group.blocks.push({
-        kind: "code",
-        lang: t.info.trim().split(/\s/)[0].toLowerCase(),
-        text: t.content,
-      });
-    } else if (t.type === "table_open") {
-      const data: string[][] = [];
-      for (let k = i; k < end; k++) {
-        if (tokens[k].type === "tr_open") data.push([]);
-        if (tokens[k].type === "inline") data[data.length - 1].push(inline(k));
-      }
-      group.blocks.push({ kind: "table", head: data[0], rows: data.slice(1) });
-    } else if (
-      t.type === "bullet_list_open" ||
-      t.type === "ordered_list_open"
-    ) {
-      const items: string[] = [];
-      let start = i + 1;
-      for (let k = i + 1; k < end; k++) {
-        if (tokens[k].level !== 1) continue;
-        if (tokens[k].type === "list_item_open") start = k + 1;
-        if (tokens[k].type === "list_item_close") items.push(render(start, k));
-      }
-      group.blocks.push({
-        kind: "list",
-        items,
-        start: t.tag === "ol" ? Number(t.attrGet("start") ?? 1) : null,
-      });
-    } else {
-      const block =
-        t.type === "paragraph_open" ? tokens[i + 1]?.content.trim() : "";
-      const equation = block?.match(/^\$\$([\s\S]+)\$\$$/);
-      group.blocks.push({
-        kind: "flow",
-        html: equation ? math(equation[1], true) : render(i, end),
-      });
-    }
-    i = end;
+
+    return end;
   }
+  function nested(i: number, end: number) {
+    const branches: Branch[] = [];
+    for (let j = i + 1; j < end - 1; ) {
+      if (tokens[j].type !== "list_item_open") return;
+      const close = endOf(j) - 1;
+      let child = j + 1;
+      while (
+        child < close &&
+        !/^(?:bullet|ordered)_list_open$/.test(tokens[child].type)
+      )
+        child = endOf(child);
+      if (child === close || endOf(child) !== close) return;
+      const title = render(j + 1, child);
+      if (!title) return;
+      const children: string[] = [];
+      for (let at = child + 1; at < close - 1; ) {
+        const next = endOf(at);
+        const copy = render(at + 1, next - 1);
+        const num =
+          tokens[child].tag === "ol"
+            ? Number(tokens[child].attrGet("start") ?? 1) +
+              children.length +
+              ". "
+            : "";
+        children.push(num + copy);
+        at = next;
+      }
+      branches.push({ title, children });
+      j = close + 1;
+    }
+    return branches.length ? branches : undefined;
+  }
+  function visit(from: number, stop: number, quote = false, bullet = "") {
+    for (let i = from; i < stop; ) {
+      const t = tokens[i],
+        end = endOf(i);
+      const span = spans?.get(i);
+      const add = (b: Block) => {
+        if (span)
+          b.node = classify(b, span, source.slice(span.start, span.end), plain);
+        group.blocks.push(b);
+      };
+      const container =
+        t.type === "blockquote_open" || /_list_open$/.test(t.type);
+      if (
+        modern &&
+        container &&
+        tokens
+          .slice(i + 1, end)
+          .some((tok) => /^(?:table_open|fence|code_block)$/.test(tok.type))
+      ) {
+        if (t.type === "blockquote_open") visit(i + 1, end - 1, true, bullet);
+        else {
+          let ordinal = Number(t.attrGet("start") ?? 1);
+          for (let item = i + 1; item < end - 1; ) {
+            const next = endOf(item);
+            visit(
+              item + 1,
+              next - 1,
+              quote,
+              t.tag === "ol" ? String(ordinal++) + ". " : "• ",
+            );
+            item = next;
+          }
+        }
+      } else if (t.type === "hr" && !from) {
+        flush();
+      } else if (
+        t.type === "heading_open" &&
+        !from &&
+        s.headingDivider.includes(Number(t.tag.slice(1)))
+      ) {
+        flush();
+        group.heading = render(i, end);
+        group.name = plain(group.heading);
+        if (span) group.headingSource = span;
+      } else if (t.type === "fence" || t.type === "code_block") {
+        add({
+          kind: "code",
+          lang: t.info.trim().split(/\s/)[0].toLowerCase(),
+          text: t.content,
+        });
+      } else if (t.type === "table_open") {
+        const data: string[][] = [];
+        for (let k = i; k < end; k++) {
+          if (tokens[k].type === "tr_open") data.push([]);
+          if (tokens[k].type === "inline")
+            data[data.length - 1].push(inline(k));
+        }
+        if (modern) {
+          const cols = data.reduce((n, row) => Math.max(n, row.length), 0);
+          while (data[0].length < cols) data[0].push("");
+        }
+        add({ kind: "table", head: data[0], rows: data.slice(1) });
+      } else if (
+        t.type === "bullet_list_open" ||
+        t.type === "ordered_list_open"
+      ) {
+        const items: string[] = [];
+        let start = i + 1;
+        for (let k = i + 1; k < end; k++) {
+          if (tokens[k].level !== t.level + 1) continue;
+          if (tokens[k].type === "list_item_open") start = k + 1;
+          if (tokens[k].type === "list_item_close")
+            items.push(render(start, k));
+        }
+        add({
+          kind: "list",
+          items: modern
+            ? items.map((x) =>
+                x.replace(/^<p>(?![\s\S]*<p>)([\s\S]*?)<\/p>$/, "$1"),
+              )
+            : items,
+          branches: modern ? nested(i, end) : undefined,
+          start: t.tag === "ol" ? Number(t.attrGet("start") ?? 1) : null,
+        });
+      } else {
+        const block =
+          t.type === "paragraph_open" ? tokens[i + 1]?.content.trim() : "";
+        const equation = block?.match(/^\$\$([\s\S]+)\$\$$/);
+        add({
+          kind: "flow",
+          html:
+            (quote ? "<blockquote>" : "") +
+            bullet +
+            (equation ? math(equation[1], true) : render(i, end)) +
+            (quote ? "</blockquote>" : ""),
+        });
+      }
+      bullet = "";
+      i = end;
+    }
+  }
+  visit(0, tokens.length);
   flush();
   for (const g of groups)
     if (!g.name)
@@ -280,5 +384,6 @@ export async function parseNote(
           )
           .join(" "),
       ).slice(0, 80);
+  if (modern) await connect(groups, source);
   return groups;
 }

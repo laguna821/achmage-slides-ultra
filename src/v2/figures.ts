@@ -1,4 +1,5 @@
-import { render } from "pele";
+import { parse, render } from "pele";
+import { bindRoutes } from "../v3/routes";
 import { escape, plain } from "./source";
 
 export interface Picture {
@@ -15,7 +16,8 @@ export function diagrams(
 ): Picture[] {
   // Set time explicitly. A diagram with relative dates must not shift at midnight.
   const px = Math.max(18, Math.round(size * 0.85));
-  const result = render(source, {
+  const model = parse(source, { limit: 100000, maxEdges: 900 });
+  const result = render(model, {
     idPrefix: id + "-",
     fontFamily: font,
     fontSize: px,
@@ -50,6 +52,7 @@ export function diagrams(
         return [];
     }
   }
+  bindRoutes(root, model);
   const [x, y, w, h] = (root.getAttribute("viewBox") ?? "")
     .split(/[ ,]+/)
     .map(Number);
@@ -153,7 +156,7 @@ export function chart(
     return "";
   const values = rows.map((r) =>
     plain(r[1] ?? "").match(
-      /^([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*(%|원|개|명|건|회|초|분|시간|억|만원|억원|kg|km|ms|px|GB|MB|점|배|달러)?$/,
+      /^([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*(%|원|개|명|건|회|초|분|시간|억|만원|백만원|억원|톤|kg|km|ms|px|GB|MB|점|배|달러)?$/,
     ),
   );
   if (values.some((v) => !v || v[2] !== values[0]?.[2])) return "";

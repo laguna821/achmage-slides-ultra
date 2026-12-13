@@ -31,6 +31,7 @@ function valid(labels: string[], min: number, max: number) {
 export function inferDiagram(text: string): DiagramSpec | undefined {
   if (
     text.length > 320 ||
+    /(?:까|나요|인가|는가|할지|을지|일지|겠지|지요)[.。\s]*$|(?:가설|가정|수\s*있|수\s*없|아직|예컨대|안\s*된다|금지|실패|않[는았을다]|라면|경우에|조건부|전제|보류)|\b(?:maybe|might|if|not|hypothesis|example)\b/iu.test(text) ||
     /[?？~≈]|(?:예시|가령|아니|미정|불확실|가능성|수도 있|하지 않|중복|대략|추정|반대|혹은|또는|예정|제외|비유|예를 들)/u.test(
       text,
     )

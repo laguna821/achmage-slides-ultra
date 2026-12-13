@@ -1,4 +1,5 @@
 import { motionEngine, stageMotion, hiddenRails } from "./motion";
+import { installRoutes, routeStyle } from "../v3/routes";
 import { installInteractions, reactionStyle } from "./interaction";
 import {
   directStyle,
@@ -21,6 +22,7 @@ function installPlayer(
   engine: ReturnType<typeof motionEngine>,
   mount: typeof stageMotion,
   reactions: typeof installInteractions,
+  routes: typeof installRoutes,
 ) {
   const el = (id: string) => doc.getElementById(id)!;
   const slides = Array.from(doc.querySelectorAll<HTMLElement>(".sheet"));
@@ -223,7 +225,12 @@ function installPlayer(
   const canAnimate = () => !reduce && !prefersReduced && !doc.hidden;
   const entrance = mount(doc, engine, () => canAnimate() && !reading);
   const stopEntry = entrance.stop;
-  const resetReactions = reactions(doc, canAnimate, stopEntry);
+  const graph = routes(doc, stopEntry);
+  const resetParts = reactions(doc, canAnimate, stopEntry);
+  const resetReactions = () => {
+    graph.clear();
+    resetParts();
+  };
   el("replay").onclick = () => {
     resetReactions();
     entrance.start(slides[current]);
@@ -304,6 +311,7 @@ function installPlayer(
   input.oninput = results;
   input.onkeydown = (e) => {
     if (!e.isComposing && e.key === "Enter") {
+      e.preventDefault();
       const i = Number(input.value) - 1;
       if (Number.isInteger(i) && i >= 0 && i < slides.length) {
         index.close();
@@ -311,6 +319,90 @@ function installPlayer(
       } else el("results").querySelector("button")?.click();
     }
   };
+  if (el("compose-layout")) {
+    const dialog = el("layout-panel") as HTMLDialogElement;
+    const density = el("density") as HTMLSelectElement;
+    const alternate = el("alternative") as HTMLInputElement;
+    const pin = el("lock-group") as HTMLInputElement;
+    const hideAuto = el("hide-auto") as HTMLInputElement;
+    const meta = JSON.parse(el("decisions").textContent || "{}") as {
+      plans: (import("../v3/planner").LayoutPlan | undefined)[];
+      prefs: Record<string, import("../v3/semantic").Preference>;
+      held: string[];
+    };
+    el("compose-layout").onclick = () => {
+      const plan = meta.plans[current];
+      if (!plan) return;
+      const d = plan.decision,
+        pref = meta.prefs[plan.groupId] ?? {};
+      const label = {
+        adaptive: "혼합형",
+        dense: "고밀도형",
+        sparse: "저밀도형",
+      };
+      const reason = el("why-layout");
+      reason.textContent = [
+        d.rule + " · " + label[d.density],
+        d.grammar + " · 실측 " + d.height + " / " + d.capacity + " px",
+        d.considered
+          ? "목록 후보 " + d.considered + "개 중 " + d.measured + "개 실측"
+          : "",
+        ...d.rejected,
+        plan.locked
+          ? "같은 원문 또는 중복 제목이 있어 자동 연결을 보류했습니다."
+          : "",
+        plan.provisional ? "아직 입력 중인 표 또는 코드 블록입니다." : "",
+      ]
+        .filter(Boolean)
+        .join("\n");
+      density.value = pref.density ?? "";
+      alternate.checked = !!pref.alternate;
+      pin.checked = !!pref.pinned;
+      hideAuto.checked = !!pref.hideAuto;
+      const disabled = plan.locked || plan.provisional;
+      for (const control of [
+        density,
+        alternate,
+        pin,
+        hideAuto,
+        el("apply-layout") as HTMLButtonElement,
+        el("clear-layout") as HTMLButtonElement,
+      ])
+        control.disabled = disabled;
+      el("held-info").textContent = meta.held.length
+        ? "편집 " +
+          meta.held.length +
+          "개 보류 · 원문과 일치하는 배치로 돌아가면 다시 확인합니다.\n" +
+          meta.held.map((k) => k.slice(0, 10)).join(" · ")
+        : "보류한 편집이 없습니다.";
+      dialog.showModal();
+    };
+    const sendLayout = (reset: boolean) => {
+      const plan = meta.plans[current];
+      if (!plan || plan.locked || plan.provisional) return;
+      parent.postMessage(
+        {
+          __achmage: "layout",
+          key: plan.groupId,
+          patch: reset
+            ? null
+            : {
+                density:
+                  density.value ||
+                  (pin.checked ? plan.decision.density : undefined),
+                pinned: pin.checked,
+                alternate: alternate.checked,
+                hideAuto: hideAuto.checked,
+              },
+        },
+        "*",
+      );
+      dialog.close();
+    };
+    el("apply-layout").onclick = () => sendLayout(false);
+    el("clear-layout").onclick = () => sendLayout(true);
+    el("close-layout").onclick = () => dialog.close();
+  }
   el("keys").onclick = () => help.showModal();
   for (const dlg of [index, zoom, help])
     dlg.querySelector("button")!.onclick = () => dlg.close();
@@ -417,7 +509,7 @@ function installPlayer(
         el("error").textContent = String(reply.message);
     });
   }
-  function enlarge(pic: Element) {
+  function enlarge(pic: Element, nodeKey?: string | null) {
     stopEntry();
     resetReactions();
     const copy = pic.cloneNode(true) as HTMLElement;
@@ -429,11 +521,23 @@ function installPlayer(
     magnification = 1;
     zoomBy(1);
     zoom.showModal();
+    if (
+      copy.querySelector("svg[data-network]") &&
+      copy.dataset.detail === "0"
+    ) {
+      copy.tabIndex = 0;
+      copy.focus({ preventScroll: true });
+      if (nodeKey) graph.select(copy, nodeKey);
+    }
   }
   zoom.onclose = () => el("picture").replaceChildren();
   stage.onclick = (e) => {
     const pic = (e.target as Element).closest(".diagram");
-    if (pic) enlarge(pic);
+    if (pic)
+      enlarge(
+        pic,
+        (e.target as Element).closest(".pele-node")?.getAttribute("data-id"),
+      );
   };
   doc.onkeydown = (e) => {
     if (
@@ -509,6 +613,7 @@ function installPlayer(
   });
   stage.addEventListener("pointerup", (e) => {
     if (
+      !reading &&
       e.pointerType === "touch" &&
       Math.abs(e.clientX - downX) > 64 &&
       Math.abs(e.clientY - downY) < 48
@@ -589,7 +694,23 @@ export function player(
   actions: Adjustments = {},
   bases: Record<string, string> = {},
   hideControls = true,
+  controls?: {
+    prefs: Record<string, import("../v3/semantic").Preference>;
+    held: string[];
+  },
 ): string {
+  const composition = controls
+    ? `<div id="decisions" hidden>${escape(JSON.stringify({ ...controls, plans: pages.map((p) => p.plan) }))}</div>
+  <dialog id="layout-panel" aria-label="슬라이드 구성"><button id="close-layout" aria-label="닫기">×</button>
+  <h2>슬라이드 구성</h2>
+  <p id="why-layout" style="white-space:pre-line"></p>
+  <label>이 섹션의 정보량 <select id="density"><option value="">전체 설정 따르기</option><option value="adaptive">혼합형</option><option value="dense">고밀도형</option><option value="sparse">저밀도형</option></select></label>
+  <label><input type="checkbox" id="alternative"> 대체 배치 사용</label>
+  <label><input type="checkbox" id="lock-group"> 지금 선택한 구성 고정</label>
+  <label><input type="checkbox" id="hide-auto"> 자동 도식과 차트 숨기기</label>
+  <details><summary>편집 복구</summary><p id="held-info"></p></details>
+  <p><button id="apply-layout">적용</button> <button id="clear-layout">섹션 초기화</button></p></dialog>`
+    : "";
   const editor = entries?.length
     ? `<div hidden id="editor-data">${escape(JSON.stringify(entries))}</div><dialog id="editbox" aria-label="도식 편집">
 <button id="close-editor" aria-label="닫기">×</button><h2>도식 편집</h2>
@@ -638,7 +759,7 @@ button:disabled{opacity:.45}button:hover:not(:disabled){background:#3a4e70}
 dialog{width:min(620px,85vw);max-height:76vh;color:inherit;background:#141e32;border:1px solid #394663;padding:20px;border-radius:20px}
 dialog::backdrop{background:#05091ec4}dialog>button:first-child{float:right}
 #query{width:72%;margin-bottom:16px}#results{max-height:55vh;overflow:auto;display:grid;gap:4px}
-#results button{text-align:left;overflow-wrap:anywhere}#zoom{width:93vw;height:90vh;max-height:90vh}#pan{margin-top:12px;overflow:auto;height:calc(100% - 55px)}
+#layout-panel label{display:block;margin-block:16px}#layout-panel input{vertical-align:middle}#layout-panel select{background:var(--rail,#202b40);color:inherit;padding:8px 12px;border-radius:8px;border:1px solid #8190a8}#layout-panel summary{cursor:pointer}#layout-panel p{line-height:1.6}#results button{text-align:left;overflow-wrap:anywhere}#zoom{width:93vw;height:90vh;max-height:90vh}#pan{margin-top:12px;overflow:auto;height:calc(100% - 55px)}
 #picture .diagram{cursor:default;height:100%}
 #picture{position:relative;isolation:isolate}.sheet .linked{outline:3px solid var(--accent);outline-offset:-3px}
 .active button:active{transform:scale(.94)}
@@ -668,12 +789,12 @@ body.active #index[open]{animation:asu-menu .28s ease-out}
 @media(max-width:760px){#dock #jump-hint{display:none}}
 @media(prefers-reduced-motion:reduce){#tray,#sections button:before{transition:none}}
 @media(max-width:600px){#tray{gap:1px;border-radius:15px}#tray button{padding:9px;font-size:13px}button{font-size:13px;padding:9px}#keys{display:none}}
-${hiddenRails}${reactionStyle}
+${hiddenRails}${reactionStyle}${routeStyle}
 ${entries ? directStyle : ""}</style></head><body>${entries ? directMarkup(actions, bases) : ""}
 <main id="stage" tabindex="-1">${pages.map((p, i) => `<div class="slide" data-title="${escape(p.title)}" ${i ? "hidden" : ""}>${p.html}</div>`).join("")}</main>
-<nav id="dock" aria-label="Presentation"><div id="sections" aria-label="Sections"></div><div id="jump-hint" aria-hidden="true"></div><div id="tray"><button id="prev" aria-label="Previous">←</button><span id="count" aria-live="polite"></span><button id="next" aria-label="Next">→</button><button id="find">Search</button><button id="read" title="읽기 / 발표">Read</button><button id="fit" title="너비 / 화면 맞춤">Width</button>${editor ? '<button id="edit">도식 편집</button>' : ""}<button id="fs" aria-label="Fullscreen">⛶</button><button id="replay" title="이 장의 동작 다시 재생" aria-label="동작 다시 재생">↻</button><button id="keys" aria-label="Keyboard shortcuts">?</button><button id="pin" aria-pressed="false">고정</button></div></nav>
-${editor}<dialog id="index" aria-label="Search"><button aria-label="Close">×</button><input id="query" aria-label="Search slides" autocomplete="off" placeholder="제목, 본문, 페이지 번호"><div id="results"></div></dialog>
+<nav id="dock" aria-label="Presentation"><div id="sections" aria-label="Sections"></div><div id="jump-hint" aria-hidden="true"></div><div id="tray"><button id="prev" aria-label="Previous">←</button><span id="count" aria-live="polite"></span><button id="next" aria-label="Next">→</button><button id="find">Search</button><button id="read" title="읽기 / 발표">Read</button>${composition ? '<button id="compose-layout" title="이렇게 배치한 이유">구성</button>' : ""}<button id="fit" title="너비 / 화면 맞춤">Width</button>${editor ? '<button id="edit">도식 편집</button>' : ""}<button id="fs" aria-label="Fullscreen">⛶</button><button id="replay" title="이 장의 동작 다시 재생" aria-label="동작 다시 재생">↻</button><button id="keys" aria-label="Keyboard shortcuts">?</button><button id="pin" aria-pressed="false">고정</button></div></nav>
+${editor}${composition}<dialog id="index" aria-label="Search"><button aria-label="Close">×</button><input id="query" aria-label="Search slides" autocomplete="off" placeholder="제목, 본문, 페이지 번호"><div id="results"></div></dialog>
 <dialog id="zoom" aria-label="Zoom"><button aria-label="Close">×</button><button id="minus">−</button> <button id="plus">+</button><div id="pan"><div id="picture"></div></div></dialog>
-<dialog id="help" aria-label="Keyboard shortcuts"><button aria-label="Close">×</button><h2>키보드</h2><p>다음 장&emsp;→ ↓ N PageDown Space</p><p>이전 장&emsp;← ↑ P PageUp Shift + Space</p><p>처음과 끝&emsp;Home / End</p><p>검색&emsp;/&emsp;&emsp;전체 화면&emsp;F&emsp;&emsp;닫기&emsp;Esc</p></dialog><div aria-hidden="true" id="fx"></div>
-<script>(${installPlayer.toString()})(document,${settings},(${motionEngine.toString()})(),(${stageMotion.toString()}),(${installInteractions.toString()}));${entries ? directScript() : ""}</script></body></html>`;
+<dialog id="help" aria-label="Keyboard shortcuts"><button aria-label="Close">×</button><h2>키보드</h2><p>흐름도에 초점을 두고 ↑ ↓ 노드 탐색 · Enter 확대 · 확대 후 노드를 누르면 고정</p><p>다음 장&emsp;→ ↓ N PageDown Space</p><p>이전 장&emsp;← ↑ P PageUp Shift + Space</p><p>처음과 끝&emsp;Home / End</p><p>검색&emsp;/&emsp;&emsp;전체 화면&emsp;F&emsp;&emsp;닫기&emsp;Esc</p></dialog><div aria-hidden="true" id="fx"></div>
+<script>(${installPlayer.toString()})(document,${settings},(${motionEngine.toString()})(),(${stageMotion.toString()}),(${installInteractions.toString()}),(${installRoutes.toString()}));${entries ? directScript() : ""}</script></body></html>`;
 }

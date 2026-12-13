@@ -39,6 +39,13 @@
 | R-032 | `kiat-release-showcase-asset-boundary` | 회의록으로 보는 2.0 공개 데모와 설치 파일 검증 | complete | 2026-12-12 | 2027-01-12 | [open](reports/R-032.md) |
 | R-033 | `public-demo-withdrawal` | 공개 시연 철회 | complete | 2026-12-13 | 2027-03-13 | [open](reports/R-033.md) |
 | R-034 | `synthetic-benchmark` | 가상 실증 자료와 공개 검증 | complete | 2026-12-13 | 2027-03-13 | [open](reports/R-034.md) |
+| R-035 | `source-evidence` | 계층 파싱 및 증거 보전 | complete | 2026-12-13 | 2027-03-13 | [open](reports/R-035.md) |
+| R-036 | `density-grammar` | 조판 문법과 밀도 판단 | complete | 2026-12-13 | 2027-03-13 | [open](reports/R-036.md) |
+| R-037 | `semantic-rebinding` | 재연결과 증분 캐시 | complete | 2026-12-13 | 2027-03-13 | [open](reports/R-037.md) |
+| R-038 | `responsive-read` | 적응형 읽기와 미리보기 | complete | 2026-12-13 | 2027-03-13 | [open](reports/R-038.md) |
+| R-039 | `release-matrix` | 출시 전 통합 검증 | complete | 2026-12-13 | 2027-03-13 | [open](reports/R-039.md) |
+| R-040 | `content-evidence` | 외부 원문과 구현을 대조한 내용별 조판 선택 | complete | 2026-12-13 | 2027-03-13 | [open](reports/R-040.md) |
+| R-041 | `diagram-relationships` | Pele 원문 경로와 ZTD 방식의 선택 반응 | complete | 2026-12-13 | 2027-03-13 | [open](reports/R-041.md) |
 <!-- research-register:end -->
 
 자동 생성 구간은 직접 수정하지 않는다. 보고서 frontmatter를 수정한 뒤 `npm run research:sync`를 실행한다.

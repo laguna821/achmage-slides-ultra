@@ -41,7 +41,11 @@ export function safeAdjustment(raw: unknown): Adjustment {
 export function surface(sheet: HTMLElement) {
   const area = sheet.querySelector<HTMLElement>(".area")!;
   const blocks = Array.from(area.children).flatMap((c) => {
-    if (c.matches(".tiles,.pair,.prose,.illustrated"))
+    if (
+      c.matches(
+        ".tiles,.pair,.prose,.illustrated,.study,.flow-set,.clusters,.schema-map,.branch-list",
+      )
+    )
       return Array.from(c.children);
     return [c];
   }) as HTMLElement[];
@@ -167,7 +171,14 @@ function attach(doc: Document, create: typeof surface) {
   }
   function choose(target: Element) {
     const found = target.closest<HTMLElement>(".sheet");
-    if (!found) return;
+    if (
+      !found ||
+      found.closest(".reading") ||
+      found.dataset.key?.startsWith("ambiguous-")
+    ) {
+      clear();
+      return;
+    }
     if (sheet !== found) {
       clear();
       sheet = found;
@@ -498,9 +509,10 @@ export async function adjusted(
   const accepted: Adjustments = {};
   const output = pages.slice();
   const keys = new Set(pages.map((p) => p.key));
-  let held = Object.keys(changes).filter((k) => !keys.has(k)).length;
+  const pending = Object.keys(changes).filter((k) => !keys.has(k));
+  let held = pending.length;
   if (!pages.some((p) => changes[p.key]))
-    return { output, originals, accepted, held };
+    return { output, originals, accepted, held, pending };
   const frame = host.createElement("iframe");
   frame.className = "achmage-measure-plane";
   host.body.appendChild(frame);
@@ -523,6 +535,7 @@ export async function adjusted(
       void el.offsetWidth;
       await doc.fonts.ready;
       if (!state.valid()) {
+        pending.push(p.key);
         held++;
         continue;
       }
@@ -533,5 +546,5 @@ export async function adjusted(
   } finally {
     frame.remove();
   }
-  return { output, originals, accepted, held };
+  return { output, originals, accepted, held, pending };
 }
