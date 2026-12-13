@@ -35,11 +35,15 @@ function run(command, args, cwd, expectedStatus = 0) {
 function copyFixture() {
   const root = mkdtempSync(join(tmpdir(), "asu-governance-"));
   cpSync(join(SOURCE_ROOT, "docs"), join(root, "docs"), { recursive: true });
-  mkdirSync(join(root, "scripts"), { recursive: true });
-  cpSync(
-    join(SOURCE_ROOT, "scripts", "governance.mjs"),
-    join(root, "scripts", "governance.mjs"),
-  );
+  // Evidence links point to implementation, tests and example manuscripts. Include the
+  // actual files, so link validation sees the same targets as the checkout.
+  const sources = run("git", ["ls-files", "-z", "--", "src", "scripts", "examples"], SOURCE_ROOT);
+  for (const file of sources.stdout.split("\0")) {
+    if (!/\.(?:ts|mjs|md)$/.test(file)) continue;
+    const target = join(root, file);
+    mkdirSync(dirname(target), { recursive: true });
+    cpSync(join(SOURCE_ROOT, file), target);
+  }
   for (const name of [
     ".gitignore",
     "AGENTS.md",
@@ -139,6 +143,10 @@ withFixture((root) => {
     throw new Error(`research-new did not sync ${created.id} to REGISTER.md`);
   }
   run(process.execPath, ["scripts/governance.mjs", "check"], root);
+  const original = readFileSync(created.path, "utf8");
+  writeFileSync(created.path, original + "\n[source](../../../src/absent-fixture.ts)\n");
+  const result = run(process.execPath, ["scripts/governance.mjs", "check"], root, 1);
+  expectFailure(result, "broken local link ../../../src/absent-fixture.ts");
 });
 
 withFixture((root) => {

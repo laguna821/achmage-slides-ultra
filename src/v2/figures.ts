@@ -6,6 +6,8 @@ import { escape, plain } from "./source";
 export interface Picture {
   html: string;
   detail: boolean;
+  /** View box scaled to a readable 16px at the least legible label. */
+  minimum: {width:number; height:number};
 }
 export function diagrams(
   source: string,
@@ -103,6 +105,7 @@ export function diagrams(
         svg +
         "</figure>",
       detail: index > 0,
+      minimum:{width:16*box[2]/minSize,height:16*box[3]/minSize},
     });
   }
   add([x, y, w, h]);

@@ -83,6 +83,50 @@ export async function checkRoutes(page, output) {
       [0, 0],
       "presentation frame must stay fixed during scroll-to-focus",
     );
+    // A flowchart mark owns both a route and an item comparison. Test the
+    // two live overlays together, after the deferred pointer frame.
+    const checkInspectors = async () => {
+      await p.locator("#atlas-hint").waitFor({ state: "visible" });
+      const visible = await p.evaluate(() => {
+        const area = (selector) =>
+          document.querySelector(selector).getBoundingClientRect();
+        const a = area("#atlas-hint"),
+          b = area("#route-hint");
+        const pin = area("#atlas-hint button");
+        return (
+          [a, b].every(
+            (r) =>
+              r.width > 0 &&
+              r.left >= -1 &&
+              r.right <= innerWidth + 1 &&
+              r.top >= -1 &&
+              r.bottom <= innerHeight + 1,
+          ) &&
+          (a.bottom <= b.top + 0.5 || b.bottom <= a.top + 0.5) &&
+          !!document
+            .elementFromPoint(pin.x + pin.width / 2, pin.y + pin.height / 2)
+            ?.closest("#atlas-hint button")
+        );
+      });
+      assert.ok(
+        visible,
+        "route and comparison must share space without collisions",
+      );
+    };
+    for (const [width, height] of [
+      [1920, 1080],
+      [358, 201],
+      [1280, 720],
+    ]) {
+      await p.setViewportSize({ width, height });
+      await p.mouse.move(1, 1);
+      await node("A").hover();
+      await checkInspectors();
+    }
+    await node("A").click({ modifiers: ["Shift"] });
+    await checkInspectors();
+    await p.keyboard.press("Escape");
+    await p.mouse.move(1, 1);
     await node("A").hover();
     assert.deepEqual(await traced(), [
       "L_A_C_0",

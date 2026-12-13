@@ -140,6 +140,45 @@ export function numeric(raw: string) {
     ? { n: +m[1].replaceAll(",", ""), unit: m[2] || "" }
     : undefined;
 }
+// A chart may use a row as an observation only at the same level as its
+// peers. A chart chosen by the user still has access to every original row.
+const namedSummary = /^(?:총계|합계|소계|총합|중간합계|합산|평균|누계|total|grandtotal|sum|subtotal|mean|average)$/iu;
+const scopeLabel = /^(?:계|합|총|모두|전부|전체|합쳐서|all|overall|combined)$/iu;
+export function summaryRow(rows: string[][], label = 0) {
+  let possible = -1;
+  for (let i = 0; i < rows.length; i++) {
+    const cell = rows[i][label]?.normalize("NFKC").trim();
+    if (!cell) continue;
+    const key = cell.replace(/\s+/gu, "");
+    if (namedSummary.test(key) || /\s(?:소계|합계|총계|subtotal|total)$/iu.test(cell))
+      return { row: i, reason: "named" as const };
+    if (scopeLabel.test(key)) possible = possible === -1 ? i : -2;
+  }
+  // A scope word may itself be a category. Require an independent numeric
+  // witness and a common unit. Equal sums alone say nothing about row roles.
+  if (possible < 0 || rows.length < 3) return;
+  for (let col = 0; col < rows[possible].length; col++) {
+    if (col === label) continue;
+    const total = numeric(rows[possible][col]);
+    if (!total || /^(?:%p?|배|°C|℃)$/iu.test(total.unit)) continue;
+    let sum = 0, magnitude = 0, terms = 0;
+    for (let j = 0; j < rows.length; j++) {
+      if (j === possible) continue;
+      const value = numeric(rows[j][col] ?? "");
+      if (!value || value.unit !== total.unit) break;
+      sum += value.n;
+      magnitude += Math.abs(value.n);
+      terms++;
+    }
+    if (
+      terms === rows.length - 1 &&
+      Number.isFinite(magnitude) &&
+      magnitude > 0 &&
+      Math.abs(sum - total.n) <= Number.EPSILON * magnitude * terms
+    )
+      return { row: possible, column: col, reason: "sum" as const };
+  }
+}
 export function dateKey(raw: string) {
   const t = raw
     .trim()
@@ -184,6 +223,14 @@ const tests: Partial<Record<Role, RegExp>> = {
   value:
     /^(실제|결과|관측값|실적|실적값|값|수량|잔존율|인원|유량|value|actual|count)$/i,
 };
+/** Pick distinct coordinates even when only one channel has a named column. */
+export function pointAxes(metrics: number[], c: DataProfile["cols"]) {
+  const rest = metrics.filter((i) => i !== c.x && i !== c.y && i !== c.size);
+  const x = c.x ?? rest.shift()!;
+  const y = c.y ?? rest.shift()!;
+  const radius = c.size ?? rest.shift();
+  return { x, y, radius };
+}
 export function profile(
   head: string[],
   rows: string[][],
@@ -195,10 +242,7 @@ export function profile(
     !rows.length ||
     head.some((h) => !h) ||
     new Set(head).size !== head.length ||
-    rows.some((r) => r.length !== head.length || r.some((c) => !c.trim())) ||
-    rows.some((r) =>
-      /^(?:총계|합계|소계|총합|평균|total|sum|subtotal|average)$/i.test(r[0]),
-    )
+    rows.some((r) => r.length !== head.length || r.some((c) => !c.trim()))
   )
     return;
   const unit: string[] = [],
@@ -325,6 +369,7 @@ export function profile(
       c.time != null &&
       isDate(c.time) &&
       unique(c.time) &&
+      (series == null || distinct(series) === 1) &&
       [c.open!, c.high!, c.low!].every((i) => equal(i, c.close!)) &&
       rows.every(
         (_, i) =>
@@ -455,19 +500,31 @@ export function profile(
     if (positive && n <= 8 && vals.every((x, i) => x <= numbers[c.target!][i]))
       add("radialBar", 90, "달성", "목표 대비 비율");
   } else if (metrics.length >= 2 && metrics.every((i) => numbers[i].length)) {
-    if (metrics.length >= 3)
+    // Distinct labels or literal strings need not have distinct projected marks.
+    const varying = metrics.filter((i) => new Set(numbers[i]).size > 1);
+    const visible = (...axes: number[]) =>
+      axes.every((i) => varying.includes(i)) &&
+      new Set(
+        rows.map((_, row) => JSON.stringify(axes.map((i) => numbers[i][row]))),
+      ).size === n;
+    if (metrics.length >= 3 && varying.length >= 2 && visible(...varying))
       add(
         "parallel",
         metrics.length >= 4 ? 98 : 83,
         "다변량",
         "수치 축 " + metrics.length + "개",
       );
-    if (
-      metrics.length === 3 &&
-      numbers[c.size ?? metrics[2]].every((x) => x > 0)
-    )
-      add("bubble", 96, "관계", "독립 수치 3개");
-    add("scatter", 90, "관계", "독립 수치 2개");
+    const { x, y, radius } = pointAxes(metrics, c);
+    if (visible(x, y)) {
+      if (
+        metrics.length === 3 &&
+        radius != null &&
+        varying.includes(radius) &&
+        numbers[radius].every((value) => value > 0)
+      )
+        add("bubble", 96, "관계", "구별되는 좌표와 양수 크기");
+      add("scatter", 90, "관계", "구별되는 두 수치 축");
+    }
   } else if (vals.length && metrics.length === 1) {
     if (
       c.region != null &&

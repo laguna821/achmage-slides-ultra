@@ -1,3 +1,4 @@
+import { typeCss } from "../v4/styles";
 import { FONT_FACE_CSS } from "../themes/fontFace";
 import { GOOGLE_SANS } from "./fonts";
 import signature from "../assets/scenes/signature.webp";
@@ -66,18 +67,19 @@ export function design(s: AchmageSettings, assets: Record<string, string>) {
   const light = warm ? "#ffbf28" : "#51fff6",
     mid = warm ? "#ff3166" : "#206eff",
     end = warm ? "#9c21ff" : "#903cff";
-  const css =
+  const faces =
     FONT_FACE_CSS +
     (sans
       ? `@font-face{font-family:"Google Sans Flex";font-weight:100 900;font-display:block;src:url(${GOOGLE_SANS}) format("woff2");}`
-      : "") +
-    palette +
+      : "");
+  const background=photo?'url("'+photo+'")':"";
+  const css=faces + palette +
     `
 .sheet,.sheet *{box-sizing:border-box}
 .sheet{position:relative;width:1920px;height:1080px;margin:0;background:var(--paper);color:var(--ink);font:430 ${base}px/1.48 ${font};letter-spacing:-.014em;word-break:normal;overflow-wrap:anywhere;isolation:isolate;--border:color-mix(in srgb,var(--key) 19%,var(--paper));--muted:color-mix(in srgb,var(--ink) 77%,var(--paper));--shine:${mid};--flare:${light};--wave:${end}}
 .sheet .scene-clip{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:-2}
 .sheet .scene,.sheet .veil{position:absolute;inset:0;z-index:-2;pointer-events:none}
-.sheet[data-backdrop]{--plate:${photo ? 'url("' + photo + '")' : "none"};--power:var(--scene-strength,${s.sceneOpacity ?? 1});--body-mix:var(--body-wash,${Math.round(100 * (s.bodyWashOpacity ?? 0.55))}%);--guard:calc(61% + var(--body-mix) * .39)}
+.sheet[data-backdrop]{--plate:${background || "none"};--power:var(--scene-strength,${s.sceneOpacity ?? 1});--body-mix:var(--body-wash,${Math.round(100 * (s.bodyWashOpacity ?? 0.55))}%);--guard:calc(61% + var(--body-mix) * .39)}
 .sheet .scene{background-image:var(--plate);background-position:center;background-size:cover;background-repeat:no-repeat;opacity:var(--power);overflow:hidden}
 .sheet .veil{z-index:-1;background-color:color-mix(in srgb,var(--paper) var(--guard),transparent)}
 .sheet[data-backdrop="blend"] .veil{background-image:linear-gradient(90deg,var(--paper) 0%,color-mix(in srgb,var(--paper) 94%,transparent) 32%,color-mix(in srgb,var(--paper) 84%,transparent) 56%,transparent 83%);background-color:color-mix(in srgb,var(--paper) var(--scene-wash,${Math.round(100 * s.tier3WashOpacity)}%),transparent)}
@@ -216,15 +218,10 @@ export function design(s: AchmageSettings, assets: Record<string, string>) {
 .sheet.hallym.dark .hero :is(h1,h2){color:white}
 .sheet.hallym .hero:before{background:linear-gradient(90deg,#00b5ad 0 55%,#0066b3 55%);border-radius:0}
 .sheet .item.key mark,.sheet .prose.resolve mark{background:var(--paper);color:var(--key)}
-`;
-  function sheet(
-    kind: FrameKind,
-    group: number,
-    name: string,
-    number: number,
-    section: number,
-    body: string,
-  ) {
+` + typeCss(s);
+  // The trial surface and serialized frame must describe exactly the same
+  // shell. Change its attributes in place without reparsing the chosen body.
+  function frame(kind:FrameKind,section:number,body:string) {
     const hero = kind === "cover" || kind === "divider";
     const dark =
       s.tier3WashMode === "dark" ||
@@ -245,13 +242,24 @@ export function design(s: AchmageSettings, assets: Record<string, string>) {
         ? "data"
         : /class="tiles\b/.test(body) && !body.includes("tiles flat")
           ? "material"
-          : /class="prose (?:resolve|contrast|ask)/.test(body)
+          : /class="(?:prose (?:resolve|contrast|ask)|v4-story (?:pivot|verdict|inquiry)|v4-poster\b)/.test(body)
             ? "tone"
             : "wash";
+    return {hero,art,backdrop,classes:`sheet ${kind} ${key} ${dark ? "dark" : "light"} ${energy ? "energy" : ""}`};
+  }
+  function sheet(
+    kind: FrameKind,
+    group: number,
+    name: string,
+    number: number,
+    section: number,
+    body: string,
+  ) {
+    const {hero,art,backdrop,classes}=frame(kind,section,body);
     const emblem =
       h && assets.mark ? '<img alt="" src="' + escape(assets.mark) + '">' : "";
-    return `<section class="sheet ${kind} ${key} ${dark ? "dark" : "light"} ${energy ? "energy" : ""}" data-section="${group}" data-kind="${kind}"${art ? ' data-backdrop="' + backdrop + '"' : ""}>${art ? '<div class="scene-clip"><div class="scene"></div></div><div class="veil"></div>' : ""}<div class="running"><span>${hero ? "" : escape(name)}</span>${emblem}</div><div class="area">${body}</div>${s.autoPaginate ? '<div class="folio">' + String(number).padStart(2, "0") + "</div>" : ""}</section>`;
+    return `<section class="${classes}" data-section="${group}" data-kind="${kind}"${art ? ' data-backdrop="' + backdrop + '"' : ""}>${art ? '<div class="scene-clip"><div class="scene"></div></div><div class="veil"></div>' : ""}<div class="running"><span>${hero ? "" : escape(name)}</span>${emblem}</div><div class="area">${body}</div>${s.autoPaginate ? '<div class="folio">' + String(number).padStart(2, "0") + "</div>" : ""}</section>`;
   }
-  return { width, height, css, font, sheet, energy, h, base };
+  return { width, height, css, background, faceLength:faces.length, font, frame, sheet, energy, h, base };
 }
 export type Design = ReturnType<typeof design>;

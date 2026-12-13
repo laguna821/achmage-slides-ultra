@@ -1,3 +1,4 @@
+import { incompleteMarkdown, matchesNote } from "../v4/exportSource";
 import {
   FileSystemAdapter,
   TFile,
@@ -63,6 +64,7 @@ interface ActiveVideoExportJob {
 }
 
 interface VideoSourceSnapshot {
+  readonly file: TFile;
   readonly path: string;
   readonly basename: string;
   readonly markdown: string;
@@ -296,9 +298,12 @@ export class VideoExportService {
     let maximumAssetProgress = 0;
     const audit = await auditVideoDeckArtifact(
       async (budgetShrink) => {
-        const opts={budgetShrink,title:snapshot.basename,captureVideoArtifact:true,
+        const opts={budgetShrink,title:snapshot.basename,titleOrigin:"file" as const,captureVideoArtifact:true,
           sourcePath:snapshot.path,host:ownerDocument,signal};
         const deck=await renderer.renderMeasured(snapshot.markdown,this.vault,opts);
+        if (deck.plans?.some((plan) => plan?.provisional)) {
+          throw new Error("Finish the open table or code block before exporting video.");
+        }
         const draft = deck.videoArtifactDraft;
         if (!draft) {
           throw new Error("The renderer did not produce a video artifact. Retry the export.");
@@ -468,7 +473,11 @@ export class VideoExportService {
     const basename = file.basename;
     const markdown = await this.vault.read(file);
     throwIfAborted(signal);
+    if (incompleteMarkdown(markdown) || !matchesNote(this.app,file,path,markdown)) {
+      throw new Error("Save the current note before exporting a video.");
+    }
     return {
+      file,
       path,
       basename,
       markdown,
@@ -482,14 +491,15 @@ export class VideoExportService {
   ): Promise<void> {
     throwIfAborted(signal);
     const current = this.vault.getAbstractFileByPath(snapshot.path);
-    if (!(current instanceof TFile)) {
+    if (!(current instanceof TFile) || current !== snapshot.file) {
       throw new Error(
         "The source note was moved or deleted during export. No MP4 was published."
       );
     }
     const currentMarkdown = await this.vault.read(current);
     throwIfAborted(signal);
-    if ((await sha256(currentMarkdown)) !== snapshot.contentHash) {
+    if ((await sha256(currentMarkdown)) !== snapshot.contentHash ||
+        !matchesNote(this.app,current,snapshot.path,currentMarkdown)) {
       throw new Error(
         "The source note changed during export. No MP4 was published; retry from the updated note."
       );

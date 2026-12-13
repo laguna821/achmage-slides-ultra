@@ -7,10 +7,11 @@ import type { Group } from "./source";
 
 import { documentEvidence } from "../v3/representation";
 const SCHEMA = {
-  parser: 3,
-  relations: 4,
-  grammar: 13,
-  atlas: 2,
+  parser: 6,
+  relations: 12,
+  grammar: 20,
+  typography: 6,
+  atlas: 5,
   fonts: 1,
   themes: 2,
 };
@@ -141,6 +142,7 @@ export class LayoutCache {
         slideEdits,
         previousSettings,
         legacyLayout,
+        upgradeSnapshot,
         groupPreferences,
         autoHideControls,
         bodyWashOpacity,
@@ -159,6 +161,7 @@ export class LayoutCache {
       void slideEdits;
       void previousSettings;
       void legacyLayout;
+      void upgradeSnapshot;
       this.preferences = groupPreferences?.[opts.sourcePath] ?? {};
       this.patches = figureEdits?.[opts.sourcePath] ?? {};
       this.patch = await digest(
@@ -185,7 +188,7 @@ export class LayoutCache {
           images,
         ]),
       );
-      this.source = await digest(JSON.stringify([opts.title, text]));
+      this.source = await digest(JSON.stringify([opts.titleOrigin, opts.title, text]));
       const value = (await request(
         this.db.transaction("notes").objectStore("notes").get(this.id),
       )) as Snapshot | undefined;
@@ -210,7 +213,9 @@ export class LayoutCache {
     }
   }
   references?: ReturnType<typeof documentEvidence>;
+  private groups: Group[] = [];
   async prepare(groups: Group[]) {
+    this.groups = groups;
     const refs = (this.references = documentEvidence(groups));
     if (this.db)
       this.parts = await Promise.all(
@@ -220,10 +225,15 @@ export class LayoutCache {
               g.name,
               g.heading,
               g.cover,
+              i === 0 && /^<h1>/.test(g.heading),
               g.semantic?.duplicate,
               g.semantic?.provisional,
               refs[i],
-              g.blocks.map(({ node, ...b }) => [node?.source.hash, b]),
+              g.blocks.map(({ node, semantics, ...b }) => [
+                node?.source.hash,
+                semantics?.relations,
+                b,
+              ]),
               this.preferences[g.semantic?.id ?? ""],
             ]),
           ),
@@ -252,10 +262,30 @@ export class LayoutCache {
       )
     )
       return false;
+    const current = this.groups[group];
+    const heading = current.headingSource;
+    const ranges = new Map(
+      current.semantic?.nodes.map((n) => [n.id, n.source]),
+    );
+    if (heading) ranges.set("heading-" + heading.hash, heading);
+    if (
+      prior.some((p) => p.plan?.resolved?.spans.some((r) => !ranges.has(r.id)))
+    )
+      return false;
     const offset = pages.length - old.pages.indexOf(prior[0]);
     for (const e of changes)
       entries.push({ ...e, group, page: e.page + offset });
     for (const p of prior) {
+      // Offsets belong to the current source even if the measured section moved.
+      const resolved = p.plan?.resolved;
+      if (resolved) {
+        resolved.origin =
+          heading?.start ?? current.semantic?.nodes[0]?.source.start ?? 0;
+        resolved.spans = resolved.spans.map(({ id }) => {
+          const { start, end } = ranges.get(id)!;
+          return { id, start, end };
+        });
+      }
       const num = String(pages.length + 1).padStart(2, "0");
       pages.push({
         ...p,

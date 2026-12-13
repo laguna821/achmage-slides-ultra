@@ -8,7 +8,9 @@ import {
 import type AchmageSlides from "./main";
 import {
   choosePreset,
+  DEFAULT_SETTINGS,
   migrate,
+  swapSnapshot,
   PRESETS,
   setScene,
   type Preset,
@@ -47,12 +49,14 @@ export interface AchmageSettings {
   /** Settings schema version for migrations */
   settingsVersion: number;
   layoutEngine?: "v2" | "semantic";
+  typographyMode?: "auto" | "fixed";
   density?: import("./v3/semantic").Density;
   groupPreferences?: Record<
     string,
     Record<string, import("./v3/semantic").Preference>
   >;
   legacyLayout?: Partial<AchmageSettings>;
+  upgradeSnapshot?: Partial<AchmageSettings>;
   /** Theme to use when frontmatter doesn't specify one */
   defaultTheme: string;
   /** Base font size in px */
@@ -299,6 +303,23 @@ export class AchmageSettingTab extends PluginSettingTab {
           await save();
         }),
     );
+    if (s.layoutEngine !== "v2") {
+      row(
+        kr ? "글자 크기 조정" : "Type sizing",
+        kr
+          ? "자동은 제목과 핵심 문장을 키우고, 비교할 때 본문을 기준 크기의 85%까지 조정합니다. 표와 주석은 16px 이상으로 유지합니다."
+          : "Grow short titles and focal sentences. Dense text can use 85% of the base. Tables and notes keep a 16px minimum.",
+      ).addDropdown((d) =>
+        choices(d, kr
+          ? {auto: "의미 기반 자동 조정", fixed: "기존 고정 스케일"}
+          : {auto: "Semantic sizing", fixed: "Fixed scale"})
+          .setValue(s.typographyMode ?? "auto")
+          .onChange(async (v) => {
+            s.typographyMode = v === "fixed" ? "fixed" : "auto";
+            await save(true);
+          }),
+      );
+    }
     // Live preview element for computed sizes
     const typoPreviewEl = containerEl.createEl("p", {
       cls: "setting-item-description",
@@ -316,6 +337,7 @@ export class AchmageSettingTab extends PluginSettingTab {
       });
       typoPreviewEl.createSpan({
         text:
+          (s.typographyMode !== "fixed" && s.layoutEngine !== "v2" ? (kr ? "기준 · " : "Reference · ") : "") +
           (kr ? "본문 " : "Body ") +
           s.baseFontSize +
           "px   ·   H3 " +
@@ -435,8 +457,8 @@ export class AchmageSettingTab extends PluginSettingTab {
         .setButtonText(
           s.layoutEngine === "v2"
             ? kr
-              ? "3.0으로 전환"
-              : "Use 3.0"
+              ? "4.0으로 전환"
+              : "Use 4.0"
             : kr
               ? "이전 배치로 복원"
               : "Restore previous layout",
@@ -445,6 +467,7 @@ export class AchmageSettingTab extends PluginSettingTab {
           const legacy = s.layoutEngine !== "v2";
           const {
             legacyLayout,
+            upgradeSnapshot,
             slideEdits,
             figureEdits,
             groupPreferences,
@@ -454,12 +477,13 @@ export class AchmageSettingTab extends PluginSettingTab {
           if (legacyLayout) Object.assign(s, legacyLayout);
           Object.assign(s, {
             legacyLayout: saved,
+            upgradeSnapshot,
             slideEdits,
             figureEdits,
             groupPreferences,
             previousSettings,
             layoutEngine: legacy ? "v2" : "semantic",
-            settingsVersion: 11,
+            settingsVersion: DEFAULT_SETTINGS.settingsVersion,
           });
           await save(true);
         }),
@@ -615,6 +639,14 @@ export class AchmageSettingTab extends PluginSettingTab {
         b.setButtonText(tr("Cleared"));
       }),
     );
+    if (s.upgradeSnapshot)
+      row(kr?"설정과 편집 백업":"Settings and edit backup",kr?
+        "업데이트 전 백업과 현재 데이터를 맞바꿉니다. 다시 누르면 되돌릴 수 있습니다.":
+        "Swap the upgrade backup with your settings and edits. Choose again to undo.")
+        .addButton(b=>b.setButtonText(kr?"백업과 교환":"Swap with backup").onClick(async ()=>{
+          this.plugin.settings=swapSnapshot(s);
+          await save(true);
+        }));
     if (s.previousSettings)
       row(
         "Previous preferences",

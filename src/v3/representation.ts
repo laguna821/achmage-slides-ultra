@@ -1,5 +1,5 @@
 import { plain, type Block, type Group } from "../v2/source";
-import { inferDiagram, type DiagramSpec } from "../v2/atlas";
+import { diagramFrom, inferDiagram, type DiagramSpec } from "../v2/atlas";
 import type { Preference } from "./semantic";
 import type { Observation } from "./composition";
 type Money = { n: number; u: string };
@@ -37,6 +37,7 @@ export interface Representation {
   mode: "text" | "visual" | "paired";
   reason: string;
   spec?: DiagramSpec;
+  evidence?: import("../v4/evidence").RelationEvidence;
 }
 const compact = (s: string) => plain(s).trim().replace(/\s+/g, " ");
 const field = (s: string) => compact(s).replace(/\s/g, "").toLowerCase();
@@ -245,6 +246,75 @@ export function documentEvidence(groups: Group[]): CrossEvidence[][] {
   }
   return links;
 }
+/** A caption and an explicit diagram must describe the same ordered path.
+ * Unknown syntax is kept independent. Never equate unordered sets of words. */
+export function depicts(labels: string[], code: string) {
+  if (labels.length < 2) return false;
+  const body = code.trim();
+  const has = (str: string, label: string) =>
+    str === label || str.startsWith(label + " ");
+  if (/^sequenceDiagram\b/.test(body)) {
+    const aliases = new Map<string, string>();
+    const messages: string[] = [];
+    for (const row of body.split("\n")) {
+      const alias = /^\s*(?:participant|actor)\s+(\w+)\s+as\s+(.+?)\s*$/.exec(
+        row,
+      );
+      if (alias) aliases.set(alias[1], alias[2]);
+      const event = /^\s*([\w.]+)-+>>?\s*[\w.-]+\s*:\s*(.+?)\s*$/.exec(row);
+      if (!event) continue;
+      if (!messages.length) {
+        // The sender can be the beginning of the caption. Its name
+        // alone is insufficient, every later event must occur in order.
+        const sender = aliases.get(event[1]) ?? event[1];
+        if (
+          labels.length >= 3 &&
+          labels[0].length >= 2 &&
+          sender.startsWith(labels[0])
+        )
+          messages.push(labels[0]);
+      }
+      messages.push(event[2]);
+    }
+    let cursor = 0;
+    for (const label of labels) {
+      while (cursor < messages.length && !has(messages[cursor], label))
+        cursor++;
+      if (cursor++ >= messages.length) return false;
+    }
+    return true;
+  }
+  if (!/^(graph|flowchart)\s+(?:LR|RL|TB|TD|BT)\b/i.test(body)) return false;
+  const names = new Map<string, string>();
+  const links = new Map<string, Set<string>>();
+  for (const row of body.split(/[\n;]/)) {
+    const parts = row.trim().split(/\s*-->(?:\|[^|]*\|)?\s*/);
+    let prev = "";
+    for (const token of parts) {
+      const match = /^([A-Za-z0-9_-]+)(?:[[({]+"?([^\]})"]+)"?[\]})]+)?$/.exec(
+        token,
+      );
+      if (!match) break;
+      const id = match[1];
+      if (match[2]) names.set(id, match[2].trim());
+      if (prev) {
+        if (!links.has(prev)) links.set(prev, new Set());
+        links.get(prev)!.add(id);
+      }
+      prev = id;
+    }
+  }
+  let from = [...names.keys()].filter((k) => has(names.get(k)!, labels[0]));
+  for (const label of labels.slice(1)) {
+    const next = new Set<string>();
+    for (const key of from)
+      for (const dest of links.get(key) ?? [])
+        if (has(names.get(dest) ?? dest, label)) next.add(dest);
+    from = [...next];
+    if (!from.length) return false;
+  }
+  return from.length > 0;
+}
 function explicit(b?: Block) {
   return b?.kind === "code" && /^(?:mermaid|pele)$/.test(b.lang);
 }
@@ -276,21 +346,83 @@ export function representation(
   if (
     b.kind !== "flow" ||
     !diagrams ||
-    /<(?:a|code|blockquote)\b/.test(b.html) ||
-    b.node?.role === "question"
+    /<(?:blockquote|img|math)\b/.test(b.html)
   )
     return text("원문 유지");
   const value = plain(b.html);
-  if (uncertain.test(value)) return text("조건·추정·질문은 문장 유지");
-  const spec = inferDiagram(value);
-  if (!spec) return text("명시적 관계 없음");
+  const facts = b.semantics?.relations;
+  const evidence = facts?.find(
+    (r) =>
+      r.status === "confirmed" && r.spec && (charts || r.spec.family !== "bar"),
+  );
+  // Refuse uncertain intervals without discarding an independently confirmed
+  // sentence elsewhere in the paragraph. Legacy callers only supply HTML.
+  const consent = facts?.find(
+    (r) =>
+      r.status === "suggested" &&
+      r.option?.key &&
+      pref.approved?.includes(r.option.key),
+  );
+  const spec =
+    diagramFrom(evidence) ??
+    diagramFrom(consent?.option) ??
+    (facts === undefined &&
+    !uncertain.test(value) &&
+    !/<(?:a|code)\b/.test(b.html)
+      ? inferDiagram(value)
+      : undefined);
+  if (!spec || (spec.family === "bar" && !charts)) {
+    const candidate = facts?.find((r) => r.status === "suggested");
+    return candidate
+      ? {
+          mode: "text",
+          reason: "제안만 표시 · " + candidate.rule,
+          evidence: candidate,
+        }
+      : text(
+          facts?.length || uncertain.test(value)
+            ? "조건·추정·질문은 문장 유지"
+            : "명시적 관계 없음",
+        );
+  }
+  if (
+    spec.family === "bar" &&
+    next?.kind === "table" &&
+    next.node?.observation?.axis
+  ) {
+    // The actual row owns its chart. Keep a prose comparison eligible for
+    // composition instead of creating a second figure from the same values.
+    const axis = next.node.observation.axis;
+    if (
+      echoed(axis, [value]) ||
+      (!!spec.values?.length &&
+        spec.values.every((raw, j) => {
+          const i = axis.indices[j];
+          return (
+            i !== undefined &&
+            compact(next.head[i]) === compact(spec.labels[j]) &&
+            plain(next.rows[0][i]).replace(/\s+/g, "") ===
+              raw.replace(/\s+/g, "")
+          );
+        }))
+    )
+      return text("다음 원표의 동일한 수치와 함께 표시");
+  }
   if (
     next?.kind === "code" &&
     explicit(next) &&
-    spec.labels.every((s) => next.text.includes(s))
+    spec.family === "flowchart" &&
+    depicts(spec.labels, next.text)
   )
     return text("다음 원본 도식의 설명 · 중복 생성 생략");
-  return { mode: "paired", reason: "명시된 관계와 원문 병치", spec };
+  return {
+    mode: "paired",
+    reason: consent
+      ? "직접 선택한 제안 · " + consent.rule
+      : (evidence?.rule ?? "명시된 관계와 원문 병치"),
+    spec,
+    evidence: evidence ?? consent,
+  };
 }
 export function echoed(
   axis: NonNullable<Observation["axis"]>,

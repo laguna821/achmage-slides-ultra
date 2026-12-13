@@ -206,7 +206,7 @@ export function motionEngine() {
       );
     });
     all(
-      ".prose>div,.area>.prose.solo,.area>.prose.basic,.lead,.evidence,.area>p,.preface>p,.long-item,.area>ul>li,.area>ol>li,.record",
+      ".v4-poster,.v4-sub,.v4-story>div,.v4-copy>div,.v4-notes,.v4-values>div,.prose>div,.area>.prose.solo,.area>.prose.basic,.lead,.evidence,.area>p,.preface>p,.long-item,.area>ul>li,.area>ol>li,.record",
     )
       .filter(
         (e) =>
@@ -229,7 +229,7 @@ export function motionEngine() {
           border(e, edge, t);
         const role = e.matches("li,.long-item")
           ? "bullet"
-          : parent.matches(".facts,.ask,.resolve")
+          : parent.matches(".facts,.ask,.resolve,.v4-values,.ledger,.strata")
             ? "card"
             : parent.matches(".thesis,.afterword") && idx > 0
               ? "quote"

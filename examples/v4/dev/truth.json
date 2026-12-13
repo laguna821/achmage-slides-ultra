@@ -1,0 +1,342 @@
+[
+  {
+    "file": "manufacturing-quality.md",
+    "kind": "comparison",
+    "quote": "첫 검사에서 보류된 비율은 1분기 4.5%에서 2분기 2.4%로 2.1%포인트 낮아졌다.",
+    "positive": true,
+    "pair": true
+  },
+  {
+    "file": "manufacturing-quality.md",
+    "kind": "hierarchy",
+    "quote": "공정품질실 아래에 재단검사반과 완성검사반이 있고 완성검사반에는 주간조와 저녁조가 있다.",
+    "positive": true,
+    "pair": true
+  },
+  {
+    "file": "manufacturing-quality.md",
+    "kind": "sequence",
+    "quote": "보류품은 먼저 제품 번호를 읽고, 다음으로 첫 검사 대장과 대조한 뒤, 마지막으로 처리부에 처분 결과를 적는다.",
+    "positive": true
+  },
+  {
+    "file": "manufacturing-quality.md",
+    "kind": "hierarchy",
+    "quote": "수불부, 첫 검사 대장, 보류 처리부는 함께 펴 놓고 보는 장부 이름이다.",
+    "positive": false
+  },
+  {
+    "file": "manufacturing-quality.md",
+    "kind": "hierarchy",
+    "quote": "외관 하자는 표면 손상과 모양 변형으로 나뉜다. 표면 손상에는 갈라짐과 얼룩이, 모양 변형에는 쏠림과 눌림이 속한다.",
+    "positive": true,
+    "pair": true
+  },
+  {
+    "file": "manufacturing-quality.md",
+    "kind": "comparison",
+    "quote": "갈라짐이 쏠림보다 손님에게 더 큰 불편을 준다고 단정할 수는 없다.",
+    "positive": false
+  },
+  {
+    "file": "manufacturing-quality.md",
+    "kind": "time",
+    "quote": "1월에는 전수 기록을 시작했고 3월에는 누름판 시험을 마쳤으며 4월에는 새 작업표를 배포했다. 6월에는 두 번째 현장 점검을 했다.",
+    "positive": true,
+    "pair": true
+  },
+  {
+    "file": "manufacturing-quality.md",
+    "kind": "time",
+    "quote": "두 번째 판이 2월 말에 도착했는지 3월 초에 도착했는지는 확인하지 못했다.",
+    "positive": false
+  },
+  {
+    "file": "manufacturing-quality.md",
+    "kind": "sequence",
+    "quote": "한 장에서 표지 두 장을 자른 뒤 한 장씩 서로 다른 판에 배정하고, 접기가 끝나면 짝을 맞춰 흰 선을 살폈다.",
+    "positive": true,
+    "pair": true
+  },
+  {
+    "file": "manufacturing-quality.md",
+    "kind": "comparison",
+    "quote": "종전 판에서 흰 선이 보인 표지는 34장인 데 비해 홈이 넓은 판에서는 15장이었다.",
+    "positive": true
+  },
+  {
+    "file": "manufacturing-quality.md",
+    "kind": "time",
+    "quote": "3월 11일에는 낮 근무자가 견본을 판정했고 12일에는 저녁 근무자가 같은 묶음을 판정했다. 14일에 두 기록을 맞췄다.",
+    "positive": true,
+    "pair": true
+  },
+  {
+    "file": "manufacturing-quality.md",
+    "kind": "comparison",
+    "quote": "두 검사자의 판단이 달랐으니 저녁 근무자의 눈이 더 엄격했다고 볼 수 있을까?",
+    "positive": false
+  },
+  {
+    "file": "manufacturing-quality.md",
+    "kind": "sequence",
+    "quote": "새 작업표에는 빈 날개를 턱에 대고, 맞춘 자리에 연필점을 찍고, 풀을 바른 날개를 점에 맞춰 내려놓는 순서로 적었다.",
+    "positive": true,
+    "pair": true
+  },
+  {
+    "file": "manufacturing-quality.md",
+    "kind": "sequence",
+    "quote": "풀칠을 끝낸 뒤에 반드시 연필점을 찍으라는 뜻은 아니다.",
+    "positive": false
+  },
+  {
+    "file": "manufacturing-quality.md",
+    "kind": "comparison",
+    "quote": "4월과 6월을 비교하면 쏠림은 160개에서 80개로 줄었고 눌림은 두 달 모두 80개였다.",
+    "positive": true,
+    "pair": true
+  },
+  {
+    "file": "manufacturing-quality.md",
+    "kind": "sequence",
+    "quote": "선반에 올린 다음에 끈을 조이면 모서리가 눌릴 것이라는 추측이 나왔다.",
+    "positive": false
+  },
+  {
+    "file": "manufacturing-quality.md",
+    "kind": "hierarchy",
+    "quote": "보류 처리에는 손질과 폐기가 있다. 손질은 다시 붙이기, 표지 교체, 닦아 내기로 세분한다.",
+    "positive": true,
+    "pair": true
+  },
+  {
+    "file": "manufacturing-quality.md",
+    "kind": "sequence",
+    "quote": "손질품을 넘길 때에는 처리부의 번호를 먼저 맞춘다. 이어서 검사자가 서류집을 펴고 마지막에 견본 뭉치를 끼워 본다.",
+    "positive": true
+  },
+  {
+    "file": "manufacturing-quality.md",
+    "kind": "comparison",
+    "quote": "2분기 쏠림 보류품은 360개 가운데 330개를 살렸고 갈라짐 보류품은 540개 가운데 240개를 살렸다.",
+    "positive": true,
+    "pair": true
+  },
+  {
+    "file": "manufacturing-quality.md",
+    "kind": "sequence",
+    "quote": "보류 결정을 내리고 해체를 시작하기까지 항상 하룻밤을 기다리는가?",
+    "positive": false
+  },
+  {
+    "file": "manufacturing-quality.md",
+    "kind": "sequence",
+    "quote": "완성검사반은 바로 통과한 수량에 손질 후 통과한 수량을 더한 뒤, 첫 검사 수량에서 폐기 수량을 뺀 값과 맞추고 포장 확인란에 서명했다.",
+    "positive": true,
+    "pair": true
+  },
+  {
+    "file": "manufacturing-quality.md",
+    "kind": "comparison",
+    "quote": "포장 수량이 늘었다면 판매점의 반품률도 그만큼 낮아졌을 것이다.",
+    "positive": false
+  },
+  {
+    "file": "manufacturing-quality.md",
+    "kind": "sequence",
+    "quote": "기록을 정리할 때에는 먼저 봉투 번호를 맞추고 두 시각의 차이를 구한 뒤, 손질과 대기 각각의 소요 시간을 짧은 순서대로 늘어놓았다.",
+    "positive": true
+  },
+  {
+    "file": "manufacturing-quality.md",
+    "kind": "comparison",
+    "quote": "봉투당 손질 시간의 중앙값은 1분기 86초에 비해 2분기 78초로 짧아졌지만 확인을 기다린 시간은 42초에서 55초로 길어졌다.",
+    "positive": true,
+    "pair": true
+  },
+  {
+    "file": "manufacturing-quality.md",
+    "kind": "time",
+    "quote": "어느 날 몇 시에 대기가 가장 길어질지는 이번 관찰로 예측하기 어렵다.",
+    "positive": false
+  },
+  {
+    "file": "manufacturing-quality.md",
+    "kind": "hierarchy",
+    "quote": "품질비용 장부는 처리비와 개선비로 나뉜다. 처리비 아래에는 손질비와 폐기비를, 개선비 아래에는 도입비와 유지비를 둔다.",
+    "positive": true,
+    "pair": true
+  },
+  {
+    "file": "manufacturing-quality.md",
+    "kind": "time",
+    "quote": "4월 3일에는 보조판 대금을 지급했다. 4월 18일에는 조명 위치를 바꾼 비용을 정산했고 5월 9일에는 교육과 시험지 비용을 함께 마감했다.",
+    "positive": true,
+    "pair": true
+  },
+  {
+    "file": "manufacturing-quality.md",
+    "kind": "hierarchy",
+    "quote": "판 제작소와 조명 수리점은 공정품질실의 소속 부서가 아니다.",
+    "positive": false
+  },
+  {
+    "file": "manufacturing-quality.md",
+    "kind": "comparison",
+    "quote": "도입비까지 포함한 2분기 품질비용은 838,400원으로 1분기보다 136,400원 많았다.",
+    "positive": true,
+    "pair": true
+  },
+  {
+    "file": "manufacturing-quality.md",
+    "kind": "sequence",
+    "quote": "판매점에서 먼저 손님이 원하는 처리를 묻고, 공장에서는 돌아온 물건을 확인한 뒤, 출고 담당자가 교환품과 새 이름표를 함께 보냈다.",
+    "positive": true,
+    "pair": true
+  },
+  {
+    "file": "manufacturing-quality.md",
+    "kind": "time",
+    "quote": "1월 8일에 판매점의 편지가 도착했다. 1월 10일에 반송 상자를 받았고 1월 13일에 교환품 수령 연락을 받았다.",
+    "positive": true
+  },
+  {
+    "file": "manufacturing-quality.md",
+    "kind": "time",
+    "quote": "개선반은 7월에 선반 적재를 관찰하고 8월에 새 견본을 평가하며 9월에 한 분기 처리비를 결산하기로 했다.",
+    "positive": true,
+    "pair": true
+  },
+  {
+    "file": "manufacturing-quality.md",
+    "kind": "hierarchy",
+    "quote": "다음 점검의 기록 묶음은 현장 기록과 비용 기록으로 구분한다. 현장 기록에는 첫 검사 대장과 적재 관찰지가 들어간다.",
+    "positive": true
+  },
+  {
+    "file": "manufacturing-quality.md",
+    "kind": "time",
+    "quote": "가을 주문을 받기 전에 좁은 등 제품까지 전환할 수 있을지는 미정이다.",
+    "positive": false
+  },
+  {
+    "file": "everyday.md",
+    "kind": "time",
+    "quote": "금요일 아침에 동네 나눔방에 글을 썼고 낮 열두 시에 첫 답장이 왔다. 저녁 여섯 시에는 의자를 받아 집으로 왔다.",
+    "positive": true
+  },
+  {
+    "file": "everyday.md",
+    "kind": "comparison",
+    "quote": "우리 집 의자는 앉는 자리가 바닥에서 44센티미터인데 빌린 의자는 40센티미터로 4센티미터 낮다.",
+    "positive": true,
+    "pair": true
+  },
+  {
+    "file": "everyday.md",
+    "kind": "time",
+    "quote": "벽에 제일 연하게 남은 줄이 작년 봄에 그은 건지 재작년 겨울에 그은 건지 기억이 안 난다.",
+    "positive": false
+  },
+  {
+    "file": "everyday.md",
+    "kind": "sequence",
+    "quote": "밥상을 차릴 때는 우선 큰 접시를 가운데 놓고, 그다음 각자 앞에 작은 접시를 놓고, 맨 나중에 빈자리에 물컵을 들였다.",
+    "positive": true,
+    "pair": true
+  },
+  {
+    "file": "everyday.md",
+    "kind": "sequence",
+    "quote": "의자에 양말을 신기고 나서 꼭 끈으로 묶어야 하나?",
+    "positive": false
+  },
+  {
+    "file": "everyday.md",
+    "kind": "comparison",
+    "quote": "앉은 키가 작은 사람이 낮은 의자에 앉으면 밥 먹기에 더 편할까?",
+    "positive": false
+  },
+  {
+    "file": "lecture.md",
+    "kind": "sequence",
+    "quote": "먼저 귀에 가장 가까운 소리를 적는다. 다음으로 가장 멀게 들리는 소리를 적고 끝으로 그 사이를 채운 소리를 찾는다.",
+    "positive": true,
+    "pair": true
+  },
+  {
+    "file": "lecture.md",
+    "kind": "hierarchy",
+    "quote": "채집장은 실내음과 바깥음으로 나눴다. 실내음은 다시 사람의 움직임에서 난 소리와 물건이 혼자 낸 소리로 갈랐다.",
+    "positive": true,
+    "pair": true
+  },
+  {
+    "file": "lecture.md",
+    "kind": "hierarchy",
+    "quote": "신발 끈, 초침, 수레, 종, 물통.",
+    "positive": false
+  },
+  {
+    "file": "lecture.md",
+    "kind": "time",
+    "quote": "오후 두 시에 창문을 열었다. 두 시 십 분에 창문을 닫았고 두 시 이십 분에 기록을 마쳤다.",
+    "positive": true,
+    "pair": true
+  },
+  {
+    "file": "lecture.md",
+    "kind": "comparison",
+    "quote": "창문을 열었을 때에는 다섯 번 중 네 번을 전원이 들었고 닫았을 때에는 네 번 중 한 번을 전원이 들었다.",
+    "positive": true
+  },
+  {
+    "file": "lecture.md",
+    "kind": "comparison",
+    "quote": "이 결과만으로 창문을 닫으면 종소리가 네 배나 작아진다고 말할 수 있을까?",
+    "positive": false
+  },
+  {
+    "file": "lecture.md",
+    "kind": "sequence",
+    "quote": "짝에게 기록을 읽어 줄 때는 장소를 가린 뒤 소리를 흉내 내고, 짝이 자리를 짐작하면 가려 둔 장소를 보여 준다.",
+    "positive": true
+  },
+  {
+    "file": "column.md",
+    "kind": "time",
+    "quote": "재작년 여름에는 쌀가게가 일찍 문을 닫기 시작했다. 지난해 봄에는 떡집이 낮잠 시간을 정했고 올해 유월에는 자전거포도 한낮에 두 시간을 쉬기 시작했다.",
+    "positive": true
+  },
+  {
+    "file": "column.md",
+    "kind": "comparison",
+    "quote": "쉴 새 없이 문을 열어 두는 거리가 쉬는 가게가 많은 거리보다 살기 좋은 동네일까?",
+    "positive": false
+  },
+  {
+    "file": "column.md",
+    "kind": "hierarchy",
+    "quote": "빵집과 떡집을 이웃 칸에 붙여 놓는다고 해서 두 가게가 한집안이 되는 것은 아니다.",
+    "positive": false
+  },
+  {
+    "file": "column.md",
+    "kind": "sequence",
+    "quote": "게시판을 맡은 이는 먼저 가게마다 쉬는 시간을 받았다. 이어서 골목을 걸어 가게 순서를 확인하고 마지막에 정류장을 등지고 선 사람의 왼쪽부터 이름을 적었다.",
+    "positive": true
+  },
+  {
+    "file": "column.md",
+    "kind": "comparison",
+    "quote": "쌀가게는 쉬는 시간을 분 단위로 적은 반면에 자전거포는 맞은편 건물 그늘이 문턱에 닿을 때까지라고 썼다.",
+    "positive": true
+  },
+  {
+    "file": "column.md",
+    "kind": "time",
+    "quote": "내년 여름에도 그 종이 시계가 같은 자리에서 돌고 있을지는 모르겠다.",
+    "positive": false
+  }
+]

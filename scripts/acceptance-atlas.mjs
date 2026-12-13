@@ -85,12 +85,20 @@ import { cases, boards } from "./atlas-fixtures.mjs";
 import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
 const probeOnly = process.argv.includes("--probe");
-const root = probeOnly ? "build/atlas/probe" : "build/atlas",
+// The default suite keeps all 79 cases plus the 12 dense panel fixtures.
+// Additional sweeps exercise every standalone chart under a fixed policy.
+const policy = process.argv.find((a) => a.startsWith("--density="))?.slice(10);
+if (policy !== undefined) assert.ok(
+  ["adaptive", "dense", "sparse"].includes(policy) &&
+  process.argv.includes("--qa") && process.argv.includes("--full") && !probeOnly,
+  "Use --full --qa with --density=adaptive, dense, or sparse",
+);
+const root = policy ? "build/atlas-" + policy : probeOnly ? "build/atlas/probe" : "build/atlas",
   out = root + "/atlas";
 const full = process.argv.includes("--full"),
   qa = process.argv.includes("--qa");
 const single = process.env.ASU_CASES?.split(",");
-const list = [...cases, ...boards].filter(
+const list = (policy ? cases : [...cases, ...boards]).filter(
   (o) => !single || single.includes(o.kind),
 );
 const brands = full
@@ -269,12 +277,12 @@ try {
       const key = slug(ex);
       try {
         const result = await page.evaluate(
-          async ({ ex, brand }) => {
+          async ({ ex, brand, policy }) => {
             const md = "## " + ex.title + "\n\n" + ex.md;
             const settings = {
               ...defaults,
               layoutEngine: "semantic",
-              density: ex.provider === "board" ? "dense" : "adaptive",
+              density: policy ?? (ex.provider === "board" ? "dense" : "adaptive"),
               defaultTheme: brand,
               cacheLayouts: false,
             };
@@ -354,7 +362,7 @@ try {
               slides: sheets.length,
             };
           },
-          { ex, brand },
+          { ex, brand, policy },
         );
         const { html, ...stats } = result;
         const clean = html

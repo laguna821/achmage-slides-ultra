@@ -1,6 +1,6 @@
 import { plain } from "./source";
 
-interface Unit {
+export interface Unit {
   para: number;
   html: string;
   text: string;
@@ -23,7 +23,7 @@ const sentenceEnd = /[.!?…。！？]+[”’"')」』\]]*(?:\s+|$)/gu;
 
 /** Use UTF-16 offsets for DOM ranges, graphemes only for the final emergency split.
  * Never cut a link, inline formula or code span at punctuation inside the token. */
-function phrases(
+export function phrases(
   html: string,
   para: number,
   measure: (s: string) => number,

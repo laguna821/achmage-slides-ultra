@@ -55,9 +55,10 @@ export function choosePreset(s: AchmageSettings, theme: string, reset = false) {
   }
 }
 export const DEFAULT_SETTINGS: AchmageSettings = {
-  settingsVersion: 11,
+  settingsVersion: 12,
   layoutEngine: "semantic",
   density: "adaptive",
+  typographyMode: "auto",
   defaultTheme: "signature",
   baseFontSize: 28,
   typographicScale: "minorThird",
@@ -84,6 +85,18 @@ export const DEFAULT_SETTINGS: AchmageSettings = {
   cacheLayouts: true,
 };
 
+/** This copy includes the note edits. It must never alias active objects or
+ * recursively include the other side of the reversible swap. */
+function snapshot(input:Partial<AchmageSettings>) {
+  const copy={...input};
+  delete copy.upgradeSnapshot;
+  return JSON.parse(JSON.stringify(copy)) as Partial<AchmageSettings>;
+}
+export function swapSnapshot(input:AchmageSettings) {
+  if (!input.upgradeSnapshot) return input;
+  const old=snapshot(input.upgradeSnapshot);
+  return migrate({...old,upgradeSnapshot:snapshot(input)});
+}
 export function migrate(
   input: Partial<AchmageSettings> | null,
   restore = false,
@@ -98,7 +111,9 @@ export function migrate(
     ...DEFAULT_SETTINGS,
     ...old,
     previousSettings,
-    settingsVersion: 11,
+    upgradeSnapshot:input?.upgradeSnapshot ??
+      (input && (input.settingsVersion ?? 0) < 12 ? snapshot(input) : undefined),
+    settingsVersion: 12,
     legacyLayout:
       input?.legacyLayout ??
       (old?.settingsVersion === 10
@@ -107,6 +122,7 @@ export function migrate(
             slideEdits: undefined,
             figureEdits: undefined,
             previousSettings: undefined,
+            upgradeSnapshot: undefined,
           }
         : undefined),
   };
@@ -120,6 +136,11 @@ export function migrate(
   if (upgrading) {
     s.tier3WashMode = "auto";
     s.sceneLevels = {};
+  }
+  if (restore && input) {
+    s.slideEdits = input.slideEdits;
+    s.figureEdits = input.figureEdits;
+    s.groupPreferences = input.groupPreferences;
   }
   if (restore && old)
     setScene(

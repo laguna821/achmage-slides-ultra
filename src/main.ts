@@ -1,4 +1,6 @@
-import { FileSystemAdapter, FuzzySuggestModal, Plugin, TFile } from "obsidian";
+import { registerBundle } from "./v4/liveFonts";
+import { htmlDestination, incompleteMarkdown, matchesNote } from "./v4/exportSource";
+import { FileSystemAdapter, FuzzySuggestModal, Notice, Plugin, TFile } from "obsidian";
 import {
   type AchmageSettings,
   DEFAULT_SETTINGS,
@@ -107,7 +109,8 @@ export default class AchmageSlides extends Plugin {
    * API before the first Pretext measurement. Preview and HTML use matching faces.
    */
   private async injectBundledFonts(): Promise<void> {
-    const fonts = activeDocument.fonts;
+    const host = activeDocument;
+    const fonts=host.fonts;
     const faces = [
       new FontFace("Google Sans Flex", `url(${GOOGLE_SANS})`, {
         weight: "100 900",
@@ -132,12 +135,13 @@ export default class AchmageSlides extends Plugin {
         }
       }),
     );
+    this.register(registerBundle(host,faces));
   }
 
   async loadSettings(): Promise<void> {
     const loaded = (await this.loadData()) as Partial<AchmageSettings> | null;
     this.settings = migrate(loaded);
-    if ((loaded?.settingsVersion ?? 0) < 10) await this.saveData(this.settings);
+    if ((loaded?.settingsVersion ?? 0) < this.settings.settingsVersion) await this.saveData(this.settings);
   }
 
   private saving: Promise<void> = Promise.resolve();
@@ -327,14 +331,24 @@ export default class AchmageSlides extends Plugin {
       return;
     }
 
+    const path = activeFile.path;
+    const output=htmlDestination(path);
     const markdown = await this.app.vault.read(activeFile);
+    const current = () => matchesNote(this.app,activeFile,path,markdown);
+    if (!output || !current() || incompleteMarkdown(markdown)) {
+      new Notice("노트를 저장한 후 다시 내보내세요.");
+      return;
+    }
     const deck = await this.renderer.renderMeasured(markdown, this.app.vault, {
       title: activeFile.basename,
-      sourcePath: activeFile.path,
+      titleOrigin: "file",
+      sourcePath: path,
     });
-    await this.app.vault.adapter.write(
-      activeFile.path.replace(/\.md$/, ".slides.html"),
-      deck.html,
-    );
+    if (deck.plans?.some((plan)=>plan?.provisional) || !current() ||
+        (await this.app.vault.read(activeFile))!==markdown || !current()) {
+      new Notice("노트가 변경되었거나 작성 중인 표와 코드가 있습니다. 편집을 마친 뒤 다시 내보내세요.");
+      return;
+    }
+    await this.app.vault.adapter.write(output,deck.html);
   }
 }

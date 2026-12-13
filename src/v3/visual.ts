@@ -1,6 +1,7 @@
 import { escape } from "../v2/source";
 import {
   chartNames,
+  pointAxes,
   dateKey,
   type DataProfile,
   type ChartKind,
@@ -153,13 +154,20 @@ export function paintChart(
   const { head, rows, cols: c, numbers: num, unit, metrics } = p;
   const n = rows.length,
     all = rows.map((_, i) => i),
-    v = c.value ?? c.rank ?? c.close ?? -1,
+    v = k === "candlestick" ? c.close! : (c.value ?? c.rank ?? c.close ?? -1),
     values = num[v] ?? [],
     val = (i: number) => values[i],
     label = c.label ?? c.region ?? c.group ?? c.time ?? 0;
   const name = (i: number) => labels?.[i] ?? rows[i][label],
     at = (i: number) => rows[i][c.time!],
-    item = (i: number) => (c.label == null && c.group == null ? "" : name(i));
+    seriesField = c.label ?? c.group,
+    item = (i: number) => (seriesField == null ? "" : rows[i][seriesField]);
+  // A display alias may change one point without changing membership.
+  // Keep stable group keys for geometry, keyboard and cross-highlighting.
+  const caption = (key: string, ids: number[]) =>
+    key && labels && ids.every((i) => name(i) === name(ids[0]))
+      ? name(ids[0])
+      : key;
   const raw = (i: number) =>
     v < 0
       ? ""
@@ -379,7 +387,7 @@ export function paintChart(
           x = 190 + 470 * domain(val(i)),
           s = "",
           title =
-            (item(i) || name(i)) +
+            name(i) +
             (c.time != null && c.time !== label ? " · " + at(i) : "") +
             " · " +
             raw(i);
@@ -424,7 +432,7 @@ export function paintChart(
             y - th / 2,
             Math.max(1, Math.abs(x - b)),
             th,
-            frame ? color(distinct(all.map(name)).indexOf(name(i))) : paint(i),
+            frame ? color(distinct(all.map(item)).indexOf(item(i))) : paint(i),
             5,
           );
           if (k === "bullet")
@@ -533,7 +541,7 @@ export function paintChart(
           (a, b) => dateKey(a) - dateKey(b) || +a - +b || 0,
         );
     const series = dual
-      ? all.map((i) => [name(i), [i, i]] as [string, number[]])
+      ? all.map((i) => [rows[i][label], [i, i]] as [string, number[]])
       : groups(all, item);
     const index = k === "bump" ? c.rank! : v;
     const per = times.map((_, j) =>
@@ -576,7 +584,7 @@ export function paintChart(
             out += txt(pad - 12, y + 6, axisValue(value), "end", 16);
         }
       if (series.length > 1 && series.length <= 7)
-        for (const [gi, [title]] of series.entries()) {
+        for (const [gi, [title, ids]] of series.entries()) {
           const width = 666 / series.length,
             x = pad + width * gi;
           out +=
@@ -584,7 +592,7 @@ export function paintChart(
             txt(
               x + 13,
               19,
-              short(title, Math.floor((width - 24) / 17)),
+              short(caption(title, ids), Math.floor((width - 24) / 17)),
               "start",
               16,
             );
@@ -635,7 +643,8 @@ export function paintChart(
     } else {
       const maxSum = limits.reduce((z, u) => Math.max(z, u), 1),
         cum = times.map(() => 0);
-      for (const [gi, [labelName, ids]] of series.entries()) {
+      for (const [gi, [groupKey, ids]] of series.entries()) {
+        const labelName = caption(groupKey, ids);
         const h = 326 / series.length,
           base = 42 + h * (gi + 1),
           fill = color(gi);
@@ -688,7 +697,7 @@ export function paintChart(
               base,
               "fold",
               labelName + " · 구간 " + (l + 1),
-              labelName,
+              groupKey,
             );
           }
         } else {
@@ -707,7 +716,7 @@ export function paintChart(
             coords[0][1],
             stacked ? "band" : "draw",
             labelName || head[index],
-            labelName,
+            groupKey,
           );
         }
         for (const [j, [x, y]] of coords.entries()) {
@@ -727,10 +736,15 @@ export function paintChart(
             x,
             y,
             k === "slope" ? "tilt" : k === "bump" ? "rank" : "cross",
-            [labelName, times[j], head[field], rows[i][field]]
+            [
+              groupKey ? name(i) : labelName,
+              times[j],
+              head[field],
+              rows[i][field],
+            ]
               .filter(Boolean)
               .join(" · "),
-            labelName,
+            groupKey,
             field,
           );
         }
@@ -878,11 +892,12 @@ export function paintChart(
             "color-mix(in srgb," + color(j) + " 14%,transparent)",
             color(j),
             4,
-          ) + txt(759, 48 + 33 * j, short(u), "end", 19, color(j)),
+          ) +
+            txt(759, 48 + 33 * j, short(caption(u, ids)), "end", 19, color(j)),
           355,
           218,
           "orbit",
-          u || head[v],
+          caption(u, ids) || head[v],
           u,
         );
         points.forEach(([x, y], l) => {
@@ -893,7 +908,7 @@ export function paintChart(
             x,
             y,
             "spoke",
-            u + " · " + axes[l] + " · " + raw(i),
+            (u ? name(i) : head[v]) + " · " + axes[l] + " · " + raw(i),
             u,
           );
         });
@@ -918,17 +933,18 @@ export function paintChart(
         );
       }
     } else {
-      const xs = num[c.x ?? metrics[0]],
-        ys = num[c.y ?? metrics[1]],
-        zs = num[c.size ?? metrics[2]],
+      const axes = pointAxes(metrics, c);
+      const xs = num[axes.x],
+        ys = num[axes.y],
+        zs = axes.radius == null ? [] : num[axes.radius],
         fx = range(xs),
         fy = range(ys);
       grid(90, 746);
       out +=
         seg(90, 36, 90, 363, key) +
-        txt(411, 409, head[c.x ?? metrics[0]]) +
-        txt(94, 25, head[c.y ?? metrics[1]], "start", 19);
-      const maxR = zs ? Math.max(...zs) : 1;
+        txt(411, 409, head[axes.x]) +
+        txt(94, 25, head[axes.y], "start", 19);
+      const maxR = zs.length ? Math.max(...zs) : 1;
       for (const i of [...all].sort((i, j) =>
         k === "bubble" ? zs[j] - zs[i] : 0,
       )) {
@@ -956,7 +972,7 @@ export function paintChart(
     k === "ridgeline"
   ) {
     const clusters = groups(all, (i) =>
-        c.group == null && c.label == null ? head[v] : name(i),
+        seriesField == null ? head[v] : item(i),
       ),
       f = range(values);
     const low = Math.min(...values),
@@ -990,7 +1006,8 @@ export function paintChart(
     } else {
       const H = 330 / clusters.length;
       const step = (high - low || 1) / 10;
-      for (const [j, [g, ids]] of clusters.entries()) {
+      for (const [j, [groupKey, ids]] of clusters.entries()) {
+        const g = seriesField == null ? groupKey : caption(groupKey, ids);
         const sorted = ids.slice().sort((u, w) => val(u) - val(w)),
           Y = 36 + (j + 0.5) * H;
         const q = (p: number) => {
@@ -1056,8 +1073,12 @@ export function paintChart(
               x,
               y,
               "swarm",
-              g + " · " + raw(i) + " · #" + (i + 1),
-              g,
+              (seriesField == null ? g : name(i)) +
+                " · " +
+                raw(i) +
+                " · #" +
+                (i + 1),
+              groupKey,
             );
           }
         } else {
@@ -1372,7 +1393,7 @@ export function paintChart(
     if (k === "tileMap") {
       const taken: number[][] = [];
       for (const i of all) {
-        const [x, y] = locate(name(i)) || locate(rows[i][c.region!]);
+        const [x, y] = locate(rows[i][c.region!]) || locate(name(i));
         let px = 0,
           py = 0,
           best = Infinity;

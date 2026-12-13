@@ -48,6 +48,9 @@
 | R-041 | `diagram-relationships` | Pele 원문 경로와 ZTD 방식의 선택 반응 | complete | 2026-12-13 | 2027-03-13 | [open](reports/R-041.md) |
 | R-042 | `interactive-atlas` | 원문 기반 인터랙티브 도식 79종 | complete | 2026-12-13 | 2027-03-13 | [open](reports/R-042.md) |
 | R-043 | `representation-sequence` | 문서 근거와 정보 면적을 이용한 표현 및 순서 결정 | complete | 2026-12-13 | 2027-03-13 | [open](reports/R-043.md) |
+| R-044 | `evidence-first-visuals` | 문법과 독립적인 의미 관계와 원문 보존 | complete | 2026-12-14 | 2027-03-14 | [open](reports/R-044.md) |
+| R-045 | `semantic-type-pagination` | 의미 역할에 따른 글자 크기와 페이지 경계 공동 결정 | complete | 2026-12-14 | 2027-03-14 | [open](reports/R-045.md) |
+| R-046 | `observed-preview-latency` | 미리보기 응답성과 검토 빌드의 승격 조건 | complete | 2026-12-14 | 2027-03-14 | [open](reports/R-046.md) |
 <!-- research-register:end -->
 
 자동 생성 구간은 직접 수정하지 않는다. 보고서 frontmatter를 수정한 뒤 `npm run research:sync`를 실행한다.

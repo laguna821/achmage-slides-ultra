@@ -1,3 +1,10 @@
+import {
+  relations,
+  tableRelation,
+  spans as sourceUnits,
+  type RelationEvidence,
+  type SemanticSpan,
+} from "../v4/evidence";
 import MarkdownIt from "markdown-it";
 import katex from "katex";
 import type { Vault } from "obsidian";
@@ -13,7 +20,10 @@ import {
   type Branch,
   type SourceNode,
 } from "../v3/semantic";
-export type Block = { node?: SemanticNode } & (
+export type Block = {
+  node?: SemanticNode;
+  semantics?: { spans: SemanticSpan[]; relations: RelationEvidence[] };
+} & (
   | { kind: "flow"; html: string }
   | { kind: "list"; items: string[]; start: number | null; branches?: Branch[] }
   | { kind: "table"; head: string[]; rows: string[][] }
@@ -104,6 +114,7 @@ export async function parseNote(
   s: AchmageSettings,
   title = "",
   sourcePath = "",
+  titleOrigin?: "file" | "explicit",
 ): Promise<Group[]> {
   const md = new MarkdownIt({
     html: false,
@@ -204,7 +215,18 @@ export async function parseNote(
         images.set(key, await imageUri(vault, key, sourcePath));
     }
   const groups: Group[] = [];
-  if (title)
+  // A host file name is a fallback, not a second authored title. Decide
+  // from top-level Markdown tokens so front matter, fences and quotes do
+  // not accidentally promote a later heading. Keep legacy covers intact.
+  const leadingTitle =
+    modern &&
+    titleOrigin === "file" &&
+    s.headingDivider.includes(1) &&
+    tokens[0]?.type === "heading_open" &&
+    tokens[0].tag === "h1" &&
+    tokens[1]?.type === "inline" &&
+    tokens[1].content.trim().length > 0;
+  if (title && !leadingTitle)
     groups.push({
       name: title,
       heading: "<h1>" + escape(title) + "</h1>",
@@ -272,8 +294,20 @@ export async function parseNote(
         end = endOf(i);
       const span = spans?.get(i);
       const add = (b: Block) => {
-        if (span)
-          b.node = classify(b, span, source.slice(span.start, span.end), plain);
+        if (span) {
+          const raw = source.slice(span.start, span.end);
+          b.node = classify(b, span, raw, plain);
+          if (b.kind === "flow" && /^<p[ >]/.test(b.html) && !quote) {
+            const units = sourceUnits(raw);
+            b.semantics = { spans: units, relations: relations(raw, units) };
+          } else if (b.kind === "table") {
+            const units = sourceUnits(raw);
+            b.semantics = {
+              spans: units,
+              relations: quote ? [] : relations(raw, units),
+            };
+          }
+        }
         group.blocks.push(b);
       };
       const container =
@@ -384,6 +418,39 @@ export async function parseNote(
           )
           .join(" "),
       ).slice(0, 80);
-  if (modern) await connect(groups, source);
+  if (modern) {
+    // Use reciprocal evidence before density and representation choices.
+    // A paragraph between two tables cannot pick one by distance.
+    for (const g of groups)
+      for (const [index, b] of g.blocks.entries()) {
+        const semantic = b.semantics;
+        if (
+          b.kind !== "flow" ||
+          !semantic ||
+          semantic.relations.length ||
+          !/\d/.test(b.html)
+        )
+          continue;
+        const neighbors = [g.blocks[index - 1], g.blocks[index + 1]].filter(
+          (x) => x?.kind === "table",
+        );
+        if (neighbors.length !== 1) continue;
+        const t = neighbors[0];
+        if (
+          t.kind !== "table" ||
+          !t.node ||
+          t.rows.length > 7 ||
+          t.head.length > 16
+        )
+          continue;
+        const head = t.head.map(plain),
+          rows = t.rows.map((r) => r.map(plain));
+        for (const span of semantic.spans) {
+          const link = tableRelation(span, head, rows, t.node.source.hash);
+          if (link) semantic.relations.push(link);
+        }
+      }
+    await connect(groups, source);
+  }
   return groups;
 }

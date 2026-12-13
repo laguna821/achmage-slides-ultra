@@ -1,9 +1,10 @@
 import { atlasCss } from "../v3/panels";
 import { legacyArea } from "../v3/routes";
 import { semanticCss, readingCss } from "../v3/styles";
+import { automatic, bodyMinimum } from "../v4/typography";
 import { motionEngine } from "./motion";
 import { digest, LayoutCache } from "./cache";
-import { adjusted } from "./direct";
+import { adjusted, takeIdentity } from "./direct";
 import type { Vault } from "obsidian";
 import type {
   RenderedDeck,
@@ -15,15 +16,24 @@ import { parseNote } from "./source";
 import { design } from "./presets";
 import { paginate, type Page } from "./layout";
 import { FigureBook } from "./edits";
-import { player } from "./player";
+import { player, type PlayerState } from "./player";
+
+interface RenderOptions extends SlideRendererRenderOptions {
+  /** Keep HTML lazy only for the live, same-origin preview. */
+  livePreview?: boolean;
+  onFirstSection?: (state: PlayerState) => void | Promise<void>;
+}
+interface MeasuredDeck extends RenderedDeck {
+  preview?: PlayerState;
+}
 
 export async function compose(
   markdown: string,
   vault: Vault,
   settings: AchmageSettings,
   assets: Record<string, string>,
-  options: SlideRendererRenderOptions = {},
-): Promise<RenderedDeck> {
+  options: RenderOptions = {},
+): Promise<MeasuredDeck> {
   const host = options.host ?? activeDocument;
   const s = { ...settings, headingDivider: [...settings.headingDivider] };
   const d = design(s, assets);
@@ -31,6 +41,25 @@ export async function compose(
   const prefs = s.groupPreferences?.[path] ?? {};
   const slideEdits = s.slideEdits?.[path] ?? {};
   if (s.layoutEngine !== "v2") d.css += semanticCss + atlasCss;
+  if (automatic(s))
+    d.css += ".sheet{--direct-body-floor:" + bodyMinimum(d.base) + "px}";
+  const live = !!(
+    options.livePreview &&
+    options.editable &&
+    !options.captureVideoArtifact
+  );
+  const display = {
+    faceLength: d.faceLength,
+    background: d.background,
+    css: d.css + (s.layoutEngine === "v2" ? "" : readingCss),
+    energy: d.energy,
+    reduce: s.motion === "reduce",
+    hideControls: s.autoHideControls !== false,
+    live,
+  };
+  const group = Math.max(0, options.restoreGroup ?? 0);
+  const frame = Math.max(0, options.restoreFrame ?? 0);
+  let sectionCount = 0;
   const cache = new LayoutCache();
   const hit = await cache.lookup(markdown, vault, s, assets, options);
   options.signal?.throwIfAborted();
@@ -43,9 +72,13 @@ export async function compose(
       s,
       options.title,
       options.sourcePath,
+      options.titleOrigin,
     );
+    options.signal?.throwIfAborted();
     if (!groups.length) throw new Error("The note has no slides.");
+    sectionCount = groups.length;
     await cache.prepare(groups);
+    options.signal?.throwIfAborted();
     const pages = await paginate(
       groups,
       d,
@@ -56,31 +89,38 @@ export async function compose(
       book,
       cache,
       prefs,
-      options.onPartial && groups.length > 3
+      live || options.onPartial
         ? (batch, count) => {
-            if (count !== 2 && count % 10 !== 0) return;
             if (
+              count !== 1 ||
+              (!options.onFirstSection && !options.onPartial) ||
               options.signal?.aborted ||
               !batch.length ||
               batch.some((p) => p.plan?.provisional)
             )
               return;
-            options.onPartial?.(
-              player(
-                batch,
-                d.css + readingCss,
-                options.restoreGroup ?? 0,
-                options.restoreFrame ?? 0,
-                d.energy,
-                true,
-              ),
-              count,
-            );
+            // Pagination appends to batch and key assignment mutates pages.
+            // A partial view must own an immutable copy of that prefix.
+            const first: PlayerState = {
+              ...display,
+              pages: batch.map((p) => ({
+                ...p,
+                plan: p.plan && structuredClone(p.plan),
+              })),
+              entries: live ? [] : undefined,
+              controls:
+                live && s.layoutEngine !== "v2"
+                  ? { prefs, held: [] }
+                  : undefined,
+              actions: {},
+              bases: {},
+            };
+            const opening = options.onFirstSection?.(first);
+            options.onPartial?.(player(first, group, frame), count);
+            return opening;
           }
         : undefined,
     );
-    const counts = new Map<string, number>();
-    const mapped = new Map<string, Page[]>();
     // Partial-cache pages already have hashes. Hash fresh pages concurrently,
     // then resolve duplicate keys strictly in document order.
     await Promise.all(
@@ -88,42 +128,32 @@ export async function compose(
         if (p.legacyHash && (!p.plan || p.semanticHash)) return;
         const area =
           p.html
-            .split('<div class="area">')[1]
+            .split(/<div class="area"[^>]*>/)[1]
             ?.split('<div class="folio">')[0] ?? p.html;
-        p.legacyHash ??= await digest(
-          JSON.stringify([p.title, p.kind, legacyArea(area)]),
-        );
-        if (p.plan && !p.semanticHash) {
-          // Text runs, row membership and edit targets stay in source order even
-          // when card spans, typography, internal SVG ids or page numbers change.
-          const body = new DOMParser().parseFromString(area, "text/html").body;
-          // Secondary evidence can change when a distant ledger changes. It is not an edit target.
-          body.querySelectorAll("[data-evidence]").forEach((e) => e.remove());
-          const units = Array.from(body.children).flatMap((c) =>
-            c.matches(
-              ".tiles,.pair,.prose,.illustrated,.study,.flow-set,.clusters,.schema-map,.branch-list",
-            )
-              ? Array.from(c.children)
-              : [c],
-          );
-          const signatures = units.map((el) => [
-            el.tagName,
-            el.textContent,
-            Array.from(el.querySelectorAll("img"), (x) =>
-              x.getAttribute("src"),
-            ),
-            Array.from(
-              el.querySelectorAll("td,th,li,pre,code,strong,a"),
-              (x) => [x.tagName, x.textContent],
-            ),
-            el.getAttribute("data-figure"),
-          ]);
-          p.semanticHash = await digest(
-            JSON.stringify([p.plan.groupId, p.kind, signatures]),
-          );
-        }
+        // settle() may still change data-frame, so the legacy digest must
+        // come from final markup. Source runs are independent of that choice.
+        const [legacy, semantic] = await Promise.all([
+          p.legacyHash ??
+            digest(JSON.stringify([p.title, p.kind, legacyArea(area)])),
+          p.plan
+            ? (p.semanticHash ?? digest(takeIdentity(p, area)))
+            : undefined,
+        ]);
+        p.legacyHash = legacy;
+        p.semanticHash = semantic;
       }),
     );
+    options.signal?.throwIfAborted();
+    if (!groups.some((g) => g.semantic?.provisional))
+      await cache.save(pages, book.entries, options.signal);
+    return pages;
+  })();
+  options.signal?.throwIfAborted();
+  // Direct edits are intentionally omitted from the layout cache key. Resolve
+  // legacy/semantic aliases afresh on hits as well as fresh and moved pages.
+  function bindKeys(pages: Page[]) {
+    const counts = new Map<string, number>();
+    const mapped = new Map<string, Page[]>();
     for (const p of pages) {
       const id = p.legacyHash!;
       const index = counts.get(id) ?? 0;
@@ -143,7 +173,9 @@ export async function compose(
           p.key = "ambiguous-" + id + "-" + i;
         } else
           p.key =
-            slideEdits[p.legacyKey!] && !slideEdits[id + "-0"]
+            counts.get(p.legacyHash!) === 1 &&
+            slideEdits[p.legacyKey!] &&
+            !slideEdits[id + "-0"]
               ? p.legacyKey!
               : id + "-0";
       }
@@ -153,19 +185,58 @@ export async function compose(
         '<section data-key="' + p.key + '" ',
       );
     }
-    options.signal?.throwIfAborted();
-    if (!groups.some((g) => g.semantic?.provisional))
-      await cache.save(pages, book.entries, options.signal);
-    return pages;
-  })();
+  }
+  bindKeys(base);
   const allEntries = hit?.entries ?? book.entries;
   const entries = options.editable ? allEntries : undefined;
   const blocked = base
     .filter((p) => p.plan?.locked || p.plan?.provisional)
     .map((p) => p.key);
-  const orphanFigures = Object.keys(s.figureEdits?.[path] ?? {}).filter(
-    (k) => !allEntries.some((e) => e.key === k),
-  );
+  const savedFigures = s.figureEdits?.[path] ?? {};
+  const orphanFigures = Object.keys(savedFigures).filter((k) => {
+    const entry = allEntries.find((e) => e.key === k);
+    if (!entry) return true;
+    if (entry.hidden) return false;
+    const patch = savedFigures[k];
+    if (patch.labels && patch.labels.length !== entry.current.labels.length)
+      return true;
+    // Tables also carry data-figure for cross-selection. A table handle alone
+    // does not prove an edited chart survived the selected composition.
+    const requiresGraphic =
+      patch.labels ||
+      patch.code ||
+      patch.direction ||
+      patch.kind ||
+      patch.channels ||
+      patch.focus != null;
+    if (!requiresGraphic) return false;
+    const marker = 'data-figure="' + entry.key + '"';
+    const graphics = base.flatMap((page) =>
+      page.html.includes(marker)
+        ? Array.from(page.html.matchAll(/(<figure\b[^>]*>)[\s\S]*?<\/figure>/g))
+            .filter(([, tag]) => tag.includes(marker))
+            .map(([html]) => html)
+        : [],
+    );
+    if (!graphics.length) return true;
+    if (!patch.labels || !entry.visual) return false;
+    // Some encodings (e.g. aggregations) expose no row labels. Never
+    // silently claim an edit is attached to the table's own text.
+    const doc = new DOMParser().parseFromString(graphics.join(""), "text/html");
+    const marks = Array.from(doc.querySelectorAll("[data-vi]"));
+    return patch.labels.some(
+      (value, i) =>
+        value !== entry.original.labels[i] &&
+        !(marks.length
+          ? marks.some(
+              (el) =>
+                el.getAttribute("data-vi")?.split(" ").includes(String(i)) &&
+                (el.getAttribute("data-vl")?.includes(value) ||
+                  el.textContent?.includes(value)),
+            )
+          : doc.body.textContent?.includes(value)),
+    );
+  });
   const {
     output: pages,
     originals,
@@ -179,7 +250,9 @@ export async function compose(
     ),
     host,
     d.css,
+    options.signal,
   );
+  options.signal?.throwIfAborted();
   const blockedEdits = blocked.filter((k) => slideEdits[k]);
   const heldKeys = [...pending, ...orphanFigures, ...blockedEdits];
   cache.stats.held = held + orphanFigures.length + blockedEdits.length;
@@ -211,29 +284,40 @@ export async function compose(
       );
       if (html !== p.html) pages[index] = { ...p, html };
     }
-  const deck: RenderedDeck = {
+  const state: PlayerState = {
+    ...display,
+    pages,
+    entries,
+    actions: accepted,
+    bases: originals,
+    controls:
+      options.editable && s.layoutEngine !== "v2"
+        ? { prefs, held: heldKeys }
+        : undefined,
+  };
+  const deck: MeasuredDeck = {
     slideCount: pages.length,
     editorEntries: entries,
     pageKeys: base.map((p) => p.key),
     plans: base.map((p) => p.plan),
     heldKeys,
     layoutStats: cache.stats,
-    html: player(
-      pages,
-      d.css + (s.layoutEngine === "v2" ? "" : readingCss),
-      Math.max(0, options.restoreGroup ?? 0),
-      Math.max(0, options.restoreFrame ?? 0),
-      d.energy,
-      s.motion === "reduce",
-      entries,
-      accepted,
-      originals,
-      s.autoHideControls !== false,
-      options.editable && s.layoutEngine !== "v2"
-        ? { prefs, held: heldKeys }
-        : undefined,
-    ),
+    html: live ? "" : player(state, group, frame),
   };
+  if (live) {
+    deck.preview = state;
+    let html: string | undefined;
+    Object.defineProperty(deck, "html", {
+      enumerable: true,
+      get: () => (html ??= player(state, group, frame)),
+    });
+  }
+  if (
+    sectionCount &&
+    options.onPartial &&
+    !pages.some((p) => p.plan?.provisional)
+  )
+    options.onPartial(deck.html, sectionCount);
   if (options.captureVideoArtifact) {
     const totals = pages.map(() => 0),
       ord = pages.map(() => 0);
@@ -305,11 +389,7 @@ export class NoteRenderer {
   updateSettings(settings: AchmageSettings) {
     this.settings = settings;
   }
-  renderMeasured(
-    markdown: string,
-    vault: Vault,
-    opts: SlideRendererRenderOptions = {},
-  ) {
+  renderMeasured(markdown: string, vault: Vault, opts: RenderOptions = {}) {
     return compose(markdown, vault, this.settings, this.assets, opts);
   }
 }

@@ -98,7 +98,8 @@ export function installRoutes(doc: Document, stop: () => void) {
   label.id = "route-hint";
   label.setAttribute("role", "status");
   label.setAttribute("aria-live", "polite");
-  doc.body.appendChild(label);
+  const home = doc.getElementById("viz-inspector") ?? doc.body;
+  home.appendChild(label);
   let active: Element | undefined;
   let root: Element | undefined;
   let sticky = false;
@@ -111,7 +112,7 @@ export function installRoutes(doc: Document, stop: () => void) {
     root = active = undefined;
     sticky = false;
     label.textContent = "";
-    if (label.parentElement !== doc.body) doc.body.appendChild(label);
+    if (label.parentElement !== home) home.appendChild(label);
   }
   function reveal(n: Element, pin = false) {
     const svg = n.closest(selector);

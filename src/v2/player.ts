@@ -12,6 +12,151 @@ import type { EditorEntry } from "./edits";
 import type { Page } from "./layout";
 import { escape } from "./source";
 
+export interface PlayerState {
+  pages: Page[];
+  css: string;
+  faceLength?: number;
+  background?: string;
+  energy: boolean;
+  reduce: boolean;
+  entries?: EditorEntry[];
+  actions: Adjustments;
+  bases: Record<string, string>;
+  hideControls: boolean;
+  live: boolean;
+  controls?: {
+    prefs: Record<string, import("../v3/semantic").Preference>;
+    held: string[];
+  };
+}
+interface Patch {
+  pages: Page[];
+  slots: number[];
+  current: number;
+  entries: string;
+  decisions: string;
+  actions: string;
+  bases: string;
+}
+export interface PreviewWindow extends Window {
+  achmageGroupIndex?: number;
+  achmageFrameIndex?: number;
+  achmagePatch?: (patch: Patch) => boolean;
+}
+
+// Track the reader's page, even if an insertion changes all subsequent ordinals.
+export function locatePage(
+  previous: PlayerState | undefined,
+  next: PlayerState,
+  group: number,
+  frame: number,
+) {
+  const old = previous?.pages.filter((p) => p.group === group)[frame];
+  const pages = next.pages;
+  if (old?.key && !old.plan?.locked) {
+    const exact = pages.findIndex((p) => p.key === old.key && !p.plan?.locked);
+    if (exact >= 0) return exact;
+  }
+  if (old?.plan && !old.plan.locked) {
+    const anchor = old.plan;
+    const source = new Set(anchor.sourceIds);
+    let section = pages.filter(
+      (p) => p.plan?.groupId === anchor.groupId && !p.plan.locked,
+    );
+    if (!section.length) {
+      // A renamed heading changes the group hash. A unique surviving source
+      // block can still identify the reader's section without rebinding edits.
+      const groups = new Set(
+        pages
+          .filter(
+            (p) =>
+              !p.plan?.locked && p.plan?.sourceIds.some((id) => source.has(id)),
+          )
+          .map((p) => p.group),
+      );
+      if (groups.size === 1) section = pages.filter((p) => groups.has(p.group));
+    }
+    if (section.length) {
+      group = section[0].group;
+      // One source block can span many pages. Prefer the same table row,
+      // then the same source block nearest the previous frame.
+      const matches = section.filter((p) =>
+        p.plan?.sourceIds.some((id) => source.has(id)),
+      );
+      if (matches.length) {
+        const row = anchor.rowRange?.[0];
+        const table =
+          row === undefined
+            ? undefined
+            : matches.find(
+                (p) =>
+                  p.plan?.rowRange &&
+                  p.plan.rowRange[0] <= row &&
+                  p.plan.rowRange[1] >= row,
+              );
+        const distance = (p: Page) => Math.abs(section.indexOf(p) - frame);
+        return pages.indexOf(
+          table ??
+            matches.reduce((a, b) => (distance(a) <= distance(b) ? a : b)),
+        );
+      }
+    }
+  }
+  const section = pages.filter((p) => p.group === group);
+  return section.length
+    ? pages.indexOf(section[Math.min(frame, section.length - 1)])
+    : pages.length - 1;
+}
+
+function decisions(state: PlayerState) {
+  return JSON.stringify({
+    ...state.controls,
+    plans: state.pages.map((p) => p.plan),
+  });
+}
+
+// Compare immutable renderer output, never transient DOM containing animations,
+// text inputs or focus marks. Ignore only the ordinals the player updates.
+function content(html: string) {
+  return html
+    .replace(/^<section data-key="[^"]+" /, "<section ")
+    .replace(/data-section="\d+"/, "")
+    .replace(/(<div class="folio">)\d+(?=<\/div>)/, "$1");
+}
+export function patchPlayer(
+  win: PreviewWindow,
+  old: PlayerState,
+  next: PlayerState,
+  current: number,
+) {
+  if (
+    !win.achmagePatch ||
+    old.css !== next.css ||
+    old.energy !== next.energy ||
+    old.reduce !== next.reduce ||
+    !!old.controls !== !!next.controls
+  )
+    return false;
+  const byKey = new Map(old.pages.map((p, i) => [p.key, i]));
+  const slots = next.pages.map((p, i) => {
+    const slot = byKey.get(p.key) ?? (!old.pages[i]?.key ? i : -1);
+    const prior = old.pages[slot];
+    return prior &&
+      (prior.html === p.html || content(prior.html) === content(p.html))
+      ? slot
+      : -1;
+  });
+  return win.achmagePatch({
+    slots,
+    current,
+    pages: next.pages,
+    entries: JSON.stringify(next.entries ?? []),
+    decisions: next.controls ? decisions(next) : "",
+    actions: JSON.stringify(next.actions),
+    bases: JSON.stringify(next.bases),
+  });
+}
+
 // This function is serialized into standalone HTML. Keep it closed over no module state.
 function installPlayer(
   doc: Document,
@@ -20,6 +165,7 @@ function installPlayer(
   energy: boolean,
   reduce: boolean,
   hideControls: boolean,
+  live: boolean,
   engine: ReturnType<typeof motionEngine>,
   mount: typeof stageMotion,
   reactions: typeof installInteractions,
@@ -27,8 +173,49 @@ function installPlayer(
   atlas: typeof installAtlas,
 ) {
   const el = (id: string) => doc.getElementById(id)!;
-  const slides = Array.from(doc.querySelectorAll<HTMLElement>(".sheet"));
-  const cards = slides.map((s) => s.parentElement!);
+  const stamp = () => ({
+    path: doc.body.dataset.path,
+    generation: doc.body.dataset.generation,
+  });
+  function monitorSave(
+    kind: "layout" | "figure",
+    dialog: HTMLDialogElement,
+    apply: string,
+    reset: string,
+    error: string,
+  ) {
+    const lock = (busy: boolean) => {
+      (el(apply) as HTMLButtonElement).disabled = busy;
+      (el(reset) as HTMLButtonElement).disabled = busy;
+    };
+    window.addEventListener("message", (event) => {
+      const reply = event.data as {
+        __achmage?: string;
+        path?: string;
+        generation?: string;
+        ok?: boolean;
+        message?: string;
+      } | null;
+      if (
+        event.source !== parent ||
+        !reply ||
+        reply.__achmage !== kind + "-result" ||
+        reply.path !== stamp().path ||
+        reply.generation !== stamp().generation
+      )
+        return;
+      lock(false);
+      if (reply.ok) dialog.close();
+      else el(error).textContent = reply.message ?? "저장 실패";
+    });
+    return () => {
+      if (live) lock(true);
+    };
+  }
+  let slides = Array.from(
+    doc.querySelectorAll<HTMLElement>("#stage > .slide > .sheet"),
+  );
+  let cards = slides.map((s) => s.parentElement!);
   doc.body.dataset.brand =
     ["hallym", "spectrum", "bloom"].find((key) =>
       slides[0]?.classList.contains(key),
@@ -142,16 +329,18 @@ function installPlayer(
   // a frame can see the new value before Chromium dispatches its change event.
   let prefersReduced = motion.matches;
   const moving = () => energy && !reduce && !prefersReduced && !doc.hidden;
-  const names = cards.map((c) => c.dataset.title ?? "");
+  let names = cards.map((c) => c.dataset.title ?? "");
   const searchText = () =>
     slides.map((s, i) =>
       (names[i] + " " + s.querySelector(".area")!.textContent)
         .normalize()
         .toLowerCase(),
     );
-  const sections = slides
-    .map((s, i) => ({ i, g: Number(s.dataset.section) }))
-    .filter(({ g, i }) => !i || g !== Number(slides[i - 1].dataset.section));
+  const boundaries = () =>
+    slides
+      .map((s, i) => ({ i, g: Number(s.dataset.section) }))
+      .filter(({ g, i }) => !i || g !== Number(slides[i - 1].dataset.section));
+  let sections = boundaries();
   const start = sections.find((it) => it.g === group)?.i ?? 0;
   let current = Math.min(
     start + frame,
@@ -159,24 +348,26 @@ function installPlayer(
   );
   let reading = false,
     fullWidth = false;
-  const sectionButtons = sections.map(({ i }) => {
-    const btn = doc.createElement("button");
-    btn.title = names[i] || String(i + 1);
-    btn.setAttribute("aria-label", btn.title);
-    const hint = () => {
-      el("jump-hint").textContent = i + 1 + "   " + names[i];
-    };
-    const clearHint = () => {
-      el("jump-hint").textContent = "";
-    };
-    btn.onpointerenter = hint;
-    btn.onfocus = hint;
-    btn.onblur = clearHint;
-    btn.onpointerleave = clearHint;
-    btn.onclick = () => go(i);
-    el("sections").appendChild(btn);
-    return btn;
-  });
+  const makeButtons = () =>
+    sections.map(({ i }) => {
+      const btn = doc.createElement("button");
+      btn.title = names[i] || String(i + 1);
+      btn.setAttribute("aria-label", btn.title);
+      const hint = () => {
+        el("jump-hint").textContent = i + 1 + "   " + names[i];
+      };
+      const clearHint = () => {
+        el("jump-hint").textContent = "";
+      };
+      btn.onpointerenter = hint;
+      btn.onfocus = hint;
+      btn.onblur = clearHint;
+      btn.onpointerleave = clearHint;
+      btn.onclick = () => go(i);
+      el("sections").appendChild(btn);
+      return btn;
+    });
+  let sectionButtons = makeButtons();
   Object.defineProperties(window, {
     achmageGroupIndex: { get: () => Number(slides[current].dataset.section) },
     achmageFrameIndex: {
@@ -187,7 +378,28 @@ function installPlayer(
         ),
     },
   });
+  // Reading uses the original graphic, not a second rendering. Give the
+  // diagram itself a horizontal scroll area if its labels cannot stay legible
+  // at the width of the viewport. Do not touch the source or slide identity.
+  const readSizes = new WeakSet<SVGSVGElement>();
   function size() {
+    if (reading && doc.documentElement.clientWidth <= 1024) {
+      const widths = new Map<SVGSVGElement, number>();
+      for (const svg of Array.from(
+        stage.querySelectorAll<SVGSVGElement>("figure > svg"),
+      )) {
+        if (readSizes.has(svg)) continue;
+        const fonts = Array.from(svg.querySelectorAll("text"), (t) =>
+          parseFloat(doc.defaultView!.getComputedStyle(t).fontSize),
+        ).filter((n) => n > 0);
+        const minimum = fonts.reduce((a, b) => Math.min(a, b), Infinity);
+        const width = Math.ceil((svg.viewBox.baseVal.width * 17) / minimum);
+        if (width > 0) widths.set(svg, Math.min(4096, width));
+        readSizes.add(svg);
+      }
+      for (const [svg, width] of widths)
+        svg.style.setProperty("--read-plot", width + "px");
+    }
     const w = stage.clientWidth,
       h = stage.clientHeight;
     const scale =
@@ -197,6 +409,7 @@ function installPlayer(
     stage.style.setProperty("--h", 1080 * scale + "px");
   }
   function status() {
+    if (el("edit")) el("edit").hidden = !entries.length;
     if (entries.length) {
       const live = slides[current].querySelector<HTMLElement>("[data-figure]");
       el("edit").textContent = live ? "도식 편집" : "도식 목록";
@@ -324,16 +537,26 @@ function installPlayer(
   };
   if (el("compose-layout")) {
     const dialog = el("layout-panel") as HTMLDialogElement;
+    const saving = monitorSave(
+      "layout",
+      dialog,
+      "apply-layout",
+      "clear-layout",
+      "why-layout",
+    );
     const density = el("density") as HTMLSelectElement;
     const alternate = el("alternative") as HTMLInputElement;
     const pin = el("lock-group") as HTMLInputElement;
     const hideAuto = el("hide-auto") as HTMLInputElement;
-    const meta = JSON.parse(el("decisions").textContent || "{}") as {
-      plans: (import("../v3/planner").LayoutPlan | undefined)[];
-      prefs: Record<string, import("../v3/semantic").Preference>;
-      held: string[];
-    };
+    const readMeta = () =>
+      JSON.parse(el("decisions").textContent || "{}") as {
+        plans: (import("../v3/planner").LayoutPlan | undefined)[];
+        prefs: Record<string, import("../v3/semantic").Preference>;
+        held: string[];
+      };
     el("compose-layout").onclick = () => {
+      if (doc.documentElement.dataset.preview) return;
+      const meta = readMeta();
       const plan = meta.plans[current];
       if (!plan) return;
       const d = plan.decision,
@@ -344,11 +567,22 @@ function installPlayer(
         sparse: "저밀도형",
       };
       const reason = el("why-layout");
+      const type = plan.resolved?.typography;
       reason.textContent = [
         d.rule + " · " + label[d.density],
         d.grammar + " · 실측 " + d.height + " / " + d.capacity + " px",
+        type
+          ? "글자 크기 " +
+            Math.round(type.fontSize * 10) / 10 +
+            " px · " +
+            Math.round(type.width) +
+            " px 폭"
+          : "",
+        plan.representation?.reason !== d.rule
+          ? plan.representation?.reason
+          : "",
         d.considered
-          ? "목록 후보 " + d.considered + "개 중 " + d.measured + "개 실측"
+          ? "구성 후보 " + d.considered + "개 중 " + d.measured + "개 실측"
           : "",
         ...d.rejected,
         plan.locked
@@ -363,6 +597,25 @@ function installPlayer(
       pin.checked = !!pref.pinned;
       hideAuto.checked = !!pref.hideAuto;
       const disabled = plan.locked || plan.provisional;
+      const box = el("figure-options"),
+        items = el("figure-choices");
+      items.replaceChildren();
+      box.hidden = !plan.proposals?.length;
+      for (const choice of plan.proposals ?? []) {
+        const option = (
+          el("figure-choice") as HTMLTemplateElement
+        ).content.cloneNode(true) as DocumentFragment;
+        const input = option.querySelector("input")!;
+        input.value = choice.key;
+        input.checked = !!pref.approved?.includes(choice.key);
+        input.disabled = disabled || hideAuto.checked;
+        option.querySelector("span")!.textContent = choice.description;
+        items.appendChild(option);
+      }
+      hideAuto.onchange = () => {
+        for (const input of Array.from(items.querySelectorAll("input")))
+          input.disabled = disabled || hideAuto.checked;
+      };
       for (const control of [
         density,
         alternate,
@@ -381,11 +634,14 @@ function installPlayer(
       dialog.showModal();
     };
     const sendLayout = (reset: boolean) => {
+      const meta = readMeta();
       const plan = meta.plans[current];
       if (!plan || plan.locked || plan.provisional) return;
+      saving();
       parent.postMessage(
         {
           __achmage: "layout",
+          ...stamp(),
           key: plan.groupId,
           patch: reset
             ? null
@@ -396,11 +652,26 @@ function installPlayer(
                 pinned: pin.checked,
                 alternate: alternate.checked,
                 hideAuto: hideAuto.checked,
+                ...(plan.proposals?.length
+                  ? {
+                      approved: [
+                        ...(meta.prefs[plan.groupId]?.approved ?? []).filter(
+                          (key) => !plan.proposals?.some((p) => p.key === key),
+                        ),
+                        ...Array.from(
+                          el("figure-choices").querySelectorAll(
+                            "input:checked",
+                          ),
+                          (item) => (item as HTMLInputElement).value,
+                        ),
+                      ],
+                    }
+                  : {}),
               },
         },
         "*",
       );
-      dialog.close();
+      if (!live) dialog.close();
     };
     el("apply-layout").onclick = () => sendLayout(false);
     el("clear-layout").onclick = () => sendLayout(true);
@@ -417,8 +688,9 @@ function installPlayer(
   }
   el("plus").onclick = () => zoomBy(1.5);
   el("minus").onclick = () => zoomBy(1 / 1.5);
-  if (entries.length) {
+  if (el("editbox")) {
     const editor = el("editbox") as HTMLDialogElement;
+    const saving = monitorSave("figure", editor, "apply", "reset", "error");
     const select = el("which") as HTMLSelectElement;
     const labels = el("labels");
     const direction = el("direction") as HTMLSelectElement;
@@ -504,22 +776,29 @@ function installPlayer(
       });
     }
     manual.onchange = toggle;
-    entries.forEach((entry, i) => {
-      const option = doc.createElement("option");
-      option.value = String(i);
-      option.textContent =
-        entry.page +
-        1 +
-        " · " +
-        entry.original.family +
-        " · " +
-        (entry.original.labels[0] ??
-          entry.original.code?.split("\n")[0] ??
-          "") +
-        (entry.hidden ? " (숨김)" : "");
-      select.appendChild(option);
+    const populate = () =>
+      entries.forEach((entry, i) => {
+        const option = doc.createElement("option");
+        option.value = String(i);
+        option.textContent =
+          entry.page +
+          1 +
+          " · " +
+          entry.original.family +
+          " · " +
+          (entry.original.labels[0] ??
+            entry.original.code?.split("\n")[0] ??
+            "") +
+          (entry.hidden ? " (숨김)" : "");
+        select.appendChild(option);
+      });
+    populate();
+    doc.addEventListener("previewpatch", () => {
+      select.replaceChildren();
+      populate();
     });
     function edit(key?: string) {
+      if (!entries.length || doc.documentElement.dataset.preview) return;
       let i = entries.findIndex((e) => e.key === key);
       if (i < 0) i = entries.findIndex((e) => e.page === current);
       select.value = String(Math.max(0, i));
@@ -540,6 +819,7 @@ function installPlayer(
     };
     el("close-editor").onclick = () => editor.close();
     function send(reset: boolean) {
+      if (doc.documentElement.dataset.preview) return;
       const vis = entries[Number(select.value)].visual;
       const channels = Array.from(
         el("vfields").querySelectorAll("select"),
@@ -570,8 +850,14 @@ function installPlayer(
             ),
             code: manual.checked ? advanced.value : undefined,
           };
+      saving();
       parent.postMessage(
-        { __achmage: "figure", key: entries[Number(select.value)].key, patch },
+        {
+          __achmage: "figure",
+          ...stamp(),
+          key: entries[Number(select.value)].key,
+          patch,
+        },
         "*",
       );
     }
@@ -754,27 +1040,117 @@ function installPlayer(
   }
   doc.addEventListener("pointermove", pulse);
   doc.addEventListener("pointerdown", pulse);
+  if (live) {
+    (window as PreviewWindow).achmagePatch = (patch) => {
+      if (
+        !patch.pages.length ||
+        doc.getElementById("stage") !== stage ||
+        patch.pages.length !== patch.slots.length ||
+        stage.children.length !== cards.length ||
+        cards.some(
+          (card, i) =>
+            card !== stage.children[i] || card.firstElementChild !== slides[i],
+        )
+      )
+        return false;
+      // Prepare and validate detached replacements before touching the stage.
+      const next: HTMLElement[] = [];
+      const used = new Set<HTMLElement>();
+      const updated = JSON.parse(patch.entries) as EditorEntry[];
+      for (const [i, p] of patch.pages.entries()) {
+        const slot = patch.slots[i];
+        let card = cards[slot];
+        if (!card || slides[slot].hasAttribute("data-direct-dirty")) {
+          // Animated race controls bind to individual nodes at player boot.
+          if (p.html.includes('data-viz="ztd:barRace"')) return false;
+          const body = new DOMParser().parseFromString(
+            p.html,
+            "text/html",
+          ).body;
+          const sheet = body.firstElementChild;
+          if (
+            body.childElementCount !== 1 ||
+            !sheet?.matches("section.sheet") ||
+            !sheet.querySelector(".area") ||
+            sheet.querySelector("script,iframe,object,embed")
+          )
+            return false;
+          card = doc.createElement("div");
+          card.className = "slide";
+          card.hidden = true;
+          card.appendChild(doc.importNode(sheet, true));
+        }
+        if (used.has(card)) return false;
+        used.add(card);
+        next.push(card);
+      }
+      const before = slides[current];
+      const offset = reading ? stage.scrollTop - cards[current].offsetTop : 0;
+      clear();
+      for (const id of ["editbox", "layout-panel", "zoom"]) {
+        const dialog = el(id) as HTMLDialogElement | null;
+        if (dialog?.open) dialog.close();
+      }
+      for (const card of cards) if (!used.has(card)) card.remove();
+      const newSlides = next.map((card, i) => {
+        const page = patch.pages[i];
+        const sheet = card.firstElementChild as HTMLElement;
+        if (stage.children[i] !== card)
+          stage.insertBefore(card, stage.children[i] ?? null);
+        if (card.dataset.title !== page.title) card.dataset.title = page.title;
+        if (sheet.dataset.key !== page.key) sheet.dataset.key = page.key;
+        if (sheet.dataset.section !== String(page.group))
+          sheet.dataset.section = String(page.group);
+        const folio = sheet.querySelector(".folio");
+        const ordinal = String(i + 1).padStart(2, "0");
+        if (folio && folio.textContent !== ordinal) folio.textContent = ordinal;
+        return sheet;
+      });
+      slides = newSlides;
+      cards = next;
+      names = cards.map((c) => c.dataset.title ?? "");
+      doc.title = names[0] || "Slides";
+      sections = boundaries();
+      el("jump-hint").textContent = "";
+      el("sections").replaceChildren();
+      sectionButtons = makeButtons();
+      entries.length = 0;
+      for (const entry of updated) entries.push(entry);
+      el("editor-data").textContent = patch.entries;
+      el("adjustments").textContent = patch.actions;
+      el("original-runs").textContent = patch.bases;
+      if (el("decisions")) el("decisions").textContent = patch.decisions;
+      if (index.open) results();
+      else el("results").replaceChildren();
+      doc.dispatchEvent(new Event("previewpatch"));
+      go(patch.current, before !== slides[patch.current]);
+      if (reading) stage.scrollTop += offset;
+      return true;
+    };
+  }
   new ResizeObserver(size).observe(stage);
   go(current);
 }
 export function player(
-  pages: Page[],
-  css: string,
-  group: number,
-  frame: number,
-  energy: boolean,
-  reduce: boolean,
-  entries?: EditorEntry[],
-  actions: Adjustments = {},
-  bases: Record<string, string> = {},
-  hideControls = true,
-  controls?: {
-    prefs: Record<string, import("../v3/semantic").Preference>;
-    held: string[];
-  },
+  state: PlayerState,
+  group = 0,
+  frame = 0,
+  generation = 0,
 ): string {
+  const {
+    pages,
+    css,
+    energy,
+    reduce,
+    entries,
+    actions,
+    bases,
+    hideControls,
+    controls,
+    live,
+  } = state;
   const composition = controls
-    ? `<div id="decisions" hidden>${escape(JSON.stringify({ ...controls, plans: pages.map((p) => p.plan) }))}</div>
+    ? `<div id="decisions" hidden>${escape(decisions(state))}</div>
   <dialog id="layout-panel" aria-label="슬라이드 구성"><button id="close-layout" aria-label="닫기">×</button>
   <h2>슬라이드 구성</h2>
   <p id="why-layout" style="white-space:pre-line"></p>
@@ -782,11 +1158,14 @@ export function player(
   <label><input type="checkbox" id="alternative"> 대체 배치 사용</label>
   <label><input type="checkbox" id="lock-group"> 지금 선택한 구성 고정</label>
   <label><input type="checkbox" id="hide-auto"> 자동 도식과 차트 숨기기</label>
+  <section id="figure-options" hidden><h3>선택할 수 있는 도식</h3><p>질문이나 가정이 포함된 문장입니다. 선택하면 원문과 함께 표시합니다.</p>
+  <div id="figure-choices"></div><template id="figure-choice"><label><input type="checkbox"> <span></span></label></template></section>
   <details><summary>편집 복구</summary><p id="held-info"></p></details>
   <p><button id="apply-layout">적용</button> <button id="clear-layout">섹션 초기화</button></p></dialog>`
     : "";
-  const editor = entries?.length
-    ? `<div hidden id="editor-data">${escape(JSON.stringify(entries))}</div><dialog id="editbox" aria-label="도식 편집">
+  const editor =
+    entries?.length || live
+      ? `<div hidden id="editor-data">${escape(JSON.stringify(entries ?? []))}</div><dialog id="editbox" aria-label="도식 편집">
 <button id="close-editor" aria-label="닫기">×</button><h2>도식 편집</h2>
 <p>이 노트의 그림에만 적용됩니다. 마크다운 원문은 그대로 둡니다.</p>
 <select id="which" aria-label="그림 선택"></select><label id="orient">방향 <select id="direction"><option value="LR">가로</option><option value="TD">세로</option></select></label>
@@ -795,8 +1174,8 @@ export function player(
 <div id="custom-code"><label><input type="checkbox" id="manual"> Mermaid 코드로 직접 편집</label>
 <textarea id="source" rows="8" aria-label="Mermaid" spellcheck="false"></textarea></div>
 <p role="alert" id="error"></p><button id="apply">적용</button> <button id="reset">이 도식 초기화</button></dialog>`
-    : "";
-  const settings = [group, frame, energy, reduce, hideControls]
+      : "";
+  const settings = [group, frame, energy, reduce, hideControls, live]
     .map((v) => JSON.stringify(v))
     .join(",");
   return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -867,7 +1246,7 @@ body.active #index[open]{animation:asu-menu .28s ease-out}
 @media(prefers-reduced-motion:reduce){#tray,#sections button:before{transition:none}}
 @media(max-width:600px){#tray{gap:1px;border-radius:15px}#tray button{padding:9px;font-size:13px}button{font-size:13px;padding:9px}#keys{display:none}}
 ${hiddenRails}${reactionStyle}${routeStyle}${atlasSkin}
-${entries ? directStyle : ""}</style></head><body>${entries ? directMarkup(actions, bases) : ""}
+${entries ? directStyle : ""}</style></head><body${live ? ' data-generation="' + generation + '"' : ""}>${entries ? directMarkup(actions, bases) : ""}
 <main id="stage" tabindex="-1">${pages.map((p, i) => `<div class="slide" data-title="${escape(p.title)}" ${i ? "hidden" : ""}>${p.html}</div>`).join("")}</main>
 <nav id="dock" aria-label="Presentation"><div id="sections" aria-label="Sections"></div><div id="jump-hint" aria-hidden="true"></div><div id="tray"><button id="prev" aria-label="Previous">←</button><span id="count" aria-live="polite"></span><button id="next" aria-label="Next">→</button><button id="find">Search</button><button id="read" title="읽기 / 발표">Read</button>${composition ? '<button id="compose-layout" title="이렇게 배치한 이유">구성</button>' : ""}<button id="fit" title="너비 / 화면 맞춤">Width</button>${editor ? '<button id="edit">도식 편집</button>' : ""}<button id="fs" aria-label="Fullscreen">⛶</button><button id="replay" title="이 장의 동작 다시 재생" aria-label="동작 다시 재생">↻</button><button id="keys" aria-label="Keyboard shortcuts">?</button><button id="pin" aria-pressed="false">고정</button></div></nav>
 ${editor}${composition}<dialog id="index" aria-label="Search"><button aria-label="Close">×</button><input id="query" aria-label="Search slides" autocomplete="off" placeholder="제목, 본문, 페이지 번호"><div id="results"></div></dialog>

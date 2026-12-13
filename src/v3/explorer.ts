@@ -64,12 +64,17 @@ export function installAtlas(
         [row, other, node.dataset.vk],
       ];
     win.parent.postMessage(
-      { __achmage: "figure", key: entry.key, patch: { ...p, links } },
+      { __achmage: "figure", path: doc.body.dataset.path, generation: doc.body.dataset.generation, key: entry.key, patch: { ...p, links } },
       "*",
     );
   });
   button("×", () => clear());
-  doc.body.appendChild(hint);
+  // One auto-sized surface for concurrent mark comparisons and route
+  // exploration. The zoom dialog has its own, separate coordinate space.
+  const inspector = doc.createElement("div");
+  inspector.id = "viz-inspector";
+  doc.body.appendChild(inspector);
+  inspector.appendChild(hint);
   let pins: Hit[] = [],
     active: Hit | undefined,
     held = false,
@@ -340,8 +345,8 @@ export function installAtlas(
       pins.some((z) => z.dataset.row || z.dataset.vr)
     );
     const modal = m.closest("#zoom");
-    if (hint.parentNode !== (modal ?? doc.body))
-      (modal ?? doc.body).appendChild(hint);
+    if (hint.parentNode !== (modal ?? inspector))
+      (modal ?? inspector).appendChild(hint);
     hint.classList.toggle(
       "upper",
       !modal && m.getBoundingClientRect().top > win.innerHeight * 0.58,
@@ -542,14 +547,19 @@ export function installAtlas(
   });
 }
 export const atlasSkin = `
-#atlas-hint{position:fixed;z-index:3;bottom:max(78px,6%);left:50%;transform:translateX(-50%);background:#122339f5;color:#fff;display:flex;max-width:94vw;align-items:center;gap:10px;padding:8px 12px;border-radius:15px;box-shadow:0 6px 25px #08182924;font:550 15px/1.4 Pretendard,sans-serif}
+#viz-inspector{position:fixed;z-index:25;bottom:min(12vh,max(78px,6%));left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;width:max-content;max-width:96vw;pointer-events:none}
+#viz-inspector:has(>#atlas-hint.upper:not([hidden])){top:3%;bottom:auto}
+#viz-inspector>#route-hint:not(:empty){position:static;transform:none;order:-1}
+#viz-inspector:has(>#atlas-hint:not([hidden])):has(>#route-hint:not(:empty)){border-radius:15px;background:#122339fa;box-shadow:0 6px 25px #08182924}
+#viz-inspector:has(>#atlas-hint:not([hidden]))>#route-hint:not(:empty){background:none;box-shadow:none;padding:6px 12px 0;font-size:13px;color:#c1e3ed}
+#viz-inspector:has(>#route-hint:not(:empty))>#atlas-hint{background:none;box-shadow:none}
+#atlas-hint{pointer-events:auto;background:#122339f5;color:#fff;display:flex;max-width:94vw;align-items:center;gap:10px;padding:8px 12px;border-radius:15px;box-shadow:0 6px 25px #08182924;font:550 15px/1.4 Pretendard,sans-serif}
 #atlas-hint[hidden],#atlas-hint [hidden]{display:none!important}
-#atlas-hint.upper{top:3%;bottom:auto}
-#atlas-hint span{white-space:pre-line;max-width:49vw}
+#atlas-hint span{white-space:pre-line;max-width:49vw;overflow:auto;max-height:24vh;overflow-wrap:anywhere}
 #atlas-hint :is(select,button){background:#ffffff18;border:1px solid #ffffff33;border-radius:9px;color:white;padding:6px 10px;white-space:nowrap;cursor:pointer}
 #atlas-hint select{max-width:155px}
 #atlas-hint option{background:#122339}
-#zoom #atlas-hint{top:auto;bottom:2vh}
+#zoom #atlas-hint{position:fixed;bottom:2vh;left:50%;transform:translateX(-50%);z-index:3}
 #zoom:has(#route-hint:not(:empty)) #atlas-hint{display:none}
 .atlas-control{float:right;display:inline-flex;align-items:center;gap:6px}
 .atlas-control button{background:var(--accent);color:var(--paper);border:none;border-radius:99px;cursor:pointer;width:2em;height:2em}
@@ -572,6 +582,7 @@ export const atlasSkin = `
 @keyframes atlas-ripple{from{transform:scale(.25);opacity:.2}}
 .reactive .spectrum [data-guide]{filter:drop-shadow(0 0 5px var(--key))}
 .hallym [data-vstate=main]{outline-offset:1px;outline-width:2px}
-@media(max-width:680px){#atlas-hint{font-size:12px;flex-wrap:wrap;width:94vw;gap:4px}#atlas-hint span{max-width:100%;width:100%;overflow:auto;max-height:18vh}#atlas-hint :is(button,select){padding:5px 8px}}
-@media print{#atlas-hint,.atlas-control,[data-guide]{display:none!important}}
+@media(max-width:680px){#atlas-hint{box-sizing:border-box;font-size:12px;flex-wrap:wrap;width:94vw;gap:4px}#atlas-hint span{max-width:100%;width:100%;overflow:auto;max-height:18vh}#atlas-hint :is(button,select){padding:5px 8px}}
+@media(max-width:400px){#atlas-hint select{max-width:27vw}}
+@media print{#viz-inspector,#atlas-hint,.atlas-control,[data-guide]{display:none!important}}
 `;

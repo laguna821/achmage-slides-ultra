@@ -21,6 +21,8 @@ export interface LayoutDecision {
   capacity: number;
 }
 export interface LayoutPlan {
+  proposals?: {key:string; description:string}[];
+  resolved?: import("../v4/typography").ResolvedLayoutPlan;
   sequence?: import("./fit").Sequence;
   representation?: {
     mode: "text" | "visual" | "paired";

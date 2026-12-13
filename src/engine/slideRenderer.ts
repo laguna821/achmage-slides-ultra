@@ -84,6 +84,8 @@ export interface SlideRendererRenderOptions {
    * "빈 첫 슬라이드" 버그까지 동시에 사라진다.
    */
   title?: string;
+  /** A file-derived label yields to an authored opening H1 in semantic mode. */
+  titleOrigin?: "file" | "explicit";
   /**
    * Capture the final decorated SVG frames and shared CSS for deterministic
    * video export. Normal Preview and HTML export leave this disabled so they

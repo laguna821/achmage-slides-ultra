@@ -9,9 +9,29 @@ export interface DiagramSpec {
   family: Family;
   labels: string[];
   values?: string[];
+  /** Exact subject of a quantified change, if stated before its first value. */
+  measure?:string;
+  /** Index of each parent in labels. Edits rename nodes without losing the tree. */
+  parents?: number[];
   direction?: "LR" | "TD";
   condition?: number;
   code?: string;
+}
+
+export function diagramFrom(proof?: {spec?:DiagramSpec;branches?:{parent:string;children:string[]}[]}) {
+  const source=proof?.spec;
+  if(source?.family!=="mindmap" || !proof?.branches?.length) return source;
+  const labels=source.labels.slice();
+  const parents:number[]=labels.map((_,i)=>i ? 0 : -1);
+  for(const branch of proof.branches){
+    const index=source.labels.indexOf(branch.parent);
+    if(index<=0 || !branch.children.every(validLabel))return;
+    for (const child of branch.children){
+      labels.push(child);
+      parents.push(index);
+    }
+  }
+  return {...source,labels,parents};
 }
 
 export function validLabel(s: string) {
@@ -140,7 +160,10 @@ export function program(spec: DiagramSpec) {
         "))\n" +
         l
           .slice(1)
-          .map((v) => "    " + v)
+          .flatMap((v,idx) => spec.parents
+              ? spec.parents[idx+1]===0 ?
+                ["    "+v,...spec.parents.flatMap((parent,k)=>parent===idx+1?["      "+l[k]]:[])] : []
+              : ["    "+v])
           .join("\n")
       );
     case "pie":

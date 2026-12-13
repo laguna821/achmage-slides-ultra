@@ -1,6 +1,7 @@
 import { place } from "./geography";
 import {
   chartNames,
+  summaryRow,
   roles,
   profile,
   type ChartKind,
@@ -102,6 +103,18 @@ export async function prepareCharts(
   const p = patch.channels
     ? profile(head, rows, patch.channels, place)
     : initial;
+  if (patch.channels && p) {
+    // Rebind unedited names to the chosen channel. Explicit row edits take
+    // precedence, including when the user changes both in the same action.
+    const c = p.cols;
+    const column = c.label ?? c.region ?? c.group ?? c.time ?? 0;
+    const edited = patch.labels;
+    entry.current.labels = rows.map((row, i) =>
+      edited?.length === rows.length && edited[i] !== entry.original.labels[i]
+        ? edited[i]
+        : row[column],
+    );
+  }
   const valid = p?.candidates.filter((c) => readable(p, c.kind)) ?? [];
   if (!legacy)
     entry.visual = {
@@ -126,7 +139,15 @@ export async function prepareCharts(
       "<figure ",
       "<figure" + tag + " ",
     );
-  if (!entry.hidden) {
+  // This gate covers ranked charts and the original two-column fallback.
+  // Keep the editor's choices, unmodified table and persisted chart overrides.
+  // Mapping a display label does not erase the original identifier column.
+  // Some ledgers mark subtotals in the key, others in the dimension name.
+  const summary =
+    !legacy && (summaryRow(rows) ?? (label ? summaryRow(rows, label) : undefined));
+  if (summary && !entry.hidden && !patch.kind && !patch.channels)
+    why.push("집계와 개별 관측을 분리해 원표 유지");
+  if (!entry.hidden && (!summary || patch.kind || patch.channels)) {
     if (
       !legacy &&
       p &&
@@ -147,13 +168,10 @@ export async function prepareCharts(
           !patch.channels;
         const html = simple
           ? standard()
-          : paintChart(
-              p,
-              option.kind,
-              id,
-              patch,
-              patch.channels ? undefined : entry.current.labels,
-            ).replace("<figure ", "<figure" + tag + " ");
+          : paintChart(p, option.kind, id, patch, entry.current.labels).replace(
+              "<figure ",
+              "<figure" + tag + " ",
+            );
         if (/(?:NaN|Infinity)(?:[, "])/.test(html) || html.length > 1700000)
           continue;
         candidates.push(html);
@@ -167,7 +185,7 @@ export async function prepareCharts(
       why.push("2열 수치 표 · 원표와 막대");
     }
   }
-  return { entry, tag, candidates, why, considered: p?.candidates.length ?? 0 };
+  return { entry, tag, candidates, why, summary, considered: p?.candidates.length ?? 0 };
 }
 export function panelHtml(charts: string[]) {
   return charts.length === 1
@@ -180,7 +198,7 @@ export function panelHtml(charts: string[]) {
 }
 export const atlasCss = `
 .sheet .viz{padding:14px 20px 12px;min-width:0;min-height:0;display:flex;flex-direction:column;justify-content:center;border-radius:18px;background:color-mix(in srgb,var(--card) 89%,transparent);border:1px solid var(--border)}
-.sheet .viz figcaption{font-size:.92em;margin:0;font-weight:680;line-height:1.2}
+.sheet .viz figcaption{font-size:max(16px,.92em);margin:0;font-weight:680;line-height:1.2}
 .sheet .viz svg{width:100%;height:auto;max-height:670px;min-height:0;display:block;overflow:visible;letter-spacing:0}
 .sheet .viz-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;min-width:0;align-items:stretch}
 .sheet .viz-grid[data-count="3"]{grid-template-columns:minmax(0,1.23fr) minmax(0,1fr)}
@@ -196,7 +214,7 @@ export const atlasCss = `
 .sheet .atlas-board>*{min-width:0;min-height:0;align-self:stretch}
 .sheet .atlas-board .viz{padding:9px 14px 6px;flex-basis:0}
 .sheet .atlas-board .viz[data-viz="ztd:slope"] text[font-size="16"]{font-size:18px}
-.sheet .atlas-board .viz figcaption{font-size:.78em}
+.sheet .atlas-board .viz figcaption{font-size:max(16px,.78em)}
 .sheet .atlas-board .viz svg{flex:1 1 0;height:0;max-height:none}
 .sheet .atlas-board .diagram{flex:1 1 0;min-height:0}
 .sheet .atlas-stack:has(.diagram)>.diagram{height:0!important}

@@ -1,3 +1,4 @@
+import { incompleteMarkdown } from "../v4/exportSource";
 import { observe, type Observation } from "./composition";
 import type MarkdownIt from "markdown-it";
 import type { Block, Group } from "../v2/source";
@@ -10,6 +11,7 @@ export interface Preference {
   alternate?: boolean;
   pinned?: boolean;
   hideAuto?: boolean;
+  approved?: string[];
 }
 export interface SourceNode {
   start: number;
@@ -213,6 +215,46 @@ export async function connect(groups: Group[], source: string) {
       ordinals.set(n.id, ordinal + 1);
       n.id += "-" + ordinal;
     }
+    // Opt-in choices belong to a single complete paragraph and its exact
+    // relationship. Reordering a unique paragraph is safe. Repeated text,
+    // multiple readings, and a changed claim require a new selection.
+    const options = g.blocks.flatMap(
+      (b) =>
+        b.semantics?.relations.flatMap((r) => (r.option ? [r.option] : [])) ??
+        [],
+    );
+    if (options.length)
+      await Promise.all(
+        g.blocks.map(async (b) => {
+          if (
+            b.kind !== "flow" ||
+            !b.node ||
+            !b.semantics ||
+            b.semantics.relations.length !== 1
+          )
+            return;
+          const r = b.semantics.relations[0];
+          if (!r.option || r.status !== "suggested") return;
+          const span = b.node.source;
+          r.option.key = await digest(
+            JSON.stringify([
+              id,
+              source.slice(span.start, span.end).trimEnd(),
+              r.start,
+              r.end,
+              r.option.spec,
+              r.option.branches,
+            ]),
+          );
+        }),
+      );
+    if (options.length > 1) {
+      const counts = new Map<string, number>();
+      for (const { key } of options)
+        if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
+      for (const option of options)
+        if (option.key && counts.get(option.key) !== 1) delete option.key;
+    }
     const relations: SemanticRelation[] = [];
     nodes.forEach((n, i) => {
       const b = g.blocks[i];
@@ -255,21 +297,10 @@ export async function connect(groups: Group[], source: string) {
       }
     });
     const last = nodes[nodes.length - 1]?.source;
-    const tail = last ? source.slice(last.start, last.end).trimEnd() : "";
-    const fence = /^\s*([~]{3,}|`{3,})/.exec(tail);
-    const provisional = !!(
-      last &&
-      last.end === source.length &&
-      ((last.token === "fence" &&
-        fence &&
-        !new RegExp(
-          "\\n\\s*" + fence[1][0] + "{" + fence[1].length + ",}$",
-        ).test(tail)) ||
-        (last.token === "table_open" &&
-          !tail.endsWith("|") &&
-          !source.endsWith("\n")) ||
-        (last.token === "paragraph_open" && /^\s*\|.*\|\s*$/m.test(tail)))
-    );
+    // The source guard shared with preview, HTML and MP4 accepts both
+    // legal GFM row endings. A section may own the unfinished tail only.
+    const provisional =
+      !!last && last.end === source.length && incompleteMarkdown(source);
     const prior = seen.get(id);
     if (prior) prior.duplicate = true;
     const sem: SemanticGroup = {
