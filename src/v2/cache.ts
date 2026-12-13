@@ -5,7 +5,15 @@ import type { EditorEntry, FigurePatch } from "./edits";
 import type { Page } from "./layout";
 import type { Group } from "./source";
 
-const SCHEMA = { parser: 3, relations: 3, grammar: 10, fonts: 1, themes: 2 };
+import { documentEvidence } from "../v3/representation";
+const SCHEMA = {
+  parser: 3,
+  relations: 4,
+  grammar: 13,
+  atlas: 2,
+  fonts: 1,
+  themes: 2,
+};
 const LIMIT = 80 * 1024 * 1024;
 interface Snapshot {
   id: string;
@@ -201,10 +209,12 @@ export class LayoutCache {
       this.db = undefined;
     }
   }
+  references?: ReturnType<typeof documentEvidence>;
   async prepare(groups: Group[]) {
+    const refs = (this.references = documentEvidence(groups));
     if (this.db)
       this.parts = await Promise.all(
-        groups.map((g) =>
+        groups.map((g, i) =>
           digest(
             JSON.stringify([
               g.name,
@@ -212,6 +222,7 @@ export class LayoutCache {
               g.cover,
               g.semantic?.duplicate,
               g.semantic?.provisional,
+              refs[i],
               g.blocks.map(({ node, ...b }) => [node?.source.hash, b]),
               this.preferences[g.semantic?.id ?? ""],
             ]),

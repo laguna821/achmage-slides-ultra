@@ -256,6 +256,36 @@ export function alignedFields(items: string[], esc: (s: string) => string) {
   };
 }
 
+// A percentage is not a common scale for amounts or percentages above 100.
+// Count independent evidence only when the prose quotes both measured values.
+export function percentAxis(axis: Axis | undefined): boolean {
+  return (
+    !!axis &&
+    /^[%％]$/.test(axis.unit) &&
+    axis.values.every((v) => v >= 0 && v <= 100)
+  );
+}
+export function compareInProse(axis: Axis | undefined, paragraphs: string[]) {
+  if (
+    !axis ||
+    !percentAxis(axis) ||
+    axis.purpose !== "benchmark" ||
+    axis.values.length !== 3
+  )
+    return false;
+  const observations = new Set(
+    paragraphs.flatMap((text) =>
+      Array.from(
+        text.matchAll(/(?<![\d,.\-+])(\d+(?:\.\d+)?)\s*[%％](?![pP])/gu),
+        (m) => Number(m[1]),
+      ),
+    ),
+  );
+  const [before, current] = axis.values;
+  return (
+    before !== current && observations.has(before) && observations.has(current)
+  );
+}
 export function metricTable(
   b: Table,
   id: string,
@@ -289,10 +319,11 @@ export function metricTable(
   const row = b.rows[0]
     .map((s, i) => {
       if (!axis || !axis.indices.includes(i)) return "<td>" + s + "</td>";
-      const lo = Math.min(...axis.values),
-        hi = Math.max(...axis.values);
+      const bounded = percentAxis(axis);
+      const lo = bounded ? 0 : Math.min(...axis.values),
+        hi = bounded ? 100 : Math.max(...axis.values);
       const mark = axis.values[axis.indices.indexOf(i)];
-      // Dot positions use the shared observed extent. No implied zero, direction
+      // Share either a percentage scale or the observed extent. No direction
       // of improvement or interpolation between actuals and targets.
       const x = hi > lo ? 4 + (92 * (mark - lo)) / (hi - lo) : 50;
       return (

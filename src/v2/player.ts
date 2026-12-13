@@ -1,3 +1,4 @@
+import { installAtlas, atlasSkin } from "../v3/explorer";
 import { motionEngine, stageMotion, hiddenRails } from "./motion";
 import { installRoutes, routeStyle } from "../v3/routes";
 import { installInteractions, reactionStyle } from "./interaction";
@@ -23,6 +24,7 @@ function installPlayer(
   mount: typeof stageMotion,
   reactions: typeof installInteractions,
   routes: typeof installRoutes,
+  atlas: typeof installAtlas,
 ) {
   const el = (id: string) => doc.getElementById(id)!;
   const slides = Array.from(doc.querySelectorAll<HTMLElement>(".sheet"));
@@ -225,6 +227,7 @@ function installPlayer(
   const canAnimate = () => !reduce && !prefersReduced && !doc.hidden;
   const entrance = mount(doc, engine, () => canAnimate() && !reading);
   const stopEntry = entrance.stop;
+  atlas(doc, stopEntry, entries);
   const graph = routes(doc, stopEntry);
   const resetParts = reactions(doc, canAnimate, stopEntry);
   const resetReactions = () => {
@@ -428,6 +431,57 @@ function installPlayer(
       hidden.checked = entry.hidden;
       direction.value = entry.current.direction ?? "LR";
       el("orient").hidden = !entry.original.direction;
+      const vis = entry.visual;
+      el("visual-editor").hidden = !vis;
+      if (vis) {
+        const set = (
+          e: HTMLSelectElement,
+          values: string[][],
+          current: string,
+        ) => {
+          e.replaceChildren();
+          for (const [value, label] of values) {
+            const o = doc.createElement("option");
+            o.value = value;
+            o.textContent = label;
+            e.append(o);
+          }
+          e.value = current;
+        };
+        set(
+          el("vkind") as HTMLSelectElement,
+          [
+            ["", "자동 선택"],
+            ...Object.entries(vis.names).map(([k, title]) => [
+              k,
+              (vis.options.includes(k) ? "✓ " : "") + title + " · " + k,
+            ]),
+          ],
+          vis.patch.kind ?? "",
+        );
+        set(
+          el("vfocus") as HTMLSelectElement,
+          [
+            ["", "자동 강조"],
+            ...entry.current.labels.map((s, i) => [
+              String(i),
+              s + " · " + (i + 1),
+            ]),
+          ],
+          String(vis.patch.focus ?? ""),
+        );
+        const root = el("vfields");
+        root.replaceChildren();
+        (el("unlink") as HTMLInputElement).checked = false;
+        for (const [j, h] of vis.head.entries()) {
+          const field = doc.createElement("label");
+          field.textContent = h + " ";
+          const input = doc.createElement("select");
+          set(input, Object.entries(vis.roleNames), vis.defaults[j]);
+          field.append(input);
+          root.append(field);
+        }
+      }
       labels.replaceChildren();
       for (const [i, value] of entry.current.labels.entries()) {
         const field = doc.createElement("input");
@@ -486,9 +540,29 @@ function installPlayer(
     };
     el("close-editor").onclick = () => editor.close();
     function send(reset: boolean) {
+      const vis = entries[Number(select.value)].visual;
+      const channels = Array.from(
+        el("vfields").querySelectorAll("select"),
+        (e) => e.value,
+      );
+      const focus = (el("vfocus") as HTMLSelectElement).value;
       const patch = reset
         ? null
         : {
+            ...(vis
+              ? {
+                  kind: (el("vkind") as HTMLSelectElement).value || undefined,
+                  focus: focus === "" ? undefined : Number(focus),
+                  channels:
+                    vis.patch.channels ||
+                    channels.some((v, j) => v !== vis.defaults[j])
+                      ? channels
+                      : undefined,
+                  links: (el("unlink") as HTMLInputElement).checked
+                    ? []
+                    : vis.patch.links,
+                }
+              : {}),
             hidden: hidden.checked,
             direction: direction.value,
             labels: Array.from(labels.querySelectorAll("input"), (field) =>
@@ -716,7 +790,7 @@ export function player(
 <button id="close-editor" aria-label="닫기">×</button><h2>도식 편집</h2>
 <p>이 노트의 그림에만 적용됩니다. 마크다운 원문은 그대로 둡니다.</p>
 <select id="which" aria-label="그림 선택"></select><label id="orient">방향 <select id="direction"><option value="LR">가로</option><option value="TD">세로</option></select></label>
-<div id="labels"></div>
+<div id="visual-editor" hidden><label>차트 <select id="vkind"></select></label><label>강조 <select id="vfocus"></select></label><details><summary>열 역할</summary><div id="vfields"></div></details><label><input type="checkbox" id="unlink"> 저장된 연결 해제</label></div><div id="labels"></div>
 <label><input type="checkbox" id="hide-chart"> 이 도식 숨기기</label>
 <div id="custom-code"><label><input type="checkbox" id="manual"> Mermaid 코드로 직접 편집</label>
 <textarea id="source" rows="8" aria-label="Mermaid" spellcheck="false"></textarea></div>
@@ -738,6 +812,9 @@ body[data-brand="bloom"] #fx i{background:linear-gradient(90deg,#ffbf56,#ff3581)
 @media(prefers-reduced-motion:reduce){.entry-fx,#fx{display:none!important}}
 .slide>.sheet{transform-origin:0 0;transform:scale(var(--scale))}
 #stage:not(.reading){display:flex;align-items:safe center}
+/* The scaled sheet still has a 1920px layout box. Keep focus and scrollIntoView
+   from panning a presentation frame while an entry effect reveals its target. */
+#stage:not(.reading)>.slide{overflow:clip}
 .reading .slide{margin-bottom:14px}
 button,input{font:inherit;color:inherit;border:0;background:#202b40;border-radius:12px;padding:10px 14px;cursor:pointer}
 button:disabled{opacity:.45}button:hover:not(:disabled){background:#3a4e70}
@@ -789,12 +866,12 @@ body.active #index[open]{animation:asu-menu .28s ease-out}
 @media(max-width:760px){#dock #jump-hint{display:none}}
 @media(prefers-reduced-motion:reduce){#tray,#sections button:before{transition:none}}
 @media(max-width:600px){#tray{gap:1px;border-radius:15px}#tray button{padding:9px;font-size:13px}button{font-size:13px;padding:9px}#keys{display:none}}
-${hiddenRails}${reactionStyle}${routeStyle}
+${hiddenRails}${reactionStyle}${routeStyle}${atlasSkin}
 ${entries ? directStyle : ""}</style></head><body>${entries ? directMarkup(actions, bases) : ""}
 <main id="stage" tabindex="-1">${pages.map((p, i) => `<div class="slide" data-title="${escape(p.title)}" ${i ? "hidden" : ""}>${p.html}</div>`).join("")}</main>
 <nav id="dock" aria-label="Presentation"><div id="sections" aria-label="Sections"></div><div id="jump-hint" aria-hidden="true"></div><div id="tray"><button id="prev" aria-label="Previous">←</button><span id="count" aria-live="polite"></span><button id="next" aria-label="Next">→</button><button id="find">Search</button><button id="read" title="읽기 / 발표">Read</button>${composition ? '<button id="compose-layout" title="이렇게 배치한 이유">구성</button>' : ""}<button id="fit" title="너비 / 화면 맞춤">Width</button>${editor ? '<button id="edit">도식 편집</button>' : ""}<button id="fs" aria-label="Fullscreen">⛶</button><button id="replay" title="이 장의 동작 다시 재생" aria-label="동작 다시 재생">↻</button><button id="keys" aria-label="Keyboard shortcuts">?</button><button id="pin" aria-pressed="false">고정</button></div></nav>
 ${editor}${composition}<dialog id="index" aria-label="Search"><button aria-label="Close">×</button><input id="query" aria-label="Search slides" autocomplete="off" placeholder="제목, 본문, 페이지 번호"><div id="results"></div></dialog>
 <dialog id="zoom" aria-label="Zoom"><button aria-label="Close">×</button><button id="minus">−</button> <button id="plus">+</button><div id="pan"><div id="picture"></div></div></dialog>
 <dialog id="help" aria-label="Keyboard shortcuts"><button aria-label="Close">×</button><h2>키보드</h2><p>흐름도에 초점을 두고 ↑ ↓ 노드 탐색 · Enter 확대 · 확대 후 노드를 누르면 고정</p><p>다음 장&emsp;→ ↓ N PageDown Space</p><p>이전 장&emsp;← ↑ P PageUp Shift + Space</p><p>처음과 끝&emsp;Home / End</p><p>검색&emsp;/&emsp;&emsp;전체 화면&emsp;F&emsp;&emsp;닫기&emsp;Esc</p></dialog><div aria-hidden="true" id="fx"></div>
-<script>(${installPlayer.toString()})(document,${settings},(${motionEngine.toString()})(),(${stageMotion.toString()}),(${installInteractions.toString()}),(${installRoutes.toString()}));${entries ? directScript() : ""}</script></body></html>`;
+<script>(${installPlayer.toString()})(document,${settings},(${motionEngine.toString()})(),(${stageMotion.toString()}),(${installInteractions.toString()}),(${installRoutes.toString()}),(${installAtlas.toString()}));${entries ? directScript() : ""}</script></body></html>`;
 }

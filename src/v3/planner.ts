@@ -21,6 +21,12 @@ export interface LayoutDecision {
   capacity: number;
 }
 export interface LayoutPlan {
+  sequence?: import("./fit").Sequence;
+  representation?: {
+    mode: "text" | "visual" | "paired";
+    reason: string;
+    references: string[];
+  };
   groupId: string;
   /** Source blocks composing this run, including continued paragraphs. */
   sourceIds: string[];

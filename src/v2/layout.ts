@@ -6,6 +6,8 @@ import {
   arrangements,
   discourse,
   metricTable,
+  compareInProse,
+  percentAxis,
   panel,
   shapeText,
   validGeometry,
@@ -29,8 +31,68 @@ import { semanticPretextEngine } from "../measurement/PretextMeasurementEngine";
 import type { AchmageSettings } from "../settings";
 import type { Design, FrameKind } from "./presets";
 import { type Block, type Group, plain, escape } from "./source";
-import { chart, diagrams } from "./figures";
+import { diagrams } from "./figures";
+import { documentEvidence, echoed, representation } from "../v3/representation";
+import { measure, settle, type Sequence, type Surface } from "../v3/fit";
+import { portfolio, registers, balanceStrip, periodMap } from "../v3/folio";
+import { prepareCharts, panelHtml } from "../v3/panels";
 
+function rangeChart(
+  axis: NonNullable<import("../v3/composition").Observation["axis"]>,
+  b: Extract<Block, { kind: "table" }>,
+  axisId: string,
+  lo: number,
+  hi: number,
+  report: string,
+) {
+  const traces = axis.indices
+    .map((j, l) => {
+      const x = 252 + (338 * (axis.values[l] - lo)) / (hi - lo),
+        y = 36 + l * 54;
+      return (
+        '<g data-vm="' +
+        l +
+        '" data-vr="' +
+        axisId +
+        '-0" data-vc="' +
+        j +
+        '" data-vx="' +
+        x +
+        '" data-vy="' +
+        y +
+        '" data-ve="tip" data-vl="' +
+        escape(plain(b.head[j]) + " · " + plain(b.rows[0][j])) +
+        '"><text x="15" y="' +
+        (y + 9) +
+        '">' +
+        escape(plain(b.head[j])) +
+        '</text><path d="M252 ' +
+        y +
+        'H590" stroke="var(--border)" stroke-width="6"/><circle cx="' +
+        x +
+        '" cy="' +
+        y +
+        '" r="10" fill="' +
+        (j === axis.focus ? "var(--accent)" : "var(--key)") +
+        '"/><text x="794" text-anchor="end" y="' +
+        (y + 9) +
+        '">' +
+        escape(plain(b.rows[0][j])) +
+        "</text></g>"
+      );
+    })
+    .join("");
+  const chart =
+    '<figure class="chart viz" data-viz="metric:range" tabindex="0" aria-label="' +
+    escape(report) +
+    '"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 ' +
+    (axis.indices.length * 54 + 15) +
+    '" fill="var(--ink)" font-size="28" font-weight="660">' +
+    traces +
+    "</svg></figure>";
+
+  return chart;
+}
 export interface Page {
   key: string;
   chapter: number;
@@ -66,7 +128,7 @@ function inBounds(area: HTMLElement) {
     return false;
   for (const el of Array.from(
     area.querySelectorAll<HTMLElement>(
-      ":scope > *, .item, td, th, .bar, pre, img, math, .diagram, .composition>*,.composition p,.discourse>*,.field-matrix>div,.comparison-notes>div,.comparison-notes li,.atlas-guide>*,.coverage>*,.guide-items>*",
+      ":scope > *, .item, td, th, .bar, pre, img, math, .diagram, .composition>*,.composition p,.discourse>*,.field-matrix>div,.comparison-notes>div,.comparison-notes li,.atlas-guide>*,.coverage>*,.guide-items>*,.atlas-stack>*,.atlas-report>*,.report-copy>*,.report-figure>*,.viz,.viz-grid,.viz>svg",
     ),
   )) {
     const r = el.getBoundingClientRect();
@@ -135,6 +197,7 @@ export async function paginate(
     ]);
     await doc.fonts.ready;
     const pages: Page[] = [];
+    const links = cache?.references ?? documentEvidence(groups);
     let chapter = 0;
     const measured = new Map<string, number>();
     function width(html: string) {
@@ -177,6 +240,20 @@ export async function paginate(
         continue;
       }
       if (cache) cache.stats.measured++;
+      const choices = new Map(
+        g.blocks.map((b, j) => [
+          b,
+          representation(
+            b,
+            g.blocks[j + 1],
+            policy.pref,
+            s.autoDiagrams !== false,
+            s.autoChart !== false,
+          ),
+        ]),
+      );
+      let sequencePlan: Sequence | undefined;
+      let refs: string[] = [];
       const reserve = Math.max(0, Math.min(d.height * 0.4, shrink[group] ?? 0));
       const areaHeight = Math.floor(d.height - reserve);
       const root = fragment(
@@ -268,7 +345,32 @@ export async function paginate(
             (el) => Number(el.getAttribute("data-row")!.split("-").pop()),
           );
           const to = last + (content.querySelector(".table-note") ? 1 : 0);
+          const selected = g.blocks
+            .slice(firstBlock, to + 1)
+            .map((b) => choices.get(b)!);
+          const diagram = content.querySelector(
+            ".diagram,.chart,.viz,.registry,.clusters,.field-matrix,.extent,.accounts,.sampling",
+          );
+          const mode = diagram
+            ? content.querySelector(
+                "table,.evidence,.brief,.path-label,.flow-set,.accounts,.sampling",
+              )
+              ? "paired"
+              : "visual"
+            : "text";
+          const intent = selected.find((v) => v.mode === mode) ?? selected[0];
           plan = {
+            sequence: sequencePlan,
+            representation: {
+              mode,
+              reason:
+                sequencePlan ||
+                refs.length ||
+                content.querySelector(".accounts,.sampling,.registry")
+                  ? decision.rule
+                  : (intent?.reason ?? decision.rule),
+              references: refs,
+            },
             rowRange: rows.length
               ? [rows[0], rows[rows.length - 1]]
               : undefined,
@@ -282,6 +384,8 @@ export async function paginate(
             decision: { ...decision, grammar, height, capacity: areaHeight },
           };
           decision = emptyDecision(policy);
+          sequencePlan = undefined;
+          refs = [];
         }
         pages.push({
           plan,
@@ -462,6 +566,48 @@ export async function paginate(
         );
       }
       function list(b: Extract<Block, { kind: "list" }>) {
+        if (
+          modern &&
+          b.branches &&
+          b.start === null &&
+          density !== "sparse" &&
+          !held &&
+          !policy.pref.alternate &&
+          !policy.pref.pinned &&
+          s.tier2Layouts
+        ) {
+          const proof = links[group][activeBlock];
+          const candidates = registers(
+            b.branches,
+            policy.pref.hideAuto ? {} : proof,
+          );
+          let winner: { html: string; score: number; cols: number } | undefined;
+          for (const c of candidates) {
+            decision.considered++;
+            decision.measured++;
+            const html = pending + c.html;
+            if (!trial(html)) continue;
+            const m = measure(area, "lanes", c.prior);
+            if (typeof m !== "string" && (!winner || m.score > winner.score))
+              winner = { html, score: m.score, cols: c.cols };
+            else if (typeof m === "string") decision.rejected.push(m);
+          }
+          if (winner) {
+            refs = policy.pref.hideAuto
+              ? []
+              : [...new Set(proof.subtotals?.map((s) => s.ref))];
+            decision.rule =
+              "상위 그룹별 " +
+              b.branches.map((l) => l.children.length).join("·") +
+              "개 · " +
+              winner.cols +
+              "열 가변 행" +
+              (refs.length ? " · 하위 금액과 기관별 편성액 일치" : "");
+            commit(winner.html);
+            pending = "";
+            return;
+          }
+        }
         if (
           modern &&
           density !== "sparse" &&
@@ -743,6 +889,7 @@ export async function paginate(
         b: Extract<Block, { kind: "table" }>,
         id: string,
         after?: Block,
+        leadList?: Extract<Block, { kind: "list" }>,
       ) {
         const count = b.head.length;
         // Column widths are pinned for EVERY continuation of a given panel.
@@ -761,13 +908,26 @@ export async function paginate(
           while (cols.length < cap && i < count) cols.push(i++);
           panels.push(cols);
         }
-        let graph =
+        const prepared =
+          (!modern || choices.get(b)?.mode === "paired") &&
           !policy.pref.hideAuto &&
           s.autoChart !== false &&
           (modern ||
             !b.rows.some((r) => /(?:백만원|톤)$/.test(plain(r[1] ?? ""))))
-            ? chart(b.head, b.rows, id)
-            : "";
+            ? await prepareCharts(
+                b,
+                id,
+                book,
+                g.heading,
+                pages.length,
+                policy.pref.density ?? s.density ?? "adaptive",
+                !modern,
+              )
+            : undefined;
+        let graph = prepared?.candidates.length
+          ? panelHtml(prepared.candidates)
+          : "";
+        if (prepared?.why.length) decision.rule = prepared.why.join(" · ");
         const canJoin =
           modern &&
           density !== "sparse" &&
@@ -782,20 +942,6 @@ export async function paginate(
             : "";
         if ((graph && !canJoin) || (!modern && panels.length > 1))
           carryHeading();
-        if (graph) {
-          const entry = await book.add(
-            { family: "bar", labels: b.rows.map((r) => plain(r[0])) },
-            g.heading,
-            JSON.stringify({ kind: b.kind, head: b.head, rows: b.rows }),
-            pages.length,
-          );
-          graph = entry.hidden
-            ? ""
-            : chart(b.head, b.rows, id, entry.current.labels).replace(
-                "<figure ",
-                '<figure data-figure="' + entry.key + '" ',
-              );
-        }
         for (let panel = 0; panel < panels.length; panel++) {
           const cols = panels[panel];
           const sum = cols.reduce((a, i) => a + widths[i], 0);
@@ -836,7 +982,9 @@ export async function paginate(
               )
               .join("");
             return (
-              '<table data-panel="' +
+              "<table" +
+              (prepared?.tag ?? "") +
+              ' data-panel="' +
               panel +
               '"><colgroup>' +
               col +
@@ -847,6 +995,208 @@ export async function paginate(
               "</tbody></table>"
             );
           };
+          // Measure the composite before consuming the table, list, or adjacent diagram.
+          // Empty/rejected candidates must never advance edit ordinals.
+          if (
+            modern &&
+            density !== "sparse" &&
+            !policy.pref.alternate &&
+            panels.length === 1 &&
+            b.rows.length <= 18 &&
+            !held &&
+            !panel
+          ) {
+            const figs = prepared?.candidates ?? [];
+            const ref = prepared?.entry;
+            const tab = markup(0, b.rows.length);
+            const adjacent =
+              after?.kind === "code" &&
+              ["mermaid", "pele"].includes(after.lang);
+            const items =
+              leadList ?? (after?.kind === "list" ? after : undefined);
+            const cards =
+              items &&
+              !items.branches &&
+              items.items.length >= 2 &&
+              items.items.length <= 12
+                ? '<div class="atlas-cards" style="--ac:' +
+                  (items.items.length > 6 ? 3 : 2) +
+                  '">' +
+                  items.items
+                    .map(
+                      (z, j) =>
+                        '<div class="item">' +
+                        (items.start == null ? "" : items.start + j + ". ") +
+                        z +
+                        "</div>",
+                    )
+                    .join("") +
+                  "</div>"
+                : "";
+            let diagram = "";
+            const preview = book.trial();
+            if (adjacent && after.kind === "code") {
+              const next = await preview.add(
+                { family: "mermaid", code: after.text, labels: [] },
+                g.heading,
+                after.text,
+                pages.length,
+              );
+              try {
+                const pics = next.hidden
+                  ? []
+                  : diagrams(
+                      next.source,
+                      id + "z",
+                      d.font,
+                      d.base,
+                      875,
+                      figs.length ? 423 : 780,
+                    );
+                if (pics.length === 1)
+                  diagram = pics[0].html.replace(
+                    "<figure ",
+                    '<figure data-figure="' + next.key + '" ',
+                  );
+              } catch {
+                diagram = "";
+              }
+            }
+            if (
+              (cards || diagram || figs.length >= 2) &&
+              (!leadList || cards) &&
+              (figs.length || diagram || cards)
+            ) {
+              const stack = (parts: string[]) =>
+                '<div class="atlas-stack">' + parts.join("") + "</div>";
+              const candidates: {
+                html: string;
+                use: number;
+                score: number;
+                why: string;
+              }[] = [];
+              const max = Math.min(figs.length, diagram ? 1 : 3);
+              for (let use = max; use >= Math.max(0, max - 1); use--) {
+                if (!use && figs.length) continue;
+                const charts = figs.slice(0, use),
+                  matched = charts.every((z) =>
+                    z.includes('class="chart viz"'),
+                  );
+                const side = [
+                  ...(leadList ? [cards, tab] : [tab, cards]),
+                ].filter(Boolean);
+                if (use === 3 && matched) side.push(charts.pop()!);
+                const other = [...charts, diagram].filter(Boolean);
+                if (!other.length && cards) {
+                  side.splice(0, side.length, leadList ? cards : tab);
+                  other.push(leadList ? tab : cards);
+                }
+                if (!other.length) continue;
+                for (const ratio of [0.5, 0.46, 0.55, 0.41]) {
+                  const html =
+                    pending +
+                    '<article class="atlas-board" data-grammar="evidence-board" style="--cols:minmax(0,' +
+                    ratio +
+                    "fr) minmax(0," +
+                    (1 - ratio) +
+                    'fr)">' +
+                    stack(side) +
+                    stack(other) +
+                    "</article>";
+                  if (!trial(html)) continue;
+                  const stacks = Array.from(
+                    area.querySelectorAll<HTMLElement>(".atlas-stack"),
+                  );
+                  const graphs = Array.from(
+                    area.querySelectorAll<SVGSVGElement>(".atlas-board svg"),
+                  );
+                  if (
+                    stacks.some(
+                      (s) =>
+                        s.scrollHeight > s.clientHeight + 1 ||
+                        s.scrollWidth > s.clientWidth + 1,
+                    ) ||
+                    graphs.some((s) => {
+                      const r = s.getBoundingClientRect(),
+                        vb = s.viewBox.baseVal;
+                      const min = s.closest(".viz")
+                        ? Math.max(15.5, d.base * 0.51)
+                        : Math.max(17, d.base * 0.61);
+                      return (
+                        r.height < 190 ||
+                        Math.min(r.width / vb.width, r.height / vb.height) *
+                          (s.closest(".viz") ? 19 : d.base * 0.85) <
+                          min - 0.5
+                      );
+                    })
+                  )
+                    continue;
+                  const occupied = measure(area, "panel");
+                  if (typeof occupied === "string") {
+                    decision.rejected.push("조합 · " + occupied);
+                    continue;
+                  }
+                  const score =
+                    use * 155 +
+                    occupied.score -
+                    Math.round(Math.abs(ratio - 0.5) * 1000) -
+                    graphs.reduce((s, svg) => {
+                      const r = svg.getBoundingClientRect();
+                      return (
+                        s +
+                        Math.round(
+                          Math.abs(
+                            r.width / r.height -
+                              svg.viewBox.baseVal.width /
+                                svg.viewBox.baseVal.height,
+                          ) * 100,
+                        )
+                      );
+                    }, 0);
+                  candidates.push({
+                    html,
+                    score,
+                    use,
+                    why: [
+                      cards ? "목록과 원표" : "원표",
+                      ...(prepared?.why.slice(0, use) ?? []),
+                      diagram ? "인접 도식" : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" · "),
+                  });
+                }
+              }
+              const best = candidates.sort((a, b) => b.score - a.score)[0];
+              if (best) {
+                decision.rule = best.why;
+                decision.considered =
+                  (prepared?.considered ?? 0) + candidates.length;
+                decision.measured = 4 * Math.min(2, max || 1);
+                const take = !!diagram || (!leadList && !!cards);
+                if (take) through++;
+                if (diagram) book.accept(preview);
+                if (ref) ref.page = pages.length;
+                commit(best.html, "chart");
+                pending = "";
+                held = "";
+                return take;
+              }
+            }
+          }
+          if (leadList) {
+            list(leadList);
+            carryHeading();
+            leadList = undefined;
+            firstBlock = activeBlock;
+          }
+          if (
+            graph &&
+            prepared &&
+            prepared.candidates.length > 1 &&
+            b.rows.length < 19
+          )
+            graph = prepared.candidates[0];
           if (
             modern &&
             !panel &&
@@ -855,9 +1205,35 @@ export async function paginate(
               b.rows.length > 18 ||
               (b.rows.length > 4 && !trial(markup(0, b.rows.length))))
           ) {
-            const guide = policy.pref.alternate
-              ? undefined
-              : tableGuide(b, plain, escape);
+            const extra =
+              density !== "sparse" &&
+              choices.get(b)?.mode === "paired" &&
+              !policy.pref.alternate &&
+              !policy.pref.pinned &&
+              !reserve;
+            const budget = extra ? balanceStrip(b) : undefined;
+            const values = extra ? periodMap(b, id) : undefined;
+            const detailed =
+              values ??
+              (budget
+                ? {
+                    ...budget,
+                    html:
+                      '<article class="atlas-board fiscal" data-grammar="directory">' +
+                      budget.html +
+                      "</article>",
+                  }
+                : undefined);
+            const eligible =
+              detailed &&
+              !/<(?:table|pre)|class="tiles/.test(held) &&
+              trial(held + pending + detailed.html) &&
+              typeof measure(area, "guide") !== "string";
+            const guide = eligible
+              ? detailed
+              : policy.pref.alternate
+                ? undefined
+                : tableGuide(b, plain, escape);
             const showGuide =
               guide &&
               trial(guide.html) &&
@@ -898,6 +1274,36 @@ export async function paginate(
                 : "";
             if (b.rows.length <= 18) {
               const data = markup(0, b.rows.length);
+              if (
+                totalRule &&
+                density !== "sparse" &&
+                !policy.pref.pinned &&
+                !reserve &&
+                !footer &&
+                choices.get(b)?.mode === "paired" &&
+                !/<(?:table|pre)|class="tiles/.test(held)
+              ) {
+                const balance = balanceStrip(b);
+                if (balance) {
+                  const html =
+                    held +
+                    pending +
+                    '<article class="atlas-board fiscal" data-grammar="total-row">' +
+                    balance.html +
+                    data.replace("<table ", '<table class="summary-table" ') +
+                    "</article>";
+                  if (
+                    trial(html) &&
+                    typeof measure(area, "total") !== "string"
+                  ) {
+                    decision.rule = balance.rule;
+                    decision.considered = decision.measured = 1;
+                    commit(html, "dense");
+                    held = pending = "";
+                    return false;
+                  }
+                }
+              }
               // If the whole group cannot fit, retry with the trailing
               // heading separated from preceding content before paginating.
               const allowPreface =
@@ -953,7 +1359,7 @@ export async function paginate(
             }
             carryHeading();
           }
-          if (graph && canJoin) {
+          if (graph && canJoin && panels.length === 1 && b.rows.length <= 18) {
             const joined =
               '<article class="chart-context" data-grammar="chart-context"><div class="chart-copy">' +
               held +
@@ -963,14 +1369,16 @@ export async function paginate(
               graph +
               "</div></article>";
             if (trial(joined)) {
-              decision.rule = "앞 문단과 인접한 2열 수치 표 · 원표와 막대";
+              decision.rule =
+                "앞 문단과 인접한 " +
+                (prepared?.why.join(" · ") || "원표와 차트");
               commit(joined, "chart");
               held = pending = "";
               return;
             }
             carryHeading();
           }
-          if (graph) {
+          if (graph && panels.length === 1 && b.rows.length <= 18) {
             const pair =
               pending +
               '<div class="pair">' +
@@ -1019,8 +1427,13 @@ export async function paginate(
           );
         }
         if (graph) {
-          if (trial(graph)) commit(graph, "chart");
-          else {
+          if (trial(graph)) {
+            if (prepared) prepared.entry.page = pages.length;
+            commit(graph, "chart");
+          } else if (prepared && graph.includes("viz")) {
+            for (const chart of prepared.candidates)
+              if (trial(chart)) commit(chart, "chart");
+          } else {
             const parts = Array.from(
               fragment(doc, graph).querySelectorAll(".bar"),
               (e) => e.outerHTML,
@@ -1048,7 +1461,7 @@ export async function paginate(
           /<(?:code|a)\b/.test(b.html)
         )
           return;
-        return inferDiagram(plain(b.html));
+        return modern ? choices.get(b)?.spec : inferDiagram(plain(b.html));
       }
       async function illustrate(
         b: Extract<Block, { kind: "flow" }>,
@@ -1154,6 +1567,18 @@ export async function paginate(
         // second flowchart simply because its caption contains arrows.
         const figure = linked ? fence.node?.observation : undefined;
         if (!axis && !figure) return 0;
+        const proof = links[group][to];
+        const echo = axis && echoed(axis, parts.map(plain));
+        const combine =
+          (parts.length === 3 || !!proof.budget || !!proof.peers) &&
+          !!figure?.shape &&
+          !policy.pref.pinned &&
+          !reserve &&
+          (density === "dense" ||
+            (density === "adaptive" &&
+              echo &&
+              figure.shape !== "dialogue" &&
+              (figure.shape !== "decision" || percentAxis(axis))));
         const proposed = arrangements(
           figure,
           axis,
@@ -1181,6 +1606,231 @@ export async function paginate(
             axis.unit +
             ")"
           : "";
+        // A numeric comparison is independent of a Mermaid fence. If a
+        // paragraph explicitly repeats both measurements, its own evidence
+        // can be paired with the raw row even in an ordinary unmarked note.
+        if (
+          axis &&
+          !figure &&
+          echo &&
+          choices.get(b)?.mode === "paired" &&
+          density !== "sparse" &&
+          !reserve &&
+          !policy.pref.pinned &&
+          !policy.pref.alternate &&
+          axis.indices.length <= 4
+        ) {
+          const lo = percentAxis(axis) ? 0 : Math.min(...axis.values),
+            hi = percentAxis(axis) ? 100 : Math.max(...axis.values);
+          if (hi > lo) {
+            const chart = rangeChart(axis, b, blockId(to), lo, hi, report);
+            const variants = portfolio(
+              parts,
+              chart,
+              "",
+              "",
+              tbl,
+              "metric",
+              proof,
+              plain(b.head[axis.focus]),
+              plain(b.rows[0][axis.focus]),
+            );
+            const alternatives: Surface[] = [];
+            for (const v of variants) {
+              const test = trial(pending + v.html)
+                ? measure(area, v.frame, 0)
+                : "안전 영역";
+              if (typeof test === "string") why.push(v.frame + " · " + test);
+              else alternatives.push(test);
+            }
+            alternatives.sort(
+              (a, b) => b.score - a.score || (a.frame < b.frame ? -1 : 1),
+            );
+            if (alternatives.length) {
+              decision.rule =
+                report + " · 본문에 명시된 기준과 관측값을 원표 옆에 표시";
+              refs = proof.budget?.refs ?? [];
+              sequencePlan = {
+                alternatives,
+                reason: decision.rule,
+                schema: proof.peers ?? b.head.map(plain).join("/"),
+                role: "metric",
+              };
+              decision.considered = decision.measured = variants.length;
+              decision.rejected = why;
+              through = to;
+              commit(
+                pending +
+                  variants.find((v) => v.frame === alternatives[0].frame)!.html,
+                "chart",
+              );
+              pending = "";
+              return through - start + 1;
+            }
+          }
+        }
+        // Co-locate original evidence, the observed range and its procedure. The
+        // quantitative axis comes from the table, never from a diagram's geometry.
+        if (
+          (combine ||
+            density === "dense" ||
+            (density === "adaptive" &&
+              compareInProse(axis, parts.map(plain)))) &&
+          (figure?.shape !== "dialogue" || combine) &&
+          choices.get(b)?.mode === "paired" &&
+          axis &&
+          linked &&
+          caption.kind === "flow" &&
+          fence.kind === "code" &&
+          parts.length >= 2 &&
+          parts.length <= 4 &&
+          !policy.pref.alternate &&
+          !policy.pref.hideAuto &&
+          s.autoChart !== false
+        ) {
+          const nextBook = book.trial(),
+            entry = await nextBook.add(
+              { family: "mermaid", code: fence.text, labels: [] },
+              g.heading,
+              fence.text,
+              pages.length,
+            );
+          const bounded = percentAxis(axis);
+          const lo = bounded ? 0 : Math.min(...axis.values),
+            hi = bounded ? 100 : Math.max(...axis.values);
+          const axisId = blockId(to);
+          if (!entry.hidden && hi > lo && axis.indices.length <= 4) {
+            const chart = rangeChart(axis, b, axisId, lo, hi, report);
+            let pics: ReturnType<typeof diagrams> = [];
+            try {
+              pics = diagrams(
+                entry.source,
+                blockId(to + 2),
+                d.font,
+                d.base,
+                combine ? 1070 : 865,
+                combine ? 680 : 348,
+              );
+            } catch {
+              pics = [];
+            }
+            if (pics.length === 1) {
+              const pic = pics[0].html.replace(
+                "<figure ",
+                '<figure data-figure="' + entry.key + '" ',
+              );
+              if (combine && figure?.shape && !entry.custom) {
+                const alternatives: Surface[] = [];
+                const variants = portfolio(
+                  parts,
+                  chart,
+                  caption.html,
+                  pic,
+                  tbl,
+                  figure.shape,
+                  proof,
+                  plain(b.head[axis.focus]),
+                  plain(b.rows[0][axis.focus]),
+                );
+                for (const v of variants) {
+                  const result = trial(pending + v.html)
+                    ? measure(area, v.frame, v.prior)
+                    : "안전 영역";
+                  if (typeof result === "string")
+                    why.push(v.frame + " · " + result);
+                  else alternatives.push(result);
+                }
+                alternatives.sort(
+                  (a, b) => b.score - a.score || (a.frame < b.frame ? -1 : 1),
+                );
+                if (alternatives.length) {
+                  decision.considered = decision.measured = variants.length;
+                  decision.rejected = why;
+                  refs = proof.budget?.refs ?? [];
+                  decision.rule = [
+                    report,
+                    echo ? "본문과 기준·관측값 일치" : "원표 근거",
+                    shapeText[figure.shape],
+                    proof.budget
+                      ? "관리번호·기관·사업명과 예산 원장 대조"
+                      : proof.conflict
+                        ? "원거리 근거 불일치 · 연결 보류"
+                        : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ");
+                  sequencePlan = {
+                    alternatives,
+                    reason: decision.rule,
+                    schema: proof.peers ?? "",
+                    role: figure.shape,
+                  };
+                  through = to + 2;
+                  commit(
+                    pending +
+                      variants.find((v) => v.frame === alternatives[0].frame)!
+                        .html,
+                    "chart",
+                  );
+                  book.accept(nextBook);
+                  pending = "";
+                  return through - start + 1;
+                }
+              }
+              const body =
+                pending +
+                '<article class="atlas-board atlas-report" data-grammar="report-board" data-shape="' +
+                (figure?.shape ?? "") +
+                '" data-passages="' +
+                parts.length +
+                '"><div class="report-copy">' +
+                parts.map((p) => "<div>" + p + "</div>").join("") +
+                '</div><div class="report-figure">' +
+                chart +
+                '<div class="path-label">' +
+                caption.html +
+                "</div>" +
+                pic +
+                "</div>" +
+                tbl +
+                "</article>";
+              if (
+                !combine &&
+                trial(body) &&
+                Array.from(
+                  area.querySelectorAll<HTMLElement>(".atlas-report>*"),
+                ).every((e) => e.scrollHeight <= e.clientHeight + 1) &&
+                Array.from(
+                  area.querySelectorAll<SVGSVGElement>(".atlas-report svg"),
+                ).every((e) => {
+                  const r = e.getBoundingClientRect(),
+                    v = e.viewBox.baseVal;
+                  return (
+                    Math.min(r.width / v.width, r.height / v.height) *
+                      Math.min(28, d.base * 0.85) >=
+                    16
+                  );
+                })
+              ) {
+                decision.considered = proposed.length + 1;
+                decision.measured = 1;
+                decision.rule =
+                  report +
+                  " · 설명 " +
+                  parts.length +
+                  "개 · " +
+                  (bounded ? "0~100% 척도" : "관측 범위") +
+                  "와 절차 병치" +
+                  (density === "adaptive" ? " · 본문에 기준·관측값 일치" : "");
+                through = to + 2;
+                commit(body, "chart");
+                book.accept(nextBook);
+                pending = "";
+                return through - start + 1;
+              }
+            }
+          }
+        }
         for (const choice of proposed.slice(0, 8)) {
           const { name } = choice;
           let pic = "",
@@ -1384,6 +2034,34 @@ export async function paginate(
         activeBlock = through = i;
         if (!held && !pending.includes('class="evidence"')) firstBlock = i;
         const id = blockId(i);
+        const nextBlock = g.blocks[i + 1];
+        if (
+          modern &&
+          !held &&
+          density !== "sparse" &&
+          !policy.pref.alternate &&
+          b.kind === "list" &&
+          !b.branches &&
+          b.items.length >= 2 &&
+          b.items.length <= 12 &&
+          nextBlock?.kind === "table" &&
+          nextBlock.rows.length <= 15 &&
+          nextBlock.head.length <= 5
+        ) {
+          const before = i;
+          activeBlock = through = ++i;
+          firstBlock = before;
+          if (
+            await table(
+              nextBlock,
+              blockId(i),
+              g.blocks[i + 1]?.kind === "code" ? g.blocks[i + 1] : undefined,
+              b,
+            )
+          )
+            i++;
+          continue;
+        }
         if (b.kind === "table") {
           if (
             await table(
@@ -1695,6 +2373,7 @@ export async function paginate(
       flush(true);
       if (pending) commit(pending);
     }
+    settle(pages);
     return pages;
   } finally {
     probe.remove();

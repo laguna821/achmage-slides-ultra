@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>해온권 2032 · 조판 전후 비교</title>
+<style>
+@font-face{font-family:Pre;src:url(/pretendard.woff2) format("woff2");font-weight:100 900;font-display:swap}
+*{box-sizing:border-box}body{margin:0;background:#f4f6f8;color:#122338;font:16px/1.45 Pre,"Malgun Gothic",sans-serif;word-break:keep-all;letter-spacing:-.015em}
+:root{--main:#075c53;--soft:#d9f1e9;--line:#d9dfe6}
+nav,main{width:min(1880px,95%);margin:auto}nav,header,.bar,.options,.sets,.paths,article>header,.step,.intro,footer{display:flex;align-items:center;gap:12px}
+nav{height:60px;border-bottom:1px solid var(--line);font-weight:600;font-size:14px}nav a:first-child{margin-right:auto;color:#122338;font-weight:780;letter-spacing:-.03em}a{text-decoration:none;color:var(--main)}a:hover{text-decoration:underline}
+main{padding:23px 0 35px}h1,h2,p{margin:0}h1{font-size:clamp(26px,2.42vw,42px);letter-spacing:-.052em;line-height:1.16}.intro{justify-content:space-between;margin-bottom:18px}.intro p{font-size:14px;color:#536478;margin-top:6px}
+.options,.sets{gap:8px;flex-wrap:wrap}.sets{padding:3px;border-radius:12px;background:#e3e9ee;gap:2px}
+button,select,.open{font:inherit;font-weight:600;font-size:14px;letter-spacing:-.015em;cursor:pointer;color:inherit;background:white;border-radius:10px;border:1px solid var(--line);min-height:40px;padding:6px 14px}
+button:hover,select:hover,.open:hover{background:var(--soft);color:var(--main);text-decoration:none}
+button:disabled{opacity:.33;cursor:default}button:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid #2e72c0;outline-offset:2px}
+.sets button{min-height:34px;padding:4px 13px;background:transparent;border:none;color:#526279}
+.sets [aria-pressed=true]{background:white;box-shadow:0 1px 4px #14233320;color:#16273c}
+.bar{flex-wrap:wrap;gap:9px;margin-bottom:18px}.paths{gap:6px;flex-wrap:wrap}.paths button{background:transparent;border:1px solid #ccd5dc;border-radius:22px;min-height:36px;padding:5px 12px;white-space:nowrap;font-weight:550}
+.paths [aria-pressed=true]{color:white;border-color:var(--main);background:var(--main)}#section{max-width:100%;width:268px}
+.stage{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+article{background:white;border:1px solid var(--line);border-radius:16px;min-width:0;overflow:hidden;box-shadow:0 4px 12px #213b5106}
+article:last-child{border-color:color-mix(in srgb,var(--main) 36%,#d4e2eb)}
+article>header{padding:10px 14px;gap:9px}
+h2{font-size:15px;font-weight:750}article:last-child h2{color:var(--main)}
+small{font-size:13px;font-weight:530;color:#607087}.step{margin-left:auto;gap:6px}
+.step button,.open{min-width:33px;min-height:32px;font-size:14px;padding:4px 8px;border-radius:8px;text-align:center}
+.step span{font-variant-numeric:tabular-nums;min-width:48px;text-align:center;font-size:13px}
+iframe{display:block;width:100%;aspect-ratio:16/9;border:0;background:#e7ebf1}
+section.why{display:grid;grid-template-columns:1.1fr 1fr;gap:28px;border-top:1px solid var(--line);padding:19px 2px 6px;margin-top:23px}
+.why h2{font-size:21px;line-height:1.36;letter-spacing:-.04em;margin-bottom:6px}.why p{font-size:15px;color:#475a70;line-height:1.6}
+#chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:7px}#chips span{font-weight:660;background:var(--soft);color:var(--main);padding:4px 9px;border-radius:7px;font-size:13px}
+footer{justify-content:space-between;margin-top:20px;color:#5e7083;font-size:13px}
+@media(max-width:960px){.intro{align-items:start;flex-direction:column;gap:13px}.stage,section.why{grid-template-columns:minmax(0,1fr)}.stage{gap:10px}.why{gap:12px}#section{width:100%}.paths{flex-wrap:nowrap;max-width:100%;overflow:auto;padding:3px 0;scrollbar-width:thin}}
+@media(max-width:590px){nav,main{width:calc(100% - 24px)}nav{height:44px;font-size:12px;gap:10px}main{padding-top:14px}.intro{margin-bottom:8px}h1{font-size:25px}.intro p{font-size:12px;margin-top:4px}.options{width:100%;gap:6px}.sets{flex:1;flex-wrap:nowrap}.sets button{flex:1;white-space:nowrap;padding:4px 7px;font-size:13px}button,select{font-size:13px;padding:4px 8px} .bar{margin-bottom:9px;gap:4px}.bar #section{width:0;flex:1}.bar #align{min-height:36px}.bar .paths{order:3;width:100%;display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:2px;overflow:visible}.paths button{font-size:12px;padding:3px 4px;min-height:32px}#section{min-height:36px}article{border-radius:12px}article>header{gap:7px;padding:6px 9px}.step{gap:4px}.step button,.open{padding:3px 6px;font-size:13px}.step span{min-width:38px}h2{font-size:14px}small{font-size:12px}.why h2{font-size:18px}.why p{font-size:14px}section.why{margin-top:15px;padding-top:15px;gap:13px}footer{align-items:start;flex-direction:column}}
+</style>
+<nav><a href="/">← Achmage Slides Ultra</a><a href="/atlas/">도식 79종</a><a href="/haeon-2032.md" download>가상 원문 ↓</a></nav>
+<main>
+<div class="intro"><div><h1>해온권 2032 · 조판 전후 비교</h1><p>원문 하나로 만든 가상 보고서입니다. 각 화면에서 직접 넘기고 도표를 눌러 보세요.</p></div>
+<div class="options">
+<select id="theme" aria-label="테마"><option value="signature">Signature</option><option value="hallym">Hallym</option><option value="spectrum">Spectrum</option><option value="bloom">Bloom</option></select>
+<div class="sets" role="group" aria-label="슬라이드 밀도"><button data-mode="adaptive">혼합형</button><button data-mode="dense">고밀도</button><button data-mode="sparse">저밀도</button></div></div></div>
+<div class="bar"><select id="section" aria-label="같은 절로 이동"></select><div class="paths" aria-label="주요 비교 장면"></div><button id="align">다시 맞추기</button></div>
+<div class="stage">
+<article><header><h2>개선 전</h2><small></small><div class="step"><button aria-label="이전판 앞 장">←</button><span></span><button aria-label="이전판 다음 장">→</button></div><a class="open" target="_blank" rel="noopener">크게 ↗</a></header><iframe title="개선 전 플레이어" allowfullscreen></iframe></article>
+<article><header><h2>개선 후</h2><small></small><div class="step"><button aria-label="개선판 앞 장">←</button><span></span><button aria-label="개선판 다음 장">→</button></div><a class="open" target="_blank" rel="noopener">크게 ↗</a></header><iframe title="개선 후 플레이어" allowfullscreen></iframe></article>
+</div>
+<section class="why" aria-live="polite"><div><h2 id="headline"></h2><p id="why"></p></div><div><div id="chips"></div><p id="detail"></p></div></section>
+<footer><span id="stat"></span><a href="/atlas/compare.html">세 밀도를 나란히 비교하기 ↗</a></footer>
+</main>
+<script>
+const reports=/*REPORT_DATA*/null;
+const $=s=>document.querySelector(s), all=s=>Array.from(document.querySelectorAll(s)),args=new URLSearchParams(location.search),theme=$("#theme"),section=$("#section");
+let mode=['sparse','adaptive','dense'].includes(args.get("mode"))?args.get("mode"):"dense";
+let current=reports["signature-dense"],key,focusGroup=28;
+if([...theme.options].some(o=>o.value===args.get("theme")))theme.value=args.get("theme");
+const preset=[[28,"사업별 집행"],[4,"기관별 구성"],[3,"예산 요약"],[6,"순서"],[7,"분기"],[8,"대화"],[9,"합류"],[33,"240행"]];
+for(const [g,label] of Object.entries(current.labels)){const opt=new Option(label,g);section.add(opt)}
+const initial=args.has("s")?Number(args.get("s")):NaN;if(initial>=-1&&initial<=33&&Number.isInteger(initial))focusGroup=initial+1;
+section.value=String(focusGroup);
+for(const [g,label] of preset){const b=document.createElement("button");b.textContent=label;b.setAttribute("data-g",g);b.onclick=()=>jump(g);$(".paths").append(b)}
+const sides=all("article").map((card,i)=>({card,i,frame:card.querySelector("iframe"),count:card.querySelector(".step span"),link:card.querySelector("a"),buttons:[...card.querySelectorAll("button")]}));
+function press(){
+ all("[data-g]").forEach(b=>b.setAttribute("aria-pressed",Number(b.dataset.g)===focusGroup));
+ all("[data-mode]").forEach(b=>b.setAttribute("aria-pressed",mode===b.dataset.mode));
+ const url=new URL(location.href);url.searchParams.set("s",String(focusGroup-1));url.searchParams.set("theme",theme.value);url.searchParams.set("mode",mode);history.replaceState(null,"",url);
+}
+function explain(p){
+ const title=current.labels[p.section],source={paired:"원문과 시각화",text:"원문 중심",visual:"구조 시각화"};
+ const names={tower:"세로 도식",horizon:"위아래 비교",dialogue:"참여자 교환",bands:"병렬 비교",span:"상단 핵심문",columns:"열 맞춤"};
+ $("#headline").textContent=title;
+ const sectionRule=p.grammar==="coverage"&&p.rule.includes("원자료")?"점 하나로 표시하던 각 행의 실제 값을 같은 월·구역 안에 원표 순서대로 놓았습니다. 뒤쪽 상세 표에는 나머지 열도 남아 있습니다.":p.rule.includes("검산")?"집행액과 잔액을 더해 편성액과 일치하는지 행마다 확인했습니다. 막대 길이는 각 항목의 예산 중 집행한 비율입니다.":p.rule.includes("가변 행")?"기관마다 사업 수에 맞춰 행 높이와 마지막 줄의 칸 수를 조절했습니다. 오른쪽은 앞 절 편성액과 금액이 일치하는 소계입니다.":p.frame?"표와 문장의 기준·관측값, 절차 도식, 기관별 목록과 다른 절의 집행 원장을 대조했습니다. 표 위의 보조 정보는 같은 사업의 원장 값입니다.":mode==="sparse"?"저밀도는 설명과 세부 자료를 여러 장으로 나눕니다. 절 안에서 화살표로 다음 장을 확인하세요.":"해당 장의 원문과 적용 규칙을 비교해 보세요. 새 구성이 필요 없는 장은 기존 배치를 유지합니다.";
+ $("#why").textContent=sectionRule;
+ const list=[source[p.mode]];if(p.frame)list.push(names[p.frame],p.choices+"개 후보 통과","최소 "+p.min+"px");
+ if(p.refs)list.push("원거리 근거 "+p.refs+"건");
+ $("#chips").replaceChildren(...list.map(x=>{const el=document.createElement("span");el.textContent=x;return el}));
+ $("#detail").textContent=p.rule.replace(" · "+p.frame+" ·"," · ").replace(/ · 최소 [0-9.]+px/,"");
+}
+function url(s,g,f=0){return (s.i?"/":"/review/before-")+key+".html?section="+g+"&frame="+f}
+function sync(s){
+ const w=s.frame.contentWindow, g=w.achmageGroupIndex, f=w.achmageFrameIndex;
+ if(g==null)return;
+ const ids=s.i?current.pages.map(p=>p.section):current.before;
+ const index=ids.indexOf(g)+f;
+ s.count.textContent=(index+1)+" / "+ids.length;
+ s.link.href=url(s,g,f);
+ s.card.querySelector("small").textContent=(g>1?"§ "+String(g-1).padStart(2,"0"):"표지")+" · "+(f+1)+"장째";
+ s.buttons[0].disabled=index===0;s.buttons[1].disabled=index===ids.length-1;
+ if(s.i&&current.pages[index])explain(current.pages[index]);
+}
+function seek(s,g){
+ const d=s.frame.contentDocument;
+ if(!d)return;
+ if(d.getElementById("stage")?.classList.contains("reading"))d.querySelector("#read").click();
+ const id=[...new Set(s.i?current.pages.map(p=>p.section):current.before)].indexOf(g);
+ d.querySelectorAll("#sections button")[id]?.click();
+ sync(s);
+}
+function jump(g){focusGroup=g;section.value=String(g);press();sides.forEach(s=>seek(s,g))}
+function load(){
+ key=theme.value+"-"+mode;current=reports[key];press();
+ $("#stat").textContent="실제 플레이어 · 원표 381행 보존 · 22개 사업 중 "+current.projects+"개에서 지표와 예산 원장을 한 장에 배치";
+ for(const s of sides){
+  s.frame.onload=()=>{s.frame.contentDocument.addEventListener("pagechange",()=>requestAnimationFrame(()=>sync(s)));if(s.frame.contentWindow.achmageGroupIndex!==focusGroup)seek(s,focusGroup);sync(s)};
+  s.link.href=url(s,focusGroup);s.frame.src=s.link.href;
+  s.buttons.forEach((b,k)=>b.onclick=()=>s.frame.contentDocument?.getElementById(k?"next":"prev")?.click());
+ }
+}
+theme.onchange=load;section.onchange=()=>jump(+section.value);
+$("#align").onclick=()=>jump(sides[1].frame.contentWindow.achmageGroupIndex??focusGroup);
+all("[data-mode]").forEach(b=>b.onclick=()=>{mode=b.dataset.mode;load()});
+load();
+</script></html>

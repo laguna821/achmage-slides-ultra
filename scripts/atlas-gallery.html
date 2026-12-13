@@ -1,0 +1,579 @@
+<!doctype html>
+<html lang="ko">
+  <meta charset="utf-8" />
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1,viewport-fit=cover"
+  />
+  <title>도식 실험실 · Achmage Slides Ultra</title>
+  <style>
+    @font-face {
+      font-family: Pretendard;
+      src: url(../pretendard.woff2) format("woff2");
+      font-display: swap;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    :root {
+      --ink: #142849;
+      --muted: #536480;
+      --line: #dbe2ec;
+      --blue: #214cdc;
+      --tint: #e6edff;
+      --bg: #f4f7fc;
+      --active: #3e6bff;
+      color: var(--ink);
+      background: var(--bg);
+      font:
+        16px/1.5 Pretendard,
+        system-ui,
+        sans-serif;
+      letter-spacing: -0.018em;
+    }
+    body,
+    h1,
+    h2,
+    p {
+      margin: 0;
+    }
+    a,
+    button,
+    input,
+    select {
+      font: inherit;
+      color: inherit;
+      letter-spacing: inherit;
+    }
+    a {
+      text-decoration: none;
+    }
+    a:hover {
+      text-decoration: underline;
+    }
+    button,
+    a,
+    .control {
+      touch-action: manipulation;
+    }
+    button {
+      appearance: none;
+      border: none;
+      background: none;
+      cursor: pointer;
+      padding: 0.56rem 0.85rem;
+      border-radius: 9px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    button:hover {
+      background: var(--tint);
+    }
+    button[aria-pressed="true"] {
+      color: var(--blue);
+      background: var(--tint);
+    }
+    :focus-visible {
+      outline: 3px solid #00a992;
+      outline-offset: 2px;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    nav {
+      background: #0e2140;
+      color: white;
+      padding: 1.03rem max(3vw, (100vw - 1540px)/2);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+    nav strong {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+    nav strong:before {
+      content: "";
+      height: 1.4rem;
+      width: 1.65rem;
+      background: linear-gradient(
+        to right,
+        #60e6ce 0 25%,
+        transparent 25% 37%,
+        #7aa5ff 37% 62%,
+        transparent 62% 74%,
+        white 74%
+      );
+      clip-path: polygon(
+        0 42%,
+        36% 42%,
+        36% 0,
+        68% 0,
+        68% 23%,
+        100% 23%,
+        100% 100%,
+        0 100%
+      );
+    }
+    nav div {
+      display: flex;
+      gap: 1.4rem;
+      color: #d7e3ff;
+      font-size: 0.93rem;
+    }
+    nav small {
+      font-weight: 500;
+      font-size: 0.875rem;
+      color: #bbcafa;
+    }
+    main {
+      max-width: 1540px;
+      width: 94%;
+      margin: 0 auto 2rem;
+      display: grid;
+      grid-template-columns: minmax(245px, 21%) minmax(0, 1fr);
+      gap: clamp(18px, 2vw, 40px);
+      align-items: start;
+    }
+    header {
+      grid-column: 1/-1;
+      display: flex;
+      align-items: baseline;
+      gap: 1.25rem;
+      padding-top: 1.45rem;
+    }
+    h1 {
+      font-size: clamp(1.5rem, 2vw, 2.12rem);
+      font-weight: 800;
+      letter-spacing: -0.05em;
+    }
+    header p,
+    .info,
+    .muted {
+      color: var(--muted);
+    }
+    aside,
+    .tip {
+      background: white;
+      border: 1px solid var(--line);
+      border-radius: 18px;
+    }
+    aside {
+      position: sticky;
+      top: 12px;
+      overflow: hidden;
+    }
+    aside .filters {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      padding: 0.6rem 0.55rem 0.2rem;
+      font-size: 0.93rem;
+      gap: 0.25rem;
+    }
+    .filters button {
+      padding: 0.5rem 0;
+    }
+    .filters small {
+      font-size: 0.86rem;
+      font-weight: 500;
+    }
+    .search {
+      margin: 0.6rem 0.9rem;
+      display: flex;
+      align-items: center;
+      background: var(--bg);
+      gap: 0.5rem;
+      border-radius: 10px;
+      padding: 0.5rem 0.75rem;
+      color: var(--muted);
+    }
+    input {
+      width: 100%;
+      background: none;
+      border: none;
+      min-width: 0;
+    }
+    .search:focus-within {
+      box-shadow: 0 0 0 2px var(--blue);
+    }
+    input:focus {
+      outline: none;
+    }
+    #count {
+      padding: 0.4rem 1.1rem;
+      color: var(--muted);
+      font-size: 0.875rem;
+    }
+    #items {
+      height: clamp(290px, calc(100dvh - 345px), 865px);
+      overflow: auto;
+      padding: 0 0.65rem 1rem;
+      scrollbar-width: thin;
+    }
+    #items button {
+      display: flex;
+      flex-direction: column;
+      align-items: start;
+      text-align: left;
+      width: 100%;
+      font-weight: 650;
+      white-space: normal;
+      gap: 2px;
+    }
+    #items span {
+      font-weight: 400;
+      font-size: 0.88rem;
+      color: var(--muted);
+    }
+    #items button[aria-pressed="true"] {
+      box-shadow: inset 3px 0 var(--blue);
+    }
+    article {
+      min-width: 0;
+    }
+    .flex,
+    .tabs,
+    .themes,
+    .move {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.3rem;
+    }
+    .flex {
+      justify-content: space-between;
+      gap: 0.7rem;
+    }
+    h2 {
+      font-size: 1.55rem;
+      letter-spacing: -0.038em;
+      line-height: 1.2;
+      margin: 0.22rem 0 0.15rem;
+    }
+    .eyebrow {
+      color: var(--blue);
+      font-size: 0.88rem;
+      font-weight: 750;
+    }
+    .tabs {
+      padding: 3px;
+      border-radius: 12px;
+      background: #e3e9f4;
+      gap: 1px;
+      font-size: 0.95rem;
+    }
+    .tabs button[aria-pressed="true"] {
+      background: white;
+      color: var(--ink);
+      box-shadow: 0 1px 5px #20335a1c;
+    }
+    .screen {
+      margin: 0.87rem 0;
+      border: 1px solid var(--line);
+      box-shadow: 0 12px 34px #1d32550b;
+      background: #0c1427;
+      overflow: hidden;
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16/9;
+      border-radius: 16px;
+    }
+    iframe,
+    video,
+    pre {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      border: 0;
+    }
+    video {
+      background: #000;
+    }
+    pre {
+      margin: 0;
+      overflow: auto;
+      color: #d9ebff;
+      font:
+        1rem/1.65 "Cascadia Code",
+        monospace;
+      padding: 1.4rem 2rem;
+      white-space: pre;
+      tab-size: 2;
+    }
+    .themes {
+      font-size: 0.92rem;
+      gap: 0.2rem;
+    }
+    .themes button {
+      padding: 0.48rem 0.62rem;
+      display: flex;
+      align-items: center;
+      gap: 0.42rem;
+    }
+    .themes i {
+      width: 0.86rem;
+      height: 0.86rem;
+      border-radius: 50%;
+      background: var(--c);
+      box-shadow: 0 0 0 1px #07132d14;
+    }
+    .move {
+      gap: 0.45rem;
+      font-size: 0.97rem;
+    }
+    .move a,
+    .move button {
+      border: 1px solid var(--line);
+      color: var(--ink);
+      font-weight: 600;
+      border-radius: 10px;
+      padding: 0.42rem 0.85rem;
+      background: white;
+    }
+    .move a {
+      background: #1e3d78;
+      color: white;
+    }
+    .tip {
+      padding: 1.08rem 1.3rem;
+      margin-top: 0.94rem;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 0.35rem 1rem;
+      align-items: center;
+    }
+    .tip p {
+      word-break: keep-all;
+      overflow-wrap: anywhere;
+    }
+    #cue {
+      font-size: 1.1rem;
+      font-weight: 660;
+    }
+    #detail {
+      font-size: 0.94rem;
+    }
+    .tip a {
+      color: var(--blue);
+      font-weight: 640;
+      grid-row: 1/3;
+      grid-column: 2;
+    }
+    select {
+      width: 100%;
+      border-radius: 10px;
+      padding: 0.65rem 2.35rem 0.65rem 0.9rem;
+      background: white;
+      border: 1px solid var(--line);
+      appearance: none;
+      background-image: url("data:image/svg+xml,%3Csvg width='15' height='10' viewBox='0 0 15 10' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M1 1L7.5 8L14 1' fill='none' stroke='%23142849' stroke-width='2'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 0.85rem center;
+    }
+    .mobile {
+      display: none;
+    }
+    @media (max-width: 980px) {
+      main {
+        grid-template-columns: minmax(212px, 25%) minmax(0, 1fr);
+      }
+      .tip {
+        display: block;
+      }
+      .tip a {
+        display: inline-block;
+        margin-top: 0.7rem;
+      }
+      .tip .info {
+        margin-top: 0.4rem;
+      }
+      aside .filters {
+        font-size: 0.89rem;
+      }
+      .filters small {
+        font-size: 0.8rem;
+      }
+    }
+    @media (max-width: 760px) {
+      nav {
+        padding: 0.85rem 4vw;
+        font-size: 0.97rem;
+      }
+      nav small,
+      header p,
+      .wide,
+      #items,
+      #count,
+      .search {
+        display: none;
+      }
+      nav div {
+        font-size: 0.88rem;
+      }
+      main {
+        width: 94%;
+        display: flex;
+        flex-direction: column;
+        gap: 0.88rem;
+      }
+      header {
+        padding-top: 0.9rem;
+      }
+      h1 {
+        font-size: 1.5rem;
+      }
+      article,
+      aside {
+        width: 100%;
+      }
+      aside {
+        position: static;
+        border-radius: 12px;
+        padding: 0.38rem;
+      }
+      aside .filters {
+        padding: 0 0 0.4rem;
+        font-size: 1rem;
+      }
+      .mobile {
+        display: block;
+      }
+      .eyebrow {
+        font-size: 0.86rem;
+      }
+      h2 {
+        font-size: 1.26rem;
+      }
+      .tabs {
+        font-size: 0.94rem;
+        flex: 1;
+        min-width: 100%;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+      }
+      .tabs button {
+        padding: 0.4rem;
+      }
+      .screen {
+        margin: 0.65rem 0;
+        border-radius: 10px;
+      }
+      .themes {
+        width: 100%;
+        justify-content: space-between;
+        gap: 0;
+        font-size: 0.875rem;
+      }
+      .themes button {
+        padding: 0.48rem 0.36rem;
+        gap: 0.22rem;
+      }
+      .themes i {
+        width: 0.68rem;
+        height: 0.68rem;
+      }
+      .tip {
+        padding: 0.9rem;
+      }
+      #cue {
+        font-size: 1.04rem;
+      }
+      .move {
+        width: 100%;
+        display: flex;
+      }
+      .move a {
+        margin-left: auto;
+      }
+      pre {
+        font-size: 0.86rem;
+        padding: 1rem;
+      }
+    }
+  </style>
+  <nav>
+    <strong>Achmage Slides Ultra <small>3.0</small></strong>
+    <div>
+      <a class="wide" href="../#report">보고서 전체 보기</a
+      ><a href="../">기존 갤러리</a>
+    </div>
+  </nav>
+  <main>
+    <header>
+      <h1>도식 실험실</h1>
+      <p>가상의 해온권 사업을 담은 79개 도식과 고밀도 조판 예제 12개</p>
+    </header>
+    <aside aria-label="예제 선택">
+      <div class="filters" role="group" aria-label="예제 분류">
+        <button data-filter="pele">Pele <small>32</small></button
+        ><button data-filter="ztd">ZTD <small>47</small></button
+        ><button data-filter="board">복합 <small>12</small></button>
+      </div>
+      <label class="search"
+        ><svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true">
+          <circle
+            cx="8"
+            cy="8"
+            r="6"
+            stroke="currentColor"
+            stroke-width="2"
+            fill="none"
+          />
+          <path d="M12 12L18 18" stroke="currentColor" stroke-width="2" /></svg
+        ><input
+          type="search"
+          id="search"
+          aria-label="전체 도식 검색"
+          placeholder="전체 유형 검색"
+      /></label>
+      <p id="count"></p>
+      <div id="items"></div>
+      <select id="combo" class="mobile" aria-label="예제 선택"></select>
+    </aside>
+    <article>
+      <div class="flex">
+        <div>
+          <div id="source" class="eyebrow"></div>
+          <h2 id="title"></h2>
+        </div>
+        <div class="tabs" role="group" aria-label="표시 방식">
+          <button data-mode="live">직접 조작</button
+          ><button data-mode="film">시연 영상</button
+          ><button data-mode="text">원문</button>
+        </div>
+      </div>
+      <div class="screen">
+        <iframe title="실제 슬라이드 플레이어" allowfullscreen></iframe
+        ><video playsinline controls preload="metadata" hidden></video>
+        <pre tabindex="0" hidden></pre>
+      </div>
+      <div class="flex">
+        <div class="themes" role="group" aria-label="테마">
+          <button data-theme="signature">
+            <i style="--c: #00857c"></i>Signature</button
+          ><button data-theme="hallym">
+            <i style="--c: #063576"></i>Hallym</button
+          ><button data-theme="spectrum">
+            <i style="--c: #3065fa"></i>Spectrum</button
+          ><button data-theme="bloom"><i style="--c: #ea5084"></i>Bloom</button>
+        </div>
+        <p id="filmed" class="muted" hidden></p>
+        <div class="move">
+          <button id="prev">이전</button><button id="next">다음</button
+          ><a id="enlarge" target="_blank" rel="noopener">크게 열기</a>
+        </div>
+      </div>
+      <div class="tip">
+        <p id="cue"></p>
+        <p id="detail" class="info"></p>
+        <a id="deck" target="_blank" rel="noopener">같은 원문 밀도 비교</a>
+      </div>
+    </article>
+  </main>
+  <script src="catalog.js"></script>
+  <script src="gallery.js"></script>
+</html>

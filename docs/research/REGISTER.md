@@ -46,6 +46,8 @@
 | R-039 | `release-matrix` | 출시 전 통합 검증 | complete | 2026-12-13 | 2027-03-13 | [open](reports/R-039.md) |
 | R-040 | `content-evidence` | 외부 원문과 구현을 대조한 내용별 조판 선택 | complete | 2026-12-13 | 2027-03-13 | [open](reports/R-040.md) |
 | R-041 | `diagram-relationships` | Pele 원문 경로와 ZTD 방식의 선택 반응 | complete | 2026-12-13 | 2027-03-13 | [open](reports/R-041.md) |
+| R-042 | `interactive-atlas` | 원문 기반 인터랙티브 도식 79종 | complete | 2026-12-13 | 2027-03-13 | [open](reports/R-042.md) |
+| R-043 | `representation-sequence` | 문서 근거와 정보 면적을 이용한 표현 및 순서 결정 | complete | 2026-12-13 | 2027-03-13 | [open](reports/R-043.md) |
 <!-- research-register:end -->
 
 자동 생성 구간은 직접 수정하지 않는다. 보고서 frontmatter를 수정한 뒤 `npm run research:sync`를 실행한다.

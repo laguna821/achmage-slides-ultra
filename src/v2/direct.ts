@@ -247,7 +247,18 @@ function attach(doc: Document, create: typeof surface) {
     const target = e.target as Element;
     const resize = target === grip;
     if (!resize) {
-      if (target.closest("a,button,dialog")) return;
+      if (target.closest("a,button,dialog,.atlas-control")) return;
+      // An interactive mark owns taps and comparisons. Drag the surround
+      // (or Alt-drag a mark) to adjust the containing layout block.
+      if (
+        !e.altKey &&
+        target.closest(
+          "[data-vm], .atlas-board tr[data-row], table[data-figure] tr[data-row], .bar[data-row]",
+        )
+      ) {
+        clear();
+        return;
+      }
       choose(target);
     }
     if (!selected || !sheet) return;

@@ -74,6 +74,15 @@ export async function checkRoutes(page, output) {
         .locator(".pele-edge[data-trace]")
         .evaluateAll((es) => es.map((x) => x.getAttribute("data-id")).sort());
     const box = await node("A").boundingBox();
+    const slide = p.locator(".slide:visible").first();
+    assert.deepEqual(
+      await slide.evaluate((el) => {
+        el.scrollTo(93, 215);
+        return [el.scrollLeft, el.scrollTop];
+      }),
+      [0, 0],
+      "presentation frame must stay fixed during scroll-to-focus",
+    );
     await node("A").hover();
     assert.deepEqual(await traced(), [
       "L_A_C_0",
@@ -132,6 +141,13 @@ export async function checkRoutes(page, output) {
     await p.locator("#zoom").waitFor({ state: "hidden" });
     await fig.focus();
     await p.keyboard.press("ArrowDown");
+    assert.equal(await fig.locator('[data-trace="focus"]').count(), 1);
+    // A delayed close and pointer exit in the dialog are unrelated to the
+    // keyboard highlight already on the original slide.
+    await p.locator("#zoom").evaluate((d) => {
+      d.dispatchEvent(new Event("close"));
+      d.dispatchEvent(new PointerEvent("pointerout", { bubbles: true }));
+    });
     assert.equal(await fig.locator('[data-trace="focus"]').count(), 1);
     await p.emulateMedia({ reducedMotion: "reduce" });
     await p.waitForFunction(

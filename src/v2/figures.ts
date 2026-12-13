@@ -1,3 +1,4 @@
+import { normalizeSankey, bindPele } from "../v3/peleMarks";
 import { parse, render } from "pele";
 import { bindRoutes } from "../v3/routes";
 import { escape, plain } from "./source";
@@ -16,7 +17,8 @@ export function diagrams(
 ): Picture[] {
   // Set time explicitly. A diagram with relative dates must not shift at midnight.
   const px = Math.max(18, Math.round(size * 0.85));
-  const model = parse(source, { limit: 100000, maxEdges: 900 });
+  const normalized = normalizeSankey(source);
+  const model = parse(normalized.source, { limit: 100000, maxEdges: 900 });
   const result = render(model, {
     idPrefix: id + "-",
     fontFamily: font,
@@ -53,6 +55,7 @@ export function diagrams(
     }
   }
   bindRoutes(root, model);
+  bindPele(root, model, normalized.labels);
   const [x, y, w, h] = (root.getAttribute("viewBox") ?? "")
     .split(/[ ,]+/)
     .map(Number);

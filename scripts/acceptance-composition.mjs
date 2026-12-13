@@ -127,6 +127,46 @@ export async function checkComposition(page) {
   assert.notEqual(outcomes["negative-date"].grammar, "years");
   assert.notEqual(outcomes["different-fields"].grammar, "field-matrix");
   assert.equal(outcomes.uncertain.auto, 0);
+  const boards = await page.evaluate(async () => {
+    const out = [];
+    for (const [density, percentage, paragraphs] of [
+      ["adaptive", "29%", 2],
+      ["adaptive", "129%", 2],
+      ["dense", "29%", 4],
+      ["sparse", "29%", 3],
+    ]) {
+      const passages = [
+        "시설별 회수율을 점검한다.",
+        "기준값은 " + percentage + "이고 상반기 관측값은 53%이다.",
+        "보조 자료를 검토한다.",
+        "관측 조건을 별도 기록한다.",
+      ].slice(0, paragraphs);
+      const md =
+        "## 관측 기록\n\n" +
+        passages.join("\n\n") +
+        "\n\n| 사업 | 기준값 | 관측값 | 연말 목표 |\n|---|---|---|---|\n| 해온 | 29% | 53% | 65% |\n\n회수 → 정제 → 재공급\n\n~~~mermaid\nflowchart LR\n A[회수] --> B[정제]\n B --> C[재공급]\n~~~";
+      const deck = await compose(
+        md,
+        {},
+        { ...defaults, density, cacheLayouts: false },
+        {},
+        { title: "원표 일치 검사" },
+      );
+      const d = new DOMParser().parseFromString(deck.html, "text/html");
+      out.push([
+        d.querySelectorAll(".atlas-report").length,
+        d.querySelectorAll("tbody tr").length,
+        passages.every((t) => d.body.textContent.includes(t)),
+      ]);
+    }
+    return out;
+  });
+  assert.deepEqual(boards, [
+    [1, 1, true],
+    [0, 1, true],
+    [1, 1, true],
+    [0, 1, true],
+  ]);
   return {
     examples: examples.length,
     topology,

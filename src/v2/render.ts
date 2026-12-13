@@ -1,3 +1,4 @@
+import { atlasCss } from "../v3/panels";
 import { legacyArea } from "../v3/routes";
 import { semanticCss, readingCss } from "../v3/styles";
 import { motionEngine } from "./motion";
@@ -29,7 +30,7 @@ export async function compose(
   const path = options.sourcePath ?? "";
   const prefs = s.groupPreferences?.[path] ?? {};
   const slideEdits = s.slideEdits?.[path] ?? {};
-  if (s.layoutEngine !== "v2") d.css += semanticCss;
+  if (s.layoutEngine !== "v2") d.css += semanticCss + atlasCss;
   const cache = new LayoutCache();
   const hit = await cache.lookup(markdown, vault, s, assets, options);
   options.signal?.throwIfAborted();
@@ -96,6 +97,8 @@ export async function compose(
           // Text runs, row membership and edit targets stay in source order even
           // when card spans, typography, internal SVG ids or page numbers change.
           const body = new DOMParser().parseFromString(area, "text/html").body;
+          // Secondary evidence can change when a distant ledger changes. It is not an edit target.
+          body.querySelectorAll("[data-evidence]").forEach((e) => e.remove());
           const units = Array.from(body.children).flatMap((c) =>
             c.matches(
               ".tiles,.pair,.prose,.illustrated,.study,.flow-set,.clusters,.schema-map,.branch-list",

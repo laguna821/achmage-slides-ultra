@@ -3,6 +3,12 @@ import type { parse } from "pele";
 // Version 2 keyed slide edits on the serialized area. Strip only our
 // generated graph attributes for that lookup. Never normalize source text.
 export function legacyArea(area: string): string {
+  if (area.includes("data-vm="))
+    area = area.replace(/<[^>]* data-v(?:m|iz)="[^"]*"[^>]*>/g, (tag) =>
+      tag
+        .replace(/ data-v(?:m|k|n|l|e|g|iz)="[^"]*"/g, "")
+        .replace(/ role="img" aria-label="[^"]*"/g, ""),
+    );
   if (!area.includes('data-network="1"')) return area;
   return area.replace(/<(?:svg|g)\s[^>]*>/g, (tag) =>
     /\bclass="pele(?: pele-flowchart|-edge|-node)(?: |")/.test(tag)
@@ -207,7 +213,11 @@ export function installRoutes(doc: Document, stop: () => void) {
     if (node && !node.closest(".chosen,[contenteditable]")) reveal(node);
   });
   doc.addEventListener("pointerout", (e) => {
-    if (!sticky && root && !root.contains(e.relatedTarget as Node | null))
+    if (
+      !sticky &&
+      root?.contains(e.target as Node) &&
+      !root.contains(e.relatedTarget as Node | null)
+    )
       clear();
   });
   doc.addEventListener("click", (e) => {
@@ -242,9 +252,14 @@ export function installRoutes(doc: Document, stop: () => void) {
     true,
   );
   doc.addEventListener("focusout", (e) => {
-    if ((e.target as Element).matches?.(".diagram")) clear();
+    const target = e.target as Element;
+    if (root && target.matches?.(".diagram") && target.contains(root)) clear();
   });
-  doc.getElementById("zoom")?.addEventListener("close", clear);
+  // HTMLDialogElement dispatches close asynchronously. The user may have
+  // already moved the keyboard focus to a different graph on the slide.
+  doc.getElementById("zoom")?.addEventListener("close", () => {
+    if (root && (!root.isConnected || root.closest("#zoom"))) clear();
+  });
   doc.addEventListener("pagechange", clear);
   doc.defaultView?.addEventListener("beforeprint", clear);
   doc.defaultView?.addEventListener("blur", clear);

@@ -29,6 +29,7 @@ type Diagram = {
   parts: Box[];
   lines: number[][];
   nodeTimes?: number[];
+  effects?: string[];
   lineTimes?: number[];
   span?: number;
   circle?: Box;
@@ -306,15 +307,56 @@ export function motionEngine() {
     all(".area mark,.area>p>strong,.lead strong")
       .filter((e) => !e.closest(atom) && e.getClientRects().length === 1)
       .forEach((e, i, a) => add(e, "mark", 395 + gap(i, a.length, 255), 335));
-    for (const e of all(".area .diagram")) {
+    for (const e of all(".area .diagram,.area .viz")) {
       const r = box(e),
         svg = e.querySelector("svg");
       const d: Diagram = { kind: "figure", parts: [], lines: [] };
-      if (svg && e.dataset.detail === "0") {
-        const kind = svg.getAttribute("aria-roledescription") ?? "";
+      if (svg && (e.dataset.detail === "0" || e.dataset.viz)) {
+        const kind =
+          (e.dataset.viz || svg.getAttribute("data-viz"))?.split(":")[1] ??
+          svg.getAttribute("aria-roledescription") ??
+          "";
+        const vparts = Array.from(
+          svg.querySelectorAll<SVGElement>("[data-vm]"),
+        );
+        if (
+          vparts.length &&
+          !svg.hasAttribute("data-network") &&
+          !svg.querySelector(".pele-slices") &&
+          kind !== "timeline"
+        ) {
+          d.kind = kind;
+          d.effects = [];
+          d.nodeTimes = [];
+          const seq = vparts
+            .map((el) => ({ el, rect: box(el) }))
+            .filter((z) => z.rect[2] > 0 && z.rect[3] > 0);
+          if (seq.length <= 150) {
+            for (const [
+              j,
+              {
+                el,
+                rect: [x, y, w, h],
+              },
+            ] of seq.entries()) {
+              d.parts.push([
+                round(x - r[0] - 2),
+                round(y - r[1] - 2),
+                w + 4,
+                h + 4,
+              ]);
+              d.effects.push(el.getAttribute("data-ve") ?? "");
+              d.nodeTimes.push(round((0.62 * j) / Math.max(1, seq.length - 1)));
+            }
+          }
+          add(e, "diagram", intro, 1000, r, { diagram: d });
+          continue;
+        }
         const nodes = Array.from(
           svg.querySelectorAll(
-            kind === "timeline" ? ".pele-period" : ".pele-node",
+            kind === "timeline"
+              ? ".pele-period,.pele-node,[data-vm]"
+              : ".pele-node",
           ),
         );
         const edges = Array.from(
@@ -434,8 +476,19 @@ export function motionEngine() {
           ? 0.22 + (0.5 * i) / d.parts.length
           : (d.nodeTimes?.[i] ?? (0.68 * i) / Math.max(1, d.parts.length - 1));
       const p = clamp((t - delay) * 4.7);
-      rect(x + (a * (1 - p)) / 2, y + (b * (1 - p)) / 2, a * p, b * p);
+      const fx = d.effects?.[i] ?? "";
+      if (
+        /grow|ribbon|draw|gap|interval|bridge|poly|message|flight|edge|branch|port|span|tip|bits|fold|rail|bone|target|tilt|whisker|handoff/.test(
+          fx,
+        )
+      )
+        rect(x, y, a * p, b);
+      else if (/wick|bin|front|band|accumulate|ridge|column|split/.test(fx))
+        rect(x, y + b * (1 - p), a, b * p);
+      else if (/fall|rank|frame|members|list/.test(fx)) rect(x, y, a, b * p);
+      else rect(x + (a * (1 - p)) / 2, y + (b * (1 - p)) / 2, a * p, b * p);
     });
+    if (d.effects) rect(0, 0, w, h * clamp((t - 0.66) / 0.27));
     // Follow the actual routed polyline. Fall back to a whole-diagram wipe
     // for dense graphs, opaque families and tiled details.
     d.lines.forEach((pts, i) => {
@@ -738,6 +791,17 @@ export function motionEngine() {
       if (energy) glint(s.width, Math.min(26, h / 2), 42, 0.33);
     } else if (role === "diagram" && part.diagram) {
       const d = part.diagram;
+      if (d.effects)
+        for (const [i, [x, y, width, height]] of d.parts.entries()) {
+          const phase = clamp((u - (d.nodeTimes?.[i] ?? 0)) * 4.7);
+          if (phase > 0 && phase < 1)
+            glint(
+              x + width * phase,
+              y + height * 0.5,
+              energy ? 24 : 10,
+              energy ? 0.82 : 0.42,
+            );
+        }
       for (const [i, l] of d.lines.entries()) {
         const t = clamp(
           (u -
