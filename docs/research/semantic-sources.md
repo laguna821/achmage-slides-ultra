@@ -10,11 +10,11 @@
 
 |입력이 달라졌을 때의 질문|판단 근거|관찰 방법|
 |---|---|---|
-|세 문단이 질문, 대조, 조건, 결론, 시간순일 때 같은가?|[문단별 단서](../../src/v3/composition.ts)와 [구조·위치 비교](../../scripts/acceptance-composition.mjs)|제목과 문단 수를 고정한 채 다섯 입력의 자식 좌표를 재고, 장식만 달라진 경우는 별도로 세지 않는다.|
-|3개 기관과 22개 사업을 어떻게 묶는가?|[원문 계층](../../src/v3/semantic.ts)과 [후보 평가](../../src/v3/planner.ts)|비교 대상과 자식 수가 모두 남는지 확인한다.|
-|하나의 결론이 장문을 한 화면으로 밀어 넣는가?|[담화 묶음](../../src/v3/composition.ts)과 [문장 분할](../../src/v2/prose.ts)|400자 또는 10개 문장 경계를 넘으면 짧은 담화 규칙을 양보한다. 이 수치는 회귀 검사를 위한 제품 기준이다.|
-|내용 관계를 만들지 말아야 할 때는 언제인가?|[반례](../../scripts/acceptance-composition.mjs)와 [도식 판단](../../src/v2/atlas.ts)|다른 단위와 서로 다른 필드, 연도 역전, 의문·조건이 있는 화살표를 넣는다.|
-|도식이 복잡해져도 순서를 결정할 수 있는가?|[연결과 순위](../../src/v3/routes.ts) 및 [실제 플레이어 검사](../../scripts/acceptance-routes.mjs)|방향이 명확한 비순환 흐름만 위상 순서로 묶는다. 경로 탐색에서 공통 부모나 공통 자식을 통해 다른 가지로 넘어가지 않는다.|
+|세 문단이 질문, 대조, 조건, 결론, 시간순일 때 같은가?|[문단별 단서](https://github.com/laguna821/achmage-slides-ultra/blob/ae14f1de86914254c772dffbd1938f1d8e33d01e/src/v3/composition.ts)와 [구조·위치 비교](https://github.com/laguna821/achmage-slides-ultra/blob/ae14f1de86914254c772dffbd1938f1d8e33d01e/scripts/acceptance-composition.mjs)|제목과 문단 수를 고정한 채 다섯 입력의 자식 좌표를 재고, 장식만 달라진 경우는 별도로 세지 않는다.|
+|3개 기관과 22개 사업을 어떻게 묶는가?|[원문 계층](https://github.com/laguna821/achmage-slides-ultra/blob/ae14f1de86914254c772dffbd1938f1d8e33d01e/src/v3/semantic.ts)과 [후보 평가](https://github.com/laguna821/achmage-slides-ultra/blob/ae14f1de86914254c772dffbd1938f1d8e33d01e/src/v3/planner.ts)|비교 대상과 자식 수가 모두 남는지 확인한다.|
+|하나의 결론이 장문을 한 화면으로 밀어 넣는가?|[담화 묶음](https://github.com/laguna821/achmage-slides-ultra/blob/ae14f1de86914254c772dffbd1938f1d8e33d01e/src/v3/composition.ts)과 [문장 분할](https://github.com/laguna821/achmage-slides-ultra/blob/ae14f1de86914254c772dffbd1938f1d8e33d01e/src/v2/prose.ts)|400자 또는 10개 문장 경계를 넘으면 짧은 담화 규칙을 양보한다. 이 수치는 회귀 검사를 위한 제품 기준이다.|
+|내용 관계를 만들지 말아야 할 때는 언제인가?|[반례](https://github.com/laguna821/achmage-slides-ultra/blob/ae14f1de86914254c772dffbd1938f1d8e33d01e/scripts/acceptance-composition.mjs)와 [도식 판단](https://github.com/laguna821/achmage-slides-ultra/blob/ae14f1de86914254c772dffbd1938f1d8e33d01e/src/v2/atlas.ts)|다른 단위와 서로 다른 필드, 연도 역전, 의문·조건이 있는 화살표를 넣는다.|
+|도식이 복잡해져도 순서를 결정할 수 있는가?|[연결과 순위](https://github.com/laguna821/achmage-slides-ultra/blob/ae14f1de86914254c772dffbd1938f1d8e33d01e/src/v3/routes.ts) 및 [실제 플레이어 검사](https://github.com/laguna821/achmage-slides-ultra/blob/ae14f1de86914254c772dffbd1938f1d8e33d01e/scripts/acceptance-routes.mjs)|방향이 명확한 비순환 흐름만 위상 순서로 묶는다. 경로 탐색에서 공통 부모나 공통 자식을 통해 다른 가지로 넘어가지 않는다.|
 
 [검증된 화면 예시](../release/3.0.0.md) · [검증 기록](../execution/E-018.md)
 
