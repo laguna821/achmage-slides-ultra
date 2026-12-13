@@ -1,5 +1,9 @@
 # Achmage Slides Ultra 1920
 
+[Try a fictional 2032 water reuse report](examples/haeon-2032.md). Open this Korean Markdown file in your vault and run **Open slide preview**. Follow 22 projects through 29 tables and 22 diagram blocks. All organizations, places and figures in the example are fictional.
+
+[해온권 2032 · 가상 실증 보고서](examples/haeon-2032.md)를 보관함에 저장하고 **Open slide preview**를 실행하세요. 가상 기관 3곳의 사업 22개를 다루며 표 29개와 Mermaid·Pele 도식 22개가 포함되어 있습니다.
+
 Turn an ordinary Obsidian note into a 1920 × 1080 presentation. The desktop plugin reads the note, measures its text, and lays out cards, passages, tables and diagrams. It leaves the source file untouched. You can make presentation-only edits directly in the preview.
 
 **2.0.0** · Requires Obsidian desktop 1.13.4 or later. [Release notes in English and Korean](docs/release/2.0.0.md) · [한국어 사용 안내](docs/RELEASE-2.0.0.md)

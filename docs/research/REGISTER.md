@@ -38,6 +38,7 @@
 | R-031 | `governance-guard-actions-event-policy` | 공개 저장소의 독립 소유자 검사와 Actions 이벤트 정책 | complete | 2026-12-12 | 2027-01-12 | [open](reports/R-031.md) |
 | R-032 | `kiat-release-showcase-asset-boundary` | 회의록으로 보는 2.0 공개 데모와 설치 파일 검증 | complete | 2026-12-12 | 2027-01-12 | [open](reports/R-032.md) |
 | R-033 | `public-demo-withdrawal` | 공개 시연 철회 | complete | 2026-12-13 | 2027-03-13 | [open](reports/R-033.md) |
+| R-034 | `synthetic-benchmark` | 가상 실증 자료와 공개 검증 | complete | 2026-12-13 | 2027-03-13 | [open](reports/R-034.md) |
 <!-- research-register:end -->
 
 자동 생성 구간은 직접 수정하지 않는다. 보고서 frontmatter를 수정한 뒤 `npm run research:sync`를 실행한다.
