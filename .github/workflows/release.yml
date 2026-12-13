@@ -463,12 +463,12 @@ jobs:
 
           verify_dir="$(mktemp -d)"
           trap 'rm -rf "$verify_dir"' EXIT
-          while IFS=$'\t' read -r asset_name asset_id; do
-            gh api \
-              -H "Accept: application/octet-stream" \
-              "/repos/$GITHUB_REPOSITORY/releases/assets/$asset_id" \
-              > "$verify_dir/$asset_name"
-          done < <(jq -r '.assets[] | [.name, (.id | tostring)] | @tsv' <<<"$release_json")
+          # Write only the three reviewed assets directly to files. The API
+          # output path may reject control characters in a valid JS bundle.
+          gh release download "$RELEASE_VERSION" \
+            --repo "$GITHUB_REPOSITORY" \
+            --dir "$verify_dir" \
+            --pattern 'main.js' --pattern 'manifest.json' --pattern 'styles.css'
 
           if [[ "$(sha256sum "$verify_dir/main.js" | awk '{print $1}')" != "$EXPECTED_MAIN_SHA256" ]] ||
              [[ "$(sha256sum "$verify_dir/manifest.json" | awk '{print $1}')" != "$EXPECTED_MANIFEST_SHA256" ]] ||
