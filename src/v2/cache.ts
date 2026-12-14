@@ -9,6 +9,11 @@ import type { Page } from "./layout";
 import type { Group } from "./source";
 
 import { documentEvidence } from "../v3/representation";
+function styleEngineVersion(): string {
+  if (typeof window === "undefined") return "headless";
+  const runtime = window as Window & { process?: { versions?: { chrome?: string } } };
+  return runtime.process?.versions?.chrome ?? (runtime.process ? "desktop" : "browser");
+}
 const SCHEMA = {
   parser: 10,
   lex: LEX_VERSION,
@@ -182,9 +187,7 @@ export class LayoutCache {
       this.engine = await digest(
         JSON.stringify([
           SCHEMA,
-          typeof process === "undefined"
-            ? "browser"
-            : (process.versions?.chrome ?? "desktop"),
+          styleEngineVersion(),
           style,
           assets.mark,
         ]),

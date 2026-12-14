@@ -2,6 +2,7 @@ import { clearLayoutCache } from "./v2/cache";
 import {
   App,
   type DropdownComponent,
+  type SettingDefinitionItem,
   PluginSettingTab,
   Setting,
 } from "obsidian";
@@ -100,11 +101,27 @@ export class AchmageSettingTab extends PluginSettingTab {
     super(app, plugin);
   }
   private selectedPane = 0;
-  display(): void {
-    this.renderPane();
+  private panel?: HTMLElement;
+  getSettingDefinitions(): SettingDefinitionItem[] {
+    const kr = (this.containerEl.ownerDocument.documentElement.lang || navigator.language).startsWith("ko");
+    return [{
+      name: kr ? "슬라이드 디자인 · 글꼴 · 구성 · 발표와 저장" : "Slide design, type, layout and playback",
+      desc: kr
+        ? "테마, 배경, 본문 크기, 제목 비율, 밀도, 도식, 애니메이션, 캐시 및 이전 설정"
+        : "Theme, background, font size, heading scale, density, diagrams, animation, cache and previous preferences",
+      render: (setting) => {
+        const root = setting.settingEl;
+        root.addClass("asu-settings-host");
+        const panel = root.createDiv("asu-settings-editor");
+        this.panel = panel;
+        this.renderPane();
+        return () => { if (this.panel === panel) this.panel = undefined; };
+      },
+    }];
   }
   private renderPane(): void {
-    const el = this.containerEl;
+    const el = this.panel;
+    if (!el) return;
     el.empty();
     el.addClass("achmage-settings-tab");
     const kr = (

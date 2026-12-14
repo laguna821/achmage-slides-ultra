@@ -1,3 +1,4 @@
+import { makeElement } from "./dom";
 import { installAtlas, atlasSkin } from "../v3/explorer";
 import { motionEngine, stageMotion, hiddenRails } from "./motion";
 import { installRoutes, routeStyle } from "../v3/routes";
@@ -160,7 +161,7 @@ export function patchPlayer(
 
 // Serialized only into editable previews. Keep this UI outside the measured
 // sheets so it cannot enter a slide identity, printed page or captured frame.
-function installChoices(doc: Document) {
+function installChoices(doc: Document, createNode: typeof makeElement) {
   type Plan = import("../v3/planner").LayoutPlan;
   const el = (id: string) => doc.getElementById(id)!;
   const trigger = el("proposal-count");
@@ -188,22 +189,22 @@ function installChoices(doc: Document) {
       for (const source of new Set(options.map((p) => p.source))) {
         const choices = options.filter((p) => p.source === source);
         const selected = choices.filter((p) => approved.includes(p.key));
-        const group = doc.createElement("fieldset");
+        const group = createNode(doc, "fieldset");
         group.disabled = hide.checked;
-        const heading = doc.createElement("legend");
+        const heading = createNode(doc, "legend");
         heading.textContent = "원문 " + (items.childElementCount + 1);
         group.append(heading);
         const add = (key: string, title: string, detail?: string) => {
-          const label = doc.createElement("label");
-          const input = doc.createElement("input");
+          const label = createNode(doc, "label");
+          const input = createNode(doc, "input");
           input.type = "radio";
           input.name = source;
           input.value = key;
           input.checked = selected.length === 1 ? key === selected[0].key : !key;
-          const text = doc.createElement("span");
+          const text = createNode(doc, "span");
           text.textContent = title;
           if (detail) {
-            const reason = doc.createElement("small");
+            const reason = createNode(doc, "small");
             reason.textContent = detail;
             text.append(reason);
           }
@@ -242,6 +243,7 @@ function installPlayer(
   reactions: typeof installInteractions,
   routes: typeof installRoutes,
   atlas: typeof installAtlas,
+  createNode: typeof makeElement,
   choices?: ReturnType<typeof installChoices>,
 ) {
   const el = (id: string) => doc.getElementById(id)!;
@@ -422,7 +424,7 @@ function installPlayer(
     fullWidth = false;
   const makeButtons = () =>
     sections.map(({ i }) => {
-      const btn = doc.createElement("button");
+      const btn = createNode(doc, "button");
       btn.title = names[i] || String(i + 1);
       btn.setAttribute("aria-label", btn.title);
       const hint = () => {
@@ -512,10 +514,10 @@ function installPlayer(
     });
   }
   const canAnimate = () => !reduce && !prefersReduced && !doc.hidden;
-  const entrance = mount(doc, engine, () => canAnimate() && !reading);
+  const entrance = mount(doc, engine, () => canAnimate() && !reading, createNode);
   const stopEntry = entrance.stop;
-  atlas(doc, stopEntry, entries);
-  const graph = routes(doc, stopEntry);
+  atlas(doc, stopEntry, entries, createNode);
+  const graph = routes(doc, stopEntry, createNode);
   const resetParts = reactions(doc, canAnimate, stopEntry);
   const resetReactions = () => {
     graph.clear();
@@ -582,7 +584,7 @@ function installPlayer(
     el("results").replaceChildren();
     searchText().forEach((v, i) => {
       if (q && String(i + 1) !== q && !v.includes(q)) return;
-      const btn = doc.createElement("button");
+      const btn = createNode(doc, "button");
       btn.textContent = i + 1 + "   " + (names[i] || "·");
       btn.onclick = () => {
         index.close();
@@ -759,7 +761,7 @@ function installPlayer(
         ) => {
           e.replaceChildren();
           for (const [value, label] of values) {
-            const o = doc.createElement("option");
+            const o = createNode(doc, "option");
             o.value = value;
             o.textContent = label;
             e.append(o);
@@ -792,9 +794,9 @@ function installPlayer(
         root.replaceChildren();
         (el("unlink") as HTMLInputElement).checked = false;
         for (const [j, h] of vis.head.entries()) {
-          const field = doc.createElement("label");
+          const field = createNode(doc, "label");
           field.textContent = h + " ";
-          const input = doc.createElement("select");
+          const input = createNode(doc, "select");
           set(input, Object.entries(vis.roleNames), vis.defaults[j]);
           field.append(input);
           root.append(field);
@@ -802,7 +804,7 @@ function installPlayer(
       }
       labels.replaceChildren();
       for (const [i, value] of entry.current.labels.entries()) {
-        const field = doc.createElement("input");
+        const field = createNode(doc, "input");
         field.value = value;
         field.maxLength = Math.max(48, value.length);
         field.setAttribute("aria-label", "표시 이름 " + (i + 1));
@@ -824,7 +826,7 @@ function installPlayer(
     manual.onchange = toggle;
     const populate = () =>
       entries.forEach((entry, i) => {
-        const option = doc.createElement("option");
+        const option = createNode(doc, "option");
         option.value = String(i);
         option.textContent =
           entry.page +
@@ -987,7 +989,6 @@ function installPlayer(
             __achmage: "hotkey",
             key: e.key,
             code: e.code,
-            keyCode: e.keyCode,
             ctrlKey: e.ctrlKey,
             altKey: e.altKey,
             metaKey: e.metaKey,
@@ -1070,7 +1071,7 @@ function installPlayer(
       (e.target as Element).closest(".hero,.scene,.veil")
     ) {
       for (let i = 0; i < 9; i++) {
-        const ray = doc.createElement("i");
+        const ray = createNode(doc, "i");
         fx.appendChild(ray);
         const a = ray.animate(
           [
@@ -1126,7 +1127,7 @@ function installPlayer(
             sheet.querySelector("script,iframe,object,embed")
           )
             return false;
-          card = doc.createElement("div");
+          card = createNode(doc, "div");
           card.className = "slide";
           card.hidden = true;
           card.appendChild(doc.importNode(sheet, true));
@@ -1320,5 +1321,5 @@ ${offer ? '<button id="proposal-count" aria-haspopup="dialog" aria-controls="lay
 ${editor}${composition}<dialog id="index" aria-label="Search"><button aria-label="Close">×</button><input id="query" aria-label="Search slides" autocomplete="off" placeholder="제목, 본문, 페이지 번호"><div id="results"></div></dialog>
 <dialog id="zoom" aria-label="Zoom"><button aria-label="Close">×</button><button id="minus">−</button> <button id="plus">+</button><div id="pan"><div id="picture"></div></div></dialog>
 <dialog id="help" aria-label="Keyboard shortcuts"><button aria-label="Close">×</button><h2>키보드</h2><p>흐름도에 초점을 두고 ↑ ↓ 노드 탐색 · Enter 확대 · 확대 후 노드를 누르면 고정</p><p>다음 장&emsp;→ ↓ N PageDown Space</p><p>이전 장&emsp;← ↑ P PageUp Shift + Space</p><p>처음과 끝&emsp;Home / End</p><p>검색&emsp;/&emsp;&emsp;전체 화면&emsp;F&emsp;&emsp;닫기&emsp;Esc</p></dialog><div aria-hidden="true" id="fx"></div>
-<script>${live ? 'window.frameElement?.dispatchEvent(new Event("achmage-prepare-stage"));' : ""}(${installPlayer.toString()})(document,${settings},(${motionEngine.toString()})(),(${stageMotion.toString()}),(${installInteractions.toString()}),(${installRoutes.toString()}),(${installAtlas.toString()})${offer ? ",(" + installChoices.toString() + ")(document)" : ""});${entries ? directScript() : ""}</script></body></html>`;
+<script>${live ? 'window.frameElement?.dispatchEvent(new Event("achmage-prepare-stage"));' : ""}(${installPlayer.toString()})(document,${settings},(${motionEngine.toString()})(),(${stageMotion.toString()}),(${installInteractions.toString()}),(${installRoutes.toString()}),(${installAtlas.toString()}),(${makeElement.toString()})${offer ? ",(" + installChoices.toString() + ")(document," + makeElement.toString() + ")" : ""});${entries ? directScript() : ""}</script></body></html>`;
 }

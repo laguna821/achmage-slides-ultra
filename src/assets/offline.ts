@@ -8,3 +8,7 @@ export async function expandModel(_id: string, bytes: Uint8Array<ArrayBuffer>) {
 export function expandRoles(bytes: Int8Array<ArrayBuffer>) {
   return bytes;
 }
+
+export function unpackDictionary(_encoded: string): Uint8Array<ArrayBuffer> {
+  throw new Error("Unexpected desktop dictionary in a browser build");
+}

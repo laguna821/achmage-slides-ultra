@@ -18,19 +18,16 @@ const nodeBoundaryProductPaths = [
   resolve(root, "src/assets/desktop.ts"),
   resolve(root, "src/video/videoEncoder.ts"),
   resolve(root, "src/video/videoOutputPath.ts"),
+  resolve(root, "src/video/vaultOutput.ts"),
 ];
 const nodeBoundaryProbePath = resolve(root, ".scorecard-node-runtime-probe.ts");
 const expectedNodeImportInventory = [
   "src/assets/desktop.ts|node:zlib|value|brotliDecompress",
   "src/assets/desktop.ts|node:zlib|value|brotliDecompressSync",
   "src/video/videoEncoder.ts|node:crypto|value|createHash",
+  "src/video/vaultOutput.ts|node:crypto|value|createHash",
   "src/video/videoOutputPath.ts|node:crypto|value|createHash",
   "src/video/videoOutputPath.ts|node:crypto|value|randomUUID",
-  "src/video/videoOutputPath.ts|node:fs/promises|type|FileHandle",
-  "src/video/videoOutputPath.ts|node:fs/promises|value|link",
-  "src/video/videoOutputPath.ts|node:fs/promises|value|lstat",
-  "src/video/videoOutputPath.ts|node:fs/promises|value|open",
-  "src/video/videoOutputPath.ts|node:fs/promises|value|unlink",
   "src/video/videoOutputPath.ts|node:path|value|basename",
   "src/video/videoOutputPath.ts|node:path|value|dirname",
   "src/video/videoOutputPath.ts|node:path|value|extname",
@@ -40,7 +37,6 @@ const expectedNodeImportInventory = [
 const nodeBoundaryProbeSource = `
 import { brotliDecompress, brotliDecompressSync } from "node:zlib";
 import { createHash, randomUUID } from "node:crypto";
-import { link, lstat, open, unlink, type FileHandle } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join } from "node:path";
 
 async function probeNodeRuntimeDeclarations(
@@ -58,46 +54,13 @@ async function probeNodeRuntimeDeclarations(
   const digest: string = hash.digest("hex");
   const id: string = randomUUID();
 
-  const handle: FileHandle = await open(path, "wx+", 0o600);
-  const stats = await handle.stat({ bigint: true });
-  const size: bigint = stats.size;
-  const device: bigint = stats.dev;
-  const inode: bigint = stats.ino;
-  const links: bigint = stats.nlink;
-  const file: boolean = stats.isFile();
-  const symlink: boolean = stats.isSymbolicLink();
-  const written: number = (
-    await handle.write(data, 0, data.byteLength, 0)
-  ).bytesWritten;
-  const read: number = (
-    await handle.read(data, 0, data.byteLength, 0)
-  ).bytesRead;
-  await handle.sync();
-  await handle.close();
-
-  const pathStats = await lstat(path, { bigint: true });
   const absolute: boolean = isAbsolute(path);
   const extension: string = extname(path);
   const linkedPath: string = join(
     dirname(path),
     \`\${basename(path)}-\${id}\${extension}\`
   );
-  await link(path, linkedPath);
-  await unlink(linkedPath);
-
-  void [
-    digest,
-    size,
-    device,
-    inode,
-    links,
-    file,
-    symlink,
-    written,
-    read,
-    pathStats,
-    absolute,
-  ];
+  void [digest, linkedPath, absolute];
 }
 
 void probeNodeRuntimeDeclarations;
@@ -341,10 +304,11 @@ for (const [input, detail] of Object.entries(output.inputs ?? {})) {
 // must never hide a new or repurposed decoder with the same aggregate count.
 const expectedConversions = [
   "src/main.ts|btoa(binary)",
+  "src/assets/desktop.ts|btoa(binary)",
   "src/v4/media.ts|btoa(data)",
   "src/v4/roles.ts|atob(ROLE_DATA)",
   "src/v4/language.ts|atob(encoded)",
-  "src/v4/linguistic/engines.js|atob(data)",
+  "build/linguistic/engines.js|atob(data)",
   "src/v2/render.ts|btoa(JSON.stringify(plan))",
   'src/video/videoArtifact.ts|atob(payload.replace(/\\s/g, ""))',
   "src/video/videoArtifact.ts|btoa(binary)",
@@ -354,11 +318,11 @@ const expectedConversions = [
 const conversions = [];
 for (const name of Object.keys(output.inputs ?? {})) {
   const path = name.replaceAll("\\", "/");
-  const linguistic = path === "src/v4/linguistic/engines.js";
+  const linguistic = path === "build/linguistic/engines.js";
   if (!linguistic && (!path.startsWith("src/") || !path.endsWith(".ts"))) continue;
   if (linguistic) {
     const sha = createHash("sha256").update(readFileSync(resolve(root,path),"utf8").replaceAll("\r\n","\n")).digest("hex");
-    if (sha !== "333387f0c97fa94e073c3b5f291337dd083e077b8a9794c03ba32e9be430cb10")
+    if (sha !== "9d40e148d562544b43d03dc795892772ec61d082c20ee8d3c04e5a8d7520a5da")
       throw Error("Language engine inputs changed. Check licenses, integrity and conversion inventory.");
   }
   const code = readFileSync(resolve(root, path), "utf8");
@@ -497,8 +461,8 @@ if (result.bundleTokens.evalCalls !== 1) failures.push("expected exactly one eva
 // Conversions cover local media, motion plans, embedded language data
 // and the independently pinned engine's dictionary reader.
 if (result.bundleTokens.newFunction !== 0) failures.push("unexpected new Function");
-if (result.bundleTokens.requireFs !== 1) failures.push("expected exactly one audited fs/promises require");
-if (result.bundleTokens.encodes !== 5 || result.bundleTokens.decodes !== 5 ||
+if (result.bundleTokens.requireFs !== 0) failures.push("direct filesystem imports must be absent from the release");
+if (result.bundleTokens.encodes !== 6 || result.bundleTokens.decodes !== 5 ||
     JSON.stringify(conversions) !== JSON.stringify(expectedConversions)) {
   failures.push("Unexpected Base64 conversion. Check the call inventory and compiled counts.");
 }

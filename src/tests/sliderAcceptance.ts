@@ -1,3 +1,4 @@
+import { Setting } from "obsidian";
 import { AchmageSettingTab, type AchmageSettings } from "../settings";
 import { DEFAULT_SETTINGS } from "../settingsDefaults";
 import { SlidePreviewView } from "../view/slidePreviewView";
@@ -218,7 +219,9 @@ function cloneSettings(settings: AchmageSettings): AchmageSettings {
 function mountSettings(plugin: TestPlugin): HTMLElement {
   const tab = new AchmageSettingTab(plugin.app as never, plugin as never);
   document.body.appendChild(tab.containerEl);
-  tab.display();
+  const [row] = tab.getSettingDefinitions();
+  if (!("render" in row) || !row.render) throw Error("Settings search definition missing");
+  row.render(new Setting(tab.containerEl).setName(row.name), {} as never);
   return tab.containerEl;
 }
 

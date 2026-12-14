@@ -1,3 +1,4 @@
+import { makeElement } from "./dom";
 import { atlasCss } from "../v3/panels";
 import { legacyArea } from "../v3/routes";
 import { semanticCss, readingCss } from "../v3/styles";
@@ -333,12 +334,12 @@ export async function compose(
       totalFrames: totals[p.group],
     }));
     const slides: string[] = [];
-    const viewport = host.createElement("iframe");
+    const viewport = makeElement(host, "iframe");
     viewport.className = "achmage-measure-plane";
     host.body.appendChild(viewport);
     try {
       const doc = viewport.contentDocument!;
-      const style = doc.createElement("style");
+      const style = makeElement(doc, "style");
       style.textContent = "body{margin:0}" + d.css;
       doc.head.appendChild(style);
       const engine = motionEngine();

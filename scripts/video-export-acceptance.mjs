@@ -41,10 +41,11 @@ if (!previewSource.includes("this.plugin.openVideoExport(file)")) {
 }
 if (
   !serviceSource.includes("job.commitStarted = true") ||
-  !serviceSource.includes("error.committedPath") ||
+  !serviceSource.includes("createVideoOutputTransaction(this.vault, snapshot.path)") ||
+  !serviceSource.includes("await transaction.commit()") ||
   !serviceSource.includes("await transaction.cleanup()")
 ) {
-  throw new Error("The atomic publication/cancel/partial-cleanup contract is incomplete.");
+  throw new Error("The vault publication/cancel/buffer-cleanup contract is incomplete.");
 }
 if (
   serviceSource.includes("auditedRenderOffscreen(") ||

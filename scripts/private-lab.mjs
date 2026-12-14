@@ -159,7 +159,7 @@ async function checkView(lab, { md, file: path, assets, edit }) {
   const vault = {
     on,
     getName: () => "isolated",
-    getFiles: () => files,
+    getFileByPath: (p) => files.find(f=>f.path === p) ?? null,
     getAbstractFileByPath: (p) => files.find((x) => x.path === p) ?? null,
     read: async (f) => {
       if (file !== f) throw Error("foreign");
@@ -351,7 +351,9 @@ export async function runLab(frozen) {
       .digest("hex");
     if (process.env.ASU_LAB_SHA256) must(hash === process.env.ASU_LAB_SHA256);
     emit({ installed: hash });
-    must(manifest.id === id && manifest.version === (test ? "4.0.0" : "4.0.0-alpha"));
+    // Compare to package metadata independently of the staged manifest.
+    const expected = test ? JSON.parse(read(resolve("package.json"), "utf8")).version : "4.0.0-alpha";
+    must(manifest.id === id && manifest.version === expected);
     phase = 1;
     child = spawn(
       main,
@@ -440,6 +442,36 @@ export async function runLab(frozen) {
       { vault, id },
     );
     phase = 3;
+    if (test) {
+      // Obsidian may open Settings in another window. Resolve the panel from
+      // its actual owner, not from the document running the synthetic note.
+      const settings = await page.evaluate(async id => {
+        const host = window.app.setting;
+        await host.open();
+        try {
+          await host.openTabById(id);
+          const root = host.activeTab.containerEl;
+          const panel = root.querySelector(".asu-settings-editor");
+          const buttons = [...panel.querySelectorAll(".asu-tabs button")];
+          const visible = buttons.map(button => {
+            button.click();
+            return button.getAttribute("aria-selected") === "true" &&
+              root.querySelector("#" + button.getAttribute("aria-controls")).getBoundingClientRect().width > 0;
+          });
+          return {
+            detached: root.ownerDocument !== document,
+            width: Math.floor(panel.getBoundingClientRect().width),
+            controls: panel.querySelectorAll("input, select, button").length,
+            visible,
+          };
+        } finally {
+          host.close();
+        }
+      }, id);
+      emit({ settings });
+      must(settings.width > 200 && settings.controls > 4 &&
+        settings.visible.length === 4 && settings.visible.every(Boolean));
+    }
     const handle = await page.evaluateHandle(laboratory, { vault, id });
     await handle.evaluate((c) => c.disable());
     await handle.evaluate((c, m) => c.enable(m), manifest);
@@ -493,8 +525,8 @@ export async function runLab(frozen) {
     }
     passed = !requests && !errors && !total.failed;
     complete = true;
-  } catch {
-    if (test) emit({ fixturePhase: phase });
+  } catch (error) {
+    if (test) emit({ fixturePhase: phase, problem: String(error.message).split("\n")[0].slice(0,160) });
   } finally {
     if (owned && page && !page.isClosed()) await page.close().catch(() => {});
     if (owned && browser) await browser.close().catch(() => {});

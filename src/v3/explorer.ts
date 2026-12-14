@@ -1,3 +1,4 @@
+import type { makeElement } from "../v2/dom";
 import type { EditorEntry } from "../v2/edits";
 
 // Kept closed so the exact same interactions travel inside standalone HTML.
@@ -5,6 +6,7 @@ export function installAtlas(
   doc: Document,
   stop: () => void,
   entries: EditorEntry[],
+  createNode: typeof makeElement,
 ) {
   const win = doc.defaultView!,
     ns = "http://www.w3.org/2000/svg";
@@ -12,16 +14,16 @@ export function installAtlas(
   type Hit = (HTMLElement | SVGElement) & { dataset: DOMStringMap };
   const all = (e: ParentNode, s: string) =>
     Array.from(e.querySelectorAll<Hit>(s));
-  const hint = doc.createElement("aside");
+  const hint = createNode(doc, "aside");
   hint.id = "atlas-hint";
   hint.hidden = true;
   hint.setAttribute("aria-label", "자료 비교");
-  const status = doc.createElement("span");
+  const status = createNode(doc, "span");
   status.setAttribute("role", "status");
-  const list = doc.createElement("select");
+  const list = createNode(doc, "select");
   list.setAttribute("aria-label", "원자료에서 선택");
   const button = (label: string, fn: () => void) => {
-    const b = doc.createElement("button");
+    const b = createNode(doc, "button");
     b.type = "button";
     b.textContent = label;
     b.onclick = fn;
@@ -71,7 +73,7 @@ export function installAtlas(
   button("×", () => clear());
   // One auto-sized surface for concurrent mark comparisons and route
   // exploration. The zoom dialog has its own, separate coordinate space.
-  const inspector = doc.createElement("div");
+  const inspector = createNode(doc, "div");
   inspector.id = "viz-inspector";
   doc.body.appendChild(inspector);
   inspector.appendChild(hint);
@@ -356,7 +358,7 @@ export function installAtlas(
       focusOwner = fig;
       list.replaceChildren();
       for (const [i, z] of all(fig, selector).entries()) {
-        const o = doc.createElement("option");
+        const o = createNode(doc, "option");
         o.value = String(i);
         o.textContent = text(z);
         list.appendChild(o);
@@ -401,11 +403,12 @@ export function installAtlas(
   doc.addEventListener(
     "click",
     (e) => {
-      if (!(e.target instanceof Element)) return;
-      const m = marker(e.target);
+      if (!e.target || !("nodeType" in e.target) || e.target.nodeType !== 1) return;
+      const target = e.target as Element;
+      const m = marker(target);
       if (!m) {
         if (
-          !e.target.closest(
+          !target.closest(
             "#atlas-hint,.atlas-control,#zoom,.chosen",
           )
         )
@@ -422,7 +425,7 @@ export function installAtlas(
       if (m.closest(".diagram") && !m.closest("#picture")) {
         if (
           m.closest(".atlas-board") &&
-          !e.target.closest("[data-zoom]")
+          !target.closest("[data-zoom]")
         ) {
           e.stopPropagation();
           select(m, true);
@@ -493,7 +496,7 @@ export function installAtlas(
   }
   for (const graph of all(doc, '[data-viz="ztd:barRace"]')) {
     const frames = all(graph, "[data-frame]"),
-      controls = doc.createElement("span");
+      controls = createNode(doc, "span");
     let current = 0;
     const move = (by: number) => {
       clear();
@@ -503,7 +506,7 @@ export function installAtlas(
       slide.value = String(current);
     };
     controls.className = "atlas-control";
-    const play = doc.createElement("button");
+    const play = createNode(doc, "button");
     play.textContent = "▶";
     play.setAttribute("aria-label", "순위 재생 또는 일시정지");
     play.onclick = () => {
@@ -519,7 +522,7 @@ export function installAtlas(
         if (current === frames.length - 1) pause();
       }, 1100);
     };
-    const slide = doc.createElement("input");
+    const slide = createNode(doc, "input");
     slide.type = "range";
     slide.min = "0";
     slide.max = String(frames.length - 1);

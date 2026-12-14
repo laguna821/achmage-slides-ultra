@@ -37,12 +37,46 @@ const source = [...read("src/v4/languageData.ts").matchAll(/(?:wasm|ko|en): "([^
   .map(([, encoded]) => gunzipSync(Buffer.from(encoded, "base64")));
 source.push(Buffer.from(read("src/v4/roleData.ts").match(/ROLE_DATA="([^"]+)"/)[1], "base64"));
 const payloads = [...js.matchAll(/["']([a-zA-Z0-9+/=]{10000,})["']/g)].map(([, s]) => s);
+const digits = [...Array(94)].map((_, i) => String.fromCharCode(33+i)).filter(c => !['"', "'", "\\"].includes(c)).join("");
+const dictionaries = [...js.matchAll(/["']dict91:(\d+):([^"']+)["']/g)];
+assert.equal(dictionaries.length, 2);
+for (const [, length, encoded] of dictionaries) {
+  const binary = Buffer.alloc(Number(length));
+  assert.equal(encoded.length, Math.ceil(8 * binary.length / 13) * 2);
+  for (let j=0; j < encoded.length; j += 2) {
+    const bits = digits.indexOf(encoded[j]) + digits.indexOf(encoded[j+1]) * 91;
+    assert.ok(bits >= 0 && bits < 8192);
+    const offset = j/2 * 13;
+    for (let b=0; b<13; b++) {
+      const k=offset+b;
+      if (k < binary.length * 8) binary[k>>3] |= (bits >> b & 1) << (k%8);
+      else assert.equal(bits >> b & 1, 0);
+    }
+  }
+  payloads.push(binary.toString("base64"));
+}
 assert.equal(payloads.length, 4);
 assert.equal(source.length, 4);
 let role;
 for (const encoded of payloads) {
   const bytes = Buffer.from(encoded, "base64");
-  const decoded = source[1]?.equals(bytes) ? bytes : brotliDecompressSync(bytes);
+  let decoded = source[1]?.equals(bytes) ? bytes : brotliDecompressSync(bytes);
+  if (decoded !== bytes && decoded.length > 1000000) {
+    const size = decoded.readUInt32LE();
+    assert.equal(size % 16, 0);
+    const lex = Buffer.alloc(size);
+    for (let j = 0; j < size; j++) lex[j] = decoded[4 + (j%16)*(size/16) + Math.floor(j/16)];
+    const m = JSON.parse(decoded.subarray(4+size));
+    assert.deepEqual(Object.keys(m.wordNet), ["adjective", "noun", "verb"]);
+    for (const k of Object.keys(m.wordNet)) {
+      const { default: original } = await import("../node_modules/wink-eng-lite-web-model/dist/wn-" + k + "-exceptions.js");
+      assert.deepEqual(m.wordNet[k], { ...original });
+    }
+    delete m.wordNet;
+    assert.equal(m["eng-core-web-model.json"].lexicon, "");
+    m["eng-core-web-model.json"].lexicon = lex.toString("base64");
+    decoded = Buffer.from(JSON.stringify(m));
+  }
   const index = source.findIndex((x) => x?.equals(decoded));
   assert.ok(index >= 0, "Unexpected or altered model");
   if (index === 3) role = { encoded, unpacked: decoded.toString("base64") };
@@ -123,7 +157,7 @@ try {
           return decode(role.unpacked);
         },
       };
-      if (["node:crypto", "node:path", "node:fs/promises"].includes(name)) return {};
+      if (["node:crypto", "node:path"].includes(name)) return {};
       throw Error("Unexpected import " + name);
     };
   }, { role });

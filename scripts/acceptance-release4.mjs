@@ -37,6 +37,6 @@ for (const file of files) {
   assert.ok(!/(?:[a-z]:[\\/]+Users[\\/]|\/Users\/[^/]+\/|file:\/\/\/|sourceMappingURL=)/i.test(received.toString()), "Local path or source map in " + file);
 }
 const installed = Object.values(sizes).reduce((a, b) => a + b, 0);
-assert.ok(sizes["main.js"] < 5_600_000);
+assert.ok(sizes["main.js"] < 5_000_000);
 assert.ok(notes.includes(bytes(installed)));
 console.log(JSON.stringify({ version: meta.version, sizes, hashes, installed }, null, 2));

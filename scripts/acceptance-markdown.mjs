@@ -118,7 +118,7 @@ try {
     let reads = 0;
     const vault = {
       getName: () => "p026",
-      getFiles: () => images,
+      getFileByPath: (p) => images.find(f=>f.path === p) ?? null,
       readBinary: async (f) => {
         if (f.path !== images[0].path) throw Error("wrong image");
         reads++;

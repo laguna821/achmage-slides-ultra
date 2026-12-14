@@ -1,5 +1,5 @@
 import { languageData } from "./languageData";
-import { expandModel } from "../assets/offline";
+import { expandModel, unpackDictionary } from "../assets/offline";
 import { createEnglish, createKorean } from "./linguistic/engines.js";
 
 export const LEX_VERSION = "garu-96fb7740/wink-c2fa2f15-449d7c8e/1";
@@ -31,6 +31,7 @@ type Models = Partial<Record<Model, Uint8Array<ArrayBuffer>>>;
 type Input = { texts: string[]; models: Models };
 
 async function unpack(id: Model, encoded: string) {
+  if (encoded.startsWith("dict91:")) return expandModel(id, unpackDictionary(encoded));
   const raw = atob(encoded);
   const bytes = new Uint8Array(raw.length);
   for (let i = 0; i < bytes.length; i++) bytes[i] = raw.charCodeAt(i);

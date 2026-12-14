@@ -1,6 +1,5 @@
 import { incompleteMarkdown, matchesNote } from "../v4/exportSource";
 import {
-  FileSystemAdapter,
   TFile,
   type App,
   type Vault,
@@ -37,7 +36,7 @@ export interface VideoExportStatus {
   readonly estimatedDurationSeconds?: number;
   readonly outputPath?: string;
   readonly error?: string;
-  /** False only after the atomic publication point has begun. */
+  /** False only after the final vault write point has begun. */
   readonly cancellable?: boolean;
 }
 
@@ -204,7 +203,7 @@ export class VideoExportService {
       this.publish(job, {
         phase: "finalizing",
         progress: Math.max(job.status.progress, 0.99),
-        message: "Publishing the verified MP4 atomically; this final step cannot be cancelled.",
+        message: "Publishing the verified MP4 in your vault; this final step cannot be cancelled.",
         cancellable: false,
       });
       return;
@@ -212,7 +211,7 @@ export class VideoExportService {
     this.publish(job, {
       phase: "cancel",
       progress: job.status.progress,
-      message: "Cancelling MP4 export and cleaning the partial file...",
+      message: "Cancelling MP4 export and releasing video buffers...",
     });
     job.controller.abort();
   }
@@ -248,12 +247,6 @@ export class VideoExportService {
     if (file.extension !== "md") {
       throw new Error("Choose a Markdown note before exporting an MP4.");
     }
-    const adapter = this.vault.adapter;
-    if (!(adapter instanceof FileSystemAdapter)) {
-      throw new Error(
-        "MP4 export requires a local desktop vault with atomic filesystem support."
-      );
-    }
     if (typeof OffscreenCanvas === "undefined") {
       throw new Error(
         "MP4 export requires OffscreenCanvas. Close Obsidian and install the current desktop installer over the existing application, then retry."
@@ -268,7 +261,7 @@ export class VideoExportService {
         import("./videoEncoder"),
         import("./videoArtifact"),
         import("./videoCompositor"),
-        import("./videoOutputPath"),
+        import("./vaultOutput"),
       ]);
     const {
       encodeVideoToPartialFile,
@@ -278,7 +271,6 @@ export class VideoExportService {
     const { auditVideoDeckArtifact } = artifactModule;
     const { VideoFrameCompositor } = compositorModule;
     const { createVideoOutputTransaction } = outputModule;
-    const { VideoOutputCommitError } = outputModule;
 
     const capability = await probeVideoEncoderCapability(signal);
     if (!capability.supported) {
@@ -360,9 +352,7 @@ export class VideoExportService {
     let operationError: Error | null = null;
     let result: VideoExportResult | null = null;
     try {
-      transaction = await createVideoOutputTransaction(
-        adapter.getFullPath(snapshot.path)
-      );
+      transaction = createVideoOutputTransaction(this.vault, snapshot.path);
       const canvas = await compositor.render(sampleVideoTimeline(timeline, 0));
       await encodeVideoToPartialFile({
         output: transaction,
@@ -412,33 +402,13 @@ export class VideoExportService {
       this.publish(job, {
         phase: "finalizing",
         progress: 0.99,
-        message: "Publishing the verified MP4 atomically...",
+        message: "Publishing the verified MP4 in your vault...",
         frameCount: artifact.frames.length,
         estimatedDurationSeconds: timeline.durationSeconds,
         cancellable: false,
       });
-      let outputPath: string;
-      try {
-        outputPath = await transaction.commit();
-        committed = true;
-      } catch (error) {
-        if (!(error instanceof VideoOutputCommitError) || !error.committedPath) {
-          throw error;
-        }
-        // Publication already crossed its atomic point. Retry only private
-        // partial cleanup, never remove or overwrite the verified final link.
-        outputPath = error.committedPath;
-        try {
-          await transaction.cleanup();
-          committed = true;
-        } catch (cleanupError) {
-          committed = true;
-          throw new Error(
-            `The verified MP4 was published at ${outputPath}, but its private partial ${error.partialPath} could not be removed. Remove only that .partial.mp4 file after closing Obsidian. ${actionableErrorMessage(cleanupError)}`,
-            { cause: error }
-          );
-        }
-      }
+      const outputPath = await transaction.commit();
+      committed = true;
       result = {
         outputPath,
         frameCount: artifact.frames.length,
@@ -455,7 +425,7 @@ export class VideoExportService {
       } catch (cleanupError) {
         operationError = operationError
           ? new VideoExportCleanupError(
-              `${actionableErrorMessage(operationError)} Private partial cleanup also failed: ${actionableErrorMessage(cleanupError)}`,
+              `${actionableErrorMessage(operationError)} Video buffer cleanup also failed: ${actionableErrorMessage(cleanupError)}`,
               operationError
             )
           : toError(cleanupError);

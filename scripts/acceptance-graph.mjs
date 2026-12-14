@@ -205,7 +205,7 @@ let visible = true, byte = 1, reads = 0;
 const listeners = new Map();
 const vault = {
   getName: () => "synthetic",
-  getFiles: () => visible ? [file] : [],
+  getFileByPath: (p) => visible && file.path === p ? file : null,
   readBinary: async () => { reads++; return Uint8Array.of(byte).buffer; },
   on: (key, fn) => { listeners.set(key, fn); return key; },
   offref: (key) => listeners.delete(key),

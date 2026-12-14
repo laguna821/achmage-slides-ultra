@@ -188,7 +188,7 @@ export async function observe({
   const reads = new Set(),
     vault = {
       getName: () => "private-volatile",
-      getFiles: () => files,
+      getFileByPath: path => files.find(file => file.path === path) ?? null,
       getAbstractFileByPath: (path) => files.find((f) => f.path === path),
       readBinary: async (f) => {
         const a = assets.find((x) => x.path === f.path);

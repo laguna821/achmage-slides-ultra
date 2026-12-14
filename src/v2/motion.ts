@@ -1,3 +1,4 @@
+import type { makeElement } from "./dom";
 /** A part uses physical slide coordinates after all text edits, transforms and pagination.
  * No note text or executable input is included in the video description. */
 type Box = [number, number, number, number];
@@ -836,6 +837,7 @@ export function stageMotion(
   doc: Document,
   engine: ReturnType<typeof motionEngine>,
   enabled: () => boolean,
+  createNode: typeof makeElement,
 ) {
   const win = doc.defaultView!;
   let dispose: () => void = () => {},
@@ -858,7 +860,7 @@ export function stageMotion(
         return;
       const { plan, targets } = engine.measure(sheet);
       if (!plan.duration) return;
-      const canvas = doc.createElement("canvas");
+      const canvas = createNode(doc, "canvas");
       canvas.width = 1920;
       canvas.height = 1080;
       canvas.className = "entry-fx";

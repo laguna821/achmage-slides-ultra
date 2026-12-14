@@ -1,4 +1,4 @@
-import type { Vault, TFile } from "obsidian";
+import type { Vault, TFile, MetadataCache } from "obsidian";
 export interface Medium {
   src: string;
   label: string;
@@ -30,7 +30,9 @@ export function clearMedia(vault: Vault) {
 
 /** Register once with the plugin's lifetime. Events also cover changes that
  * preserve both file size and mtime. Hosts without events use stat stamps. */
-export function attachMediaEvents(vault: Vault) {
+const links = new WeakMap<Vault, MetadataCache>();
+export function attachMediaEvents(vault: Vault, metadata?: MetadataCache) {
+  if (metadata) links.set(vault, metadata);
   if (typeof vault.on !== "function" || typeof vault.offref !== "function")
     return () => clearMedia(vault);
   const generations = new Map<string, string>();
@@ -53,6 +55,7 @@ export function attachMediaEvents(vault: Vault) {
     for (const ref of refs) vault.offref(ref);
     clearMedia(vault);
     changes.delete(vault);
+    links.delete(vault);
   };
 }
 type Resource = {
@@ -63,13 +66,6 @@ type Resource = {
   height?: number;
 };
 export function filesFor(vault: Vault, path: string) {
-  const byPath = new Map<string, TFile>(),
-    byName = new Map<string, TFile | null>();
-  for (const file of vault.getFiles?.() ?? []) {
-    if (!/\.(?:png|jpe?g|gif|webp|avif|svg)$/i.test(file.name)) continue;
-    byPath.set(file.path, file);
-    byName.set(file.name, byName.has(file.name) ? null : file);
-  }
   return (key: string) => {
     let raw: string;
     try {
@@ -89,12 +85,12 @@ export function filesFor(vault: Vault, path: string) {
         folder.push(p);
       }
     }
-    return (
-      byPath.get(folder.join("/")) ??
-      byPath.get(raw) ??
-      byName.get(raw) ??
-      undefined
-    );
+    if (!/\.(?:png|jpe?g|gif|webp|avif|svg)$/i.test(raw)) return;
+    const target = vault.getFileByPath?.(folder.join("/")) ??
+      (!raw.includes("..") && vault.getFileByPath?.(raw));
+    if (target) return target;
+    const linked = links.get(vault)?.getFirstLinkpathDest(raw, path);
+    return linked && /\.(?:png|jpe?g|gif|webp|avif|svg)$/i.test(linked.name) ? linked : undefined;
   };
 }
 export const revision = (file: TFile, vault: Vault) =>
