@@ -48,10 +48,10 @@ export function fitMedia(
     let value = ol.start;
     for (const li of Array.from(ol.querySelectorAll<HTMLLIElement>(":scope > li"))) li.value = value++;
   }
-  function markup(text: string, side: boolean) {
+  function markup(text: string, side: boolean, probe = false) {
     const main = single ? '<figure class="v4-shot">' + body.innerHTML + "</figure>" : body.innerHTML;
     return heading + '<div role="group" class="' +
-      (single ? "v4-screen" : "v4-media-text") + (side ? " beside" : "") +
+      (single ? "v4-screen" : "v4-media-text") + (side ? " beside" : "") + (probe ? " v4-media-probe" : "") +
       '" data-grammar="' + (single ? "screen" : "inline media") + (text ? " + caption" : "") +
       '">' + main + (text ? '<div class="v4-caption">' + text + "</div>" : "") + "</div>";
   }
@@ -77,11 +77,8 @@ export function fitMedia(
     for (const side of text ? [false, true] : [false]) {
       // A one-pixel placeholder measures the real text cost before image
       // decode. Metadata from loadResources supplies the intrinsic ratio.
-      for (const img of images) {
-        img.style.setProperty("--fit-w", "100%");
-        img.style.setProperty("--fit-h", "1px");
-      }
-      trial(markup(text, side));
+      // Only the trial container overrides dimensions from the previous fit.
+      trial(markup(text, side, true));
       const screen = area.lastElementChild!;
       const tracks = Array.from(screen.querySelectorAll<HTMLImageElement>("img.asu-media"));
       const used = screen.getBoundingClientRect().bottom - area.firstElementChild!.getBoundingClientRect().top;

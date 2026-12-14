@@ -78,6 +78,7 @@ try {
       };
       const deck = await compose(md, vault, { ...defaults, ...settings, cacheLayouts: false }, {}, { editable: true });
       const parsed = new DOMParser().parseFromString(deck.html, "text/html");
+      if (parsed.querySelector(".v4-media-probe")) throw Error("Probe leaked into rendered slides");
       const frame = document.body.appendChild(document.createElement("iframe"));
       frame.style.cssText = "width:1920px;height:1080px;border:0";
       const doc = frame.contentDocument;
@@ -88,6 +89,10 @@ try {
         const root = area.getBoundingClientRect();
         const photos = Array.from(area.querySelectorAll("img.asu-media"), (img) => {
           const rect = img.getBoundingClientRect();
+          if (img.closest(".v4-screen,.v4-media-text") &&
+              !["--fit-w", "--fit-h"].every((key) => /^\d+(?:\.\d+)?px$/.test(img.style.getPropertyValue(key)))) {
+            throw Error("Fitted media requires committed pixel dimensions");
+          }
           const scale = Math.min(rect.width / img.naturalWidth, rect.height / img.naturalHeight);
           return {
             alt: img.alt, fit: doc.defaultView.getComputedStyle(img).objectFit,

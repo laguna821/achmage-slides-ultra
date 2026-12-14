@@ -35,6 +35,7 @@ export function typeCss(s: AchmageSettings) {
 .sheet .area .v4-screen.beside>.v4-shot{flex:1}
 .sheet .area .v4-shot>p{margin:0}
 .sheet .area :is(.v4-screen,.v4-media-text) img.asu-media{width:min(var(--fit-w),100%);height:var(--fit-h);object-fit:contain}
+.sheet .area :is(.v4-screen,.v4-media-text).v4-media-probe img.asu-media{width:100%;height:1px}
 .sheet .area .v4-media-text img.asu-media{margin:12px auto}
 .sheet .area .v4-screen>.v4-caption{padding:10px 24px;align-self:center;border-inline-start:5px solid var(--accent);line-height:1.44}
 .sheet .area .v4-screen.beside>.v4-caption{flex:0 0 32%;min-width:0}

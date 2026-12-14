@@ -68,6 +68,7 @@
 | R-061 | `release-four-readiness` | 4.0 통합 및 공개 적격성 | complete | 2026-12-14 | 2027-03-14 | [open](reports/R-061.md) |
 | R-062 | `release-four-install-contract` | 4.0.0 정식판 배포 경로 및 로컬 재검증 | complete | 2026-12-14 | 2027-03-14 | [open](reports/R-062.md) |
 | R-063 | `browser-fixture-pipe` | 슬라이더와 탐색 검사의 브라우저 기동 경계 | complete | 2026-12-14 | 2027-03-14 | [open](reports/R-063.md) |
+| R-064 | `release-media-styles` | 이미지 실측용 임시 크기를 스타일시트로 분리 | complete | 2026-12-14 | 2027-03-14 | [open](reports/R-064.md) |
 <!-- research-register:end -->
 
 자동 생성 구간은 직접 수정하지 않는다. 보고서 frontmatter를 수정한 뒤 `npm run research:sync`를 실행한다.
