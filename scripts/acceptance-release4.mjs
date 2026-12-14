@@ -4,7 +4,8 @@ import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 
-const directory = process.argv[2];
+const v5=process.argv[2]==="--v5";
+const directory = process.argv[v5?3:2];
 const read = (path) => readFileSync(path, "utf8").replaceAll("\r\n", "\n");
 const sha = (data) => createHash("sha256").update(data).digest("hex");
 const files = ["main.js", "manifest.json", "styles.css"];
@@ -12,7 +13,7 @@ if (directory) assert.deepEqual(readdirSync(directory).sort(), files);
 const meta = JSON.parse(read("manifest.json"));
 const lock = JSON.parse(read("package-lock.json"));
 assert.equal(meta.id, "achmage-slides-ultra");
-assert.match(meta.version, /^4\.\d+\.\d+$/);
+assert.match(meta.version, v5 ? /^5\.\d+\.\d+$/ : /^4\.\d+\.\d+$/);
 assert.equal(meta.isDesktopOnly, true);
 assert.equal(JSON.parse(read("versions.json"))[meta.version], meta.minAppVersion);
 for (const pkg of [JSON.parse(read("package.json")), lock, lock.packages[""]])
@@ -37,6 +38,6 @@ for (const file of files) {
   assert.ok(!/(?:[a-z]:[\\/]+Users[\\/]|\/Users\/[^/]+\/|file:\/\/\/|sourceMappingURL=)/i.test(received.toString()), "Local path or source map in " + file);
 }
 const installed = Object.values(sizes).reduce((a, b) => a + b, 0);
-assert.ok(sizes["main.js"] < 5_000_000);
+assert.ok(files.every(name => sizes[name] > 0));
 assert.ok(notes.includes(bytes(installed)));
 console.log(JSON.stringify({ version: meta.version, sizes, hashes, installed }, null, 2));

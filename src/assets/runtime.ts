@@ -17,12 +17,12 @@ export async function loadVisuals({ manifest, app: { vault } }: Plugin) {
   if (start < 0 || end < 0 || hash !== ASU_VISUALS_SHA256)
     throw Error("Missing or damaged Slides Ultra assets. Reinstall the matching styles.css.");
 
-  // These are the seven strictly ordered data URLs emitted by build-assets.
+  // These are the eleven strictly ordered data URLs emitted by build-assets.
   // Reconstruct all export CSS from templates instead of copying CSS text.
   const urls = Array.from(block.matchAll(/url\("([^"]+)"\)/g), (match) => match[1]);
-  if (urls.length !== 7) throw Error("Incomplete Slides Ultra stylesheet.");
-  const [pretendard, mono, google, signature, hallym, spectrum, bloom] = urls;
-  installed = { pretendard, mono, google, plates: { signature, hallym, spectrum, bloom } };
+  if (urls.length !== 11) throw Error("Incomplete Slides Ultra stylesheet.");
+  const [pretendard, mono, google, signature, hallym, spectrum, bloom, monoPlate, oxide, monoDark, oxideDark] = urls;
+  installed = { pretendard, mono, google, plates: { signature, hallym, spectrum, bloom, mono:monoPlate, oxide, monoDark, oxideDark } };
 }
 
 export function visuals(): Visuals {

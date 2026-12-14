@@ -1,3 +1,5 @@
+import {evidenceLens,lensCss} from "../v5/lens";
+import {reactiveCss} from "../v5/reactive";
 import { makeElement } from "./dom";
 import { installAtlas, atlasSkin } from "../v3/explorer";
 import { motionEngine, stageMotion, hiddenRails } from "./motion";
@@ -291,7 +293,7 @@ function installPlayer(
   );
   let cards = slides.map((s) => s.parentElement!);
   doc.body.dataset.brand =
-    ["hallym", "spectrum", "bloom"].find((key) =>
+    ["hallym", "spectrum", "bloom", "mono", "oxide"].find((key) =>
       slides[0]?.classList.contains(key),
     ) ?? "signature";
   const entries: EditorEntry[] = JSON.parse(
@@ -1027,6 +1029,7 @@ function installPlayer(
     if (
       !reading &&
       e.pointerType === "touch" &&
+      stage.dataset.lensPointer !== String(e.pointerId) &&
       Math.abs(e.clientX - downX) > 64 &&
       Math.abs(e.clientY - downY) < 48
     )
@@ -1244,7 +1247,7 @@ body[data-brand="bloom"] #fx i{background:linear-gradient(90deg,#ffbf56,#ff3581)
 @media print{.entry-fx,#fx{display:none!important}}
 @media(prefers-reduced-motion:reduce){.entry-fx,#fx{display:none!important}}
 .slide>.sheet{transform-origin:0 0;transform:scale(var(--scale))}
-#stage:not(.reading){display:flex;align-items:safe center}
+#stage:not(.reading){display:flex;align-items:safe center;touch-action:pan-y pinch-zoom}
 /* The scaled sheet still has a 1920px layout box. Keep focus and scrollIntoView
    from panning a presentation frame while an entry effect reveals its target. */
 #stage:not(.reading)>.slide{overflow:clip}
@@ -1314,12 +1317,12 @@ html[data-preview] #proposal-count,body:has(dialog[open]) #proposal-count{displa
 #figure-choices small{display:block;margin-top:4px;color:#c3d1e5}
 #layout-panel:has(#figure-options:not([hidden]))>p:last-child{position:sticky;bottom:-20px;background:inherit;margin-bottom:0;padding-block:12px}
 #apply-layout{background:#075fd5}` : ""}
-${entries ? directStyle : ""}</style></head><body${live ? ' data-generation="' + generation + '"' : ""}>${entries ? directMarkup(actions, bases) : ""}
+${entries ? directStyle : ""}${lensCss}${reactiveCss}</style></head><body${live ? ' data-generation="' + generation + '"' : ""}>${entries ? directMarkup(actions, bases) : ""}
 <main id="stage" tabindex="-1">${pages.map((p, i) => `<div class="slide" data-title="${escape(p.title)}" ${i ? "hidden" : ""}>${p.html}</div>`).join("")}</main>
 ${offer ? '<button id="proposal-count" aria-haspopup="dialog" aria-controls="layout-panel" hidden></button>' : ""}
 <nav id="dock" aria-label="Presentation"><div id="sections" aria-label="Sections"></div><div id="jump-hint" aria-hidden="true"></div><div id="tray"><button id="prev" aria-label="Previous">←</button><span id="count" aria-live="polite"></span><button id="next" aria-label="Next">→</button><button id="find">Search</button><button id="read" title="읽기 / 발표">Read</button>${composition ? '<button id="compose-layout" title="이렇게 배치한 이유">구성</button>' : ""}<button id="fit" title="너비 / 화면 맞춤">Width</button>${editor ? '<button id="edit">도식 편집</button>' : ""}<button id="fs" aria-label="Fullscreen">⛶</button><button id="replay" title="이 장의 동작 다시 재생" aria-label="동작 다시 재생">↻</button><button id="keys" aria-label="Keyboard shortcuts">?</button><button id="pin" aria-pressed="false">고정</button></div></nav>
 ${editor}${composition}<dialog id="index" aria-label="Search"><button aria-label="Close">×</button><input id="query" aria-label="Search slides" autocomplete="off" placeholder="제목, 본문, 페이지 번호"><div id="results"></div></dialog>
 <dialog id="zoom" aria-label="Zoom"><button aria-label="Close">×</button><button id="minus">−</button> <button id="plus">+</button><div id="pan"><div id="picture"></div></div></dialog>
-<dialog id="help" aria-label="Keyboard shortcuts"><button aria-label="Close">×</button><h2>키보드</h2><p>흐름도에 초점을 두고 ↑ ↓ 노드 탐색 · Enter 확대 · 확대 후 노드를 누르면 고정</p><p>다음 장&emsp;→ ↓ N PageDown Space</p><p>이전 장&emsp;← ↑ P PageUp Shift + Space</p><p>처음과 끝&emsp;Home / End</p><p>검색&emsp;/&emsp;&emsp;전체 화면&emsp;F&emsp;&emsp;닫기&emsp;Esc</p></dialog><div aria-hidden="true" id="fx"></div>
-<script>${live ? 'window.frameElement?.dispatchEvent(new Event("achmage-prepare-stage"));' : ""}(${installPlayer.toString()})(document,${settings},(${motionEngine.toString()})(),(${stageMotion.toString()}),(${installInteractions.toString()}),(${installRoutes.toString()}),(${installAtlas.toString()}),(${makeElement.toString()})${offer ? ",(" + installChoices.toString() + ")(document," + makeElement.toString() + ")" : ""});${entries ? directScript() : ""}</script></body></html>`;
+<dialog id="help" aria-label="Keyboard shortcuts"><button aria-label="Close">×</button><h2>키보드</h2><p>원표·근거 확대 · 잠시 가리키거나 길게 누르기 · Tab 후 Enter · 방향키 이동 · Esc 닫기</p><p>흐름도에 초점을 두고 ↑ ↓ 노드 탐색 · Enter 확대 · 확대 후 노드를 누르면 고정</p><p>다음 장&emsp;→ ↓ N PageDown Space</p><p>이전 장&emsp;← ↑ P PageUp Shift + Space</p><p>처음과 끝&emsp;Home / End</p><p>검색&emsp;/&emsp;&emsp;전체 화면&emsp;F&emsp;&emsp;닫기&emsp;Esc</p></dialog><div aria-hidden="true" id="fx"></div>
+<script>${live ? 'window.frameElement?.dispatchEvent(new Event("achmage-prepare-stage"));' : ""}(${installPlayer.toString()})(document,${settings},(${motionEngine.toString()})(),(${stageMotion.toString()}),(${installInteractions.toString()}),(${installRoutes.toString()}),(${installAtlas.toString()}),(${makeElement.toString()})${offer ? ",(" + installChoices.toString() + ")(document," + makeElement.toString() + ")" : ""});${entries ? directScript() : ""};(${evidenceLens.toString()})(document,(${makeElement.toString()}));</script></body></html>`;
 }

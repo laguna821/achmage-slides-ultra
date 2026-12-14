@@ -1,3 +1,4 @@
+import {displaySize} from "../v5/hierarchy";
 import {
   measureComponents,
   type Footprint,
@@ -24,6 +25,8 @@ const reasons = {
 };
 export type Frame = keyof typeof reasons;
 export type Variant = {
+  display?:number;
+  cell?:number;
   frame: Frame;
   extra: boolean;
   size: number;
@@ -86,7 +89,17 @@ function arrange(
   const [cw, tw, gw, nw = gw - 50] = widths[frame];
   const copy = m.copy(frame, cw);
   const notes = m.notes(frame, nw);
-  const table = m.table.at(tw);
+  const display=displaySize(f.hierarchy,f.base,size,cw);
+  // Minimum space for the next track is reserved before negotiating evidence type.
+  const reserve=Math.max(216,Math.min(h*.41,copy.requiredHeight));
+  const target=frame==="axis"?height-gap-copy.requiredHeight-notes.requiredHeight
+    :frame==="wing"?height-notes.requiredHeight
+    :frame==="side"&&!bonus?h:frame==="rail"?height*.64
+    :frame==="shelf"?height-gap-copy.requiredHeight-212
+    :frame==="strip"||frame==="under"?height-reserve-(frame==="under"?notes.requiredHeight+gap:0)
+    :frame==="offset"&&!bonus?height-212:height/2;
+  const fit=f.auto&&f.rows&&f.content?.table&&f.hierarchy&&target>0?m.evidence(tw,target):undefined;
+  const table = fit?.probe??m.table.at(tw);
   let ch = height / 2,
     gh = height / 2,
     th = height / 2;
@@ -170,7 +183,7 @@ function arrange(
       height: height / 2,
     };
   }
-  return { geometry, columns: table.columns };
+  return { geometry, columns: table.columns, cell:fit?.px,display };
 }
 
 // Both axes have to fit. A wide SVG can leave substantial whitespace but
@@ -188,7 +201,7 @@ function proposal(
   share: number,
   extra: boolean,
 ): Variant {
-  const { geometry, columns } = arrange(f, m, size, frame, share, extra);
+  const { geometry, columns, cell,display } = arrange(f, m, size, frame, share, extra);
   const { copy, notes, table, plot } = geometry;
   const aspect = ratio(plot.width, plot.height);
   const wide = Math.max(0.03, ratio(f.graphic.width, f.graphic.height));
@@ -205,14 +218,14 @@ function proposal(
     (plot.height < 164 ? 350 : 0) +
     (spanning && f.hero.length > 3 ? 180 : 0);
   const score = Math.round(
-    1200 - penalties + (extra ? 110 : 0) + (size - f.base) * 6,
+    1200 + Math.min(100,display) - (cell?Math.max(0,f.base*.8-cell)*6:0) - penalties + (extra ? 110 : 0) + (size - f.base) * 6,
   );
   return {
     frame,
     size,
     extra,
     score,
-    reason: reasons[frame],
+    cell,display,reason: reasons[frame],
     share,
     columns,
     geometry,

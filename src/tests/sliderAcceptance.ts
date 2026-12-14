@@ -79,7 +79,7 @@ async function run(): Promise<void> {
   const settingsRoot = mountSettings(settingsPlugin);
   const tabs=Array.from(settingsRoot.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
   equal(tabs.length,4,"four settings panes");
-  equal(settingsRoot.querySelectorAll('.asu-preset').length,4,"four design previews");
+  equal(settingsRoot.querySelectorAll('.asu-preset').length,6,"six design previews");
   equal(tabs[0].getAttribute("aria-selected"),"true","design active");
   tabs[0].dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowRight",bubbles:true}));
   equal(tabs[1].getAttribute("aria-selected"),"true","type via keyboard");

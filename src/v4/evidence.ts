@@ -1,3 +1,4 @@
+import {resolveEvidence} from "../v5/resolve";
 import { namedTerms, parallelFrame } from "./frames";
 import { quantities } from "./quantity";
 import { hierarchy, list, type Branch } from "./ownership";
@@ -39,6 +40,7 @@ export interface SemanticSpan extends Range {
   inline: InlineSpan[];
 }
 export interface RelationEvidence {
+  slots?: import("../v5/semantic").Binding[];
   /** A failed token partition may be superseded only by a complete
    * independently aligned reading of exactly the same source. */
   segmentation?: "incomplete-quantity" | "incomplete-date";
@@ -829,8 +831,16 @@ function content(raw: string) {
     .trim();
 }
 
-/** Relations own non-overlapping source intervals. Only consecutive, marked
+/** Different axes can reference the same source interval. Only consecutive, marked
  * steps, subdivisions and events span sentences, never blank lines or cells. */
+// Project the complete fact across a nested Markdown boundary exactly once.
+// Bounds are UTF-16 offsets local to the owning source block.
+export function shiftFact(f:RelationEvidence,offset:number):RelationEvidence {
+ const move=(v:Pick<Range,"start"|"end">)=>({start:v.start+offset,end:v.end+offset});
+ return {...f,...move(f), support:f.support?.map(move),
+  slots:f.slots?.map(s=>({...s,owner:move(s.owner),field:move(s.field),amount:move(s.amount)}))};
+}
+
 export function relations(
   text: string,
   units: SemanticSpan[] = spans(text),
@@ -895,15 +905,7 @@ export function relations(
       const inner = spans(unit.text);
       if (inner.length > 1 && inner.every((v) => v.kind !== "cell")) {
         for (const r of relations(unit.text, inner))
-          results.push({
-            ...r,
-            start: r.start + unit.start,
-            end: r.end + unit.start,
-            support: r.support?.map(({ start, end }) => ({
-              start: start + unit.start,
-              end: end + unit.start,
-            })),
-          });
+          results.push(shiftFact(r,unit.start));
         continue;
       }
     }
@@ -1103,7 +1105,15 @@ export function relations(
         ),
       );
   }
-  return results.map(inspectable);
+  return resolveEvidence(units,results,(f,u,i)=>{
+    const raw=visible(u);
+    const spec=projectFact(f)!;
+    const checked=assess(qualify({spec,rule:f.rule},i,i),raw,f.start,f.end);
+    const guard=protectedScope(raw);
+    if(guard==="negative"||guard==="cause")reject(checked);
+    else if(guard==="qualified")suggest(checked,"범위 한정");
+    return {...checked,slots:f.slots,support:f.support};
+  }).map(inspectable);
 }
 
 // Existing console and extension clients can still request .spec. Serialization,

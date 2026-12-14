@@ -8,11 +8,16 @@ import hallym from "./scenes/hallym.webp";
 import spectrum from "./scenes/spectrum.webp";
 import bloom from "./scenes/bloom.webp";
 
+import monoPlate from "./scenes/mono.webp";
+import oxide from "./scenes/oxide.webp";
+import monoDark from "./scenes/mono-dark.webp";
+import oxideDark from "./scenes/oxide-dark.webp";
+
 const embedded = {
   pretendard: PRETENDARD_WOFF2_DATAURL,
   mono: JETBRAINS_MONO_WOFF2_DATAURL,
   google: GOOGLE_SANS,
-  plates: { signature, hallym, spectrum, bloom },
+  plates: { signature, hallym, spectrum, bloom, mono:monoPlate, oxide, monoDark, oxideDark },
 };
 export type Visuals = typeof embedded;
 

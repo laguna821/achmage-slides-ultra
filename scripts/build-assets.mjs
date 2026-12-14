@@ -31,9 +31,10 @@ export function presentationStyles() {
     const url = data("font/woff2", file);
     rules.push(`@font-face{font-family:"${name}";font-style:normal;font-weight:100 ${max};font-display:block;src:url("${url}") format("woff2")}`);
   }
-  for (const key of ["signature", "hallym", "spectrum", "bloom"]) {
+  for (const key of ["signature", "hallym", "spectrum", "bloom", "mono", "oxide", "mono-dark", "oxide-dark"]) {
     const url = data("image/webp", `src/assets/scenes/${key}.webp`);
-    rules.push(`.achmage-settings-tab .asu-preset[data-theme="${key}"] .asu-plate{background-image:url("${url}")}`);
+    const selector=key.endsWith("-dark") ? '.achmage-settings-tab .asu-preset[data-tone="dark"][data-theme="'+key.slice(0,-5)+'"]' : '.achmage-settings-tab .asu-preset[data-theme="'+key+'"]';
+    rules.push(`${selector} .asu-plate{background-image:url("${url}")}`);
   }
   const block = rules.join("\n") + "\n";
   const css = before < 0 ? current.trimEnd() + "\n\n" + block + end + "\n"

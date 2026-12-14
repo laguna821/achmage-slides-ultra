@@ -1,3 +1,4 @@
+import {scaledAmount} from "../v5/semantic";
 import { normalizeSankey, bindPele } from "../v3/peleMarks";
 import { parse, render } from "pele";
 import { bindRoutes } from "../v3/routes";
@@ -163,7 +164,7 @@ export function chart(
   const values = rows.map((r) =>
     plain(r[1] ?? "").match(
       /^([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*(%|원|개|명|건|회|초|분|시간|억|만원|백만원|억원|톤|kg|km|ms|px|GB|MB|점|배|달러)?$/,
-    ),
+    )??scaledAmount(plain(r[1]??"")),
   );
   if (values.some((v) => !v || v[2] !== values[0]?.[2])) return "";
   const ns = values.map((v) => Number(v?.[1].replaceAll(",", "")));

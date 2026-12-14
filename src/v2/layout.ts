@@ -1,3 +1,4 @@
+import {denseLayout,visualOwners,fitPassage} from "../v5/density";
 import { makeElement } from "./dom";
 import { attachBundle } from "../v4/liveFonts";
 import { narrative } from "../v4/narrative";
@@ -184,7 +185,7 @@ function resizeBoard(area: HTMLElement, before: string, after: string) {
 }
 function inBounds(area: HTMLElement) {
   if (!verifiedGrid(area)) return false;
-  for (const p of Array.from(area.querySelectorAll<HTMLElement>(".v4-poster p"))) {
+  for (const p of Array.from(area.querySelectorAll<HTMLElement>(".v4-poster p,.tiles,.tiles .item,.v4-cell"))) {
     if (p.scrollHeight>p.clientHeight+1 || p.scrollWidth>p.clientWidth+1) return false;
   }
   const box = area.getBoundingClientRect();
@@ -393,6 +394,7 @@ export async function paginate(
       let typePlan: TypographyPlan | undefined;
       const canSize =
         modern && automatic(s) && !policy.pref.pinned && !policy.pref.alternate;
+      const reserved=canSize&&density==="dense"?visualOwners(g.blocks, b=>!!choices.get(b)?.spec||hasApproval(b),paragraph):undefined;
       let refs: string[] = [];
       const reserve = Math.max(0, Math.min(d.height * 0.4, shrink[group] ?? 0));
       const areaHeight = Math.floor(d.height - reserve);
@@ -457,6 +459,18 @@ export async function paginate(
           throw new Error(
             "Slide " + (pages.length + 1) + " exceeds its safe area.",
           );
+        if(kind==="body"&&canSize&&density==="dense"&&s.tier3BodyPolishing&&
+           !g.semantic?.provisional){
+          const result=fitPassage(area,html,d.base,8-decision.measured,trial);
+          if(result){
+            html=result.html;
+            decision.considered+=result.measured;
+            decision.measured+=result.measured;
+            if(result.changed){
+              decision.rule=decision.rule.replace(/ · \d+px/u,"")+" · 남은 공간 실측 "+result.size+"px";
+            }
+          }
+        }
         const meta =
           !g.heading || html.startsWith('<div class="headline">')
             ? ""
@@ -518,7 +532,7 @@ export async function paginate(
             content.querySelectorAll("[data-row]"),
             (el) => Number(el.getAttribute("data-row")!.split("-").pop()),
           );
-          const to = last + (content.querySelector(".table-note") ? 1 : 0);
+          const to = last;
           const selected = g.blocks
             .slice(firstBlock, to + 1)
             .map((b) => choices.get(b)!);
@@ -1617,15 +1631,7 @@ export async function paginate(
           }
           if (modern && !panel && panels.length > 1 && held) carryHeading();
           if (!graph && panels.length === 1) {
-            const footer =
-              after?.kind === "flow" &&
-              (paragraph(after) ||
-                /^<p><strong>[^<]+<\/strong><br>/.test(after.html)) &&
-              !infer(after) &&
-              plain(after.html).length <= 180 &&
-              width(after.html) <= d.width * 3.15
-                ? '<div class="table-note">' + after.html + "</div>"
-                : "";
+            const footer = tableNote(after);
             if (b.rows.length <= 18) {
               const data = markup(0, b.rows.length);
               if (
@@ -1703,7 +1709,7 @@ export async function paginate(
                       note;
                     if (trial(candidate)) {
                       if (totalRule) decision.rule = totalRule;
-                      commit(candidate, "dense");
+                      commit(candidate, "dense", through + Number(!!note));
                       held = pending = "";
                       return !!note;
                     }
@@ -1804,6 +1810,16 @@ export async function paginate(
             );
           }
         }
+      }
+      function tableNote(after?: Block) {
+        return after?.kind === "flow" &&
+          (paragraph(after) ||
+            /^<p><strong>[^<]+<\/strong><br>/.test(after.html)) &&
+          !infer(after) &&
+          plain(after.html).length <= 180 &&
+          width(after.html) <= d.width * 3.15
+            ? '<div class="table-note">' + after.html + "</div>"
+            : "";
       }
       function infer(b: Block) {
         if (
@@ -2522,6 +2538,30 @@ export async function paginate(
           !!held &&
           /<\/h[1-6]>$/.test(held) &&
           !/<(?:p|li|pre|figure|table|blockquote)\b/.test(held);
+        if (canSize && density==="dense" && (!held||leadHeading) && s.proseLayout!==false &&
+            s.tier3BodyPolishing && !g.semantic?.provisional && (nextBlock||paragraph(b))) {
+          const plan=denseLayout({
+            blocks:g.blocks,start:i,design:d,measures,
+            available:areaHeight-(held||pending?134:0),advance:width,id:blockId,tableNote,
+            trial:html=>trial(held+pending+html),
+            mayCompose:index=>{
+              const source=g.blocks[index],choice=choices.get(source);
+              return !reserved?.has(index)&&choice?.mode!=="paired"&&!listMembers.has(index);
+            },
+          });
+          if(plan){
+            decision.considered=plan.considered;
+            decision.measured=plan.measured;
+            decision.rejected=plan.rejected;
+            decision.rule="고밀도 · 원문 "+plan.units+"개 구간 · "+plan.rows+"행 · 본문 "+plan.size+"px"+
+              (plan.cellSize?" · 원표 "+plan.cellSize+"px":"");
+            typePlan={role:"body",weight:460,fontSize:plan.size,lineHeight:1.37,width:d.width,lines:0};
+            through=plan.through;
+            commit(held+pending+plan.html);
+            i=through;held=pending="";
+            continue;
+          }
+        }
         if (modern && (!held || leadHeading) && !policy.pref.pinned &&
             !policy.pref.alternate && !g.semantic?.provisional &&
             s.proseLayout !== false && density !== "sparse" && nextBlock &&

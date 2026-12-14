@@ -1,3 +1,5 @@
+import {displaySize,type Hierarchy} from "../v5/hierarchy";
+import {fitEvidence} from "../v5/measure";
 import {
   prepareWithSegments,
   measureNaturalWidth,
@@ -98,6 +100,7 @@ export function measureOccupancy(area: HTMLElement) {
 
 type Size = { width: number; height: number };
 export type Footprint = Size & {
+  hierarchy?:Hierarchy;
   base: number;
   sizes: number[];
   auto?: boolean;
@@ -266,9 +269,12 @@ function card(
       leading = 1.4,
       weight = 430,
       tracking = -0.018 * size;
+    const focus=f.hierarchy?.focus===i?displaySize(f.hierarchy,f.base,size,width):0;
     if (note) {
       leading = across ? 1.4 : 1.39;
       if (!roles) weight = across ? 490 : stackNotes ? 460 : 570;
+    } else if (focus) {
+      px=focus;weight=795;leading=1.16;
     } else if (mass > 2 * f.width && roles) {
       px = roles.body;
       if (!i) leading = 1.45;
@@ -630,6 +636,10 @@ export function measureComponents(
     if (!tables.has(px)) tables.set(px, tableLayout(f, shape, px));
     return {
       table: tables.get(px)!,
+      evidence: (width:number,height:number)=>fitEvidence(width,height,px,(pt)=>{
+        if(!tables.has(pt))tables.set(pt,tableLayout(f,shape,pt));
+        return tables.get(pt)!.at(width);
+      }),
       copy: (frame: Frame, width: number) =>
         card(f, shape, hero, size, frame, width, false),
       notes: (frame: Frame, width: number) =>

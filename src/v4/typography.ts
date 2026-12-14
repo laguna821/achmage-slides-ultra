@@ -58,7 +58,7 @@ export const bodyMinimum = (base: number) =>
   Math.max(16, Math.ceil(base * 0.85));
 
 /** Body and numeric grids have reading sizes independent of the emphasis
- * scale. One table size throughout a deck preserves comparable row rhythm. */
+ * scale. This is the preferred size before parent-track negotiation. */
 export function gridRoles(base: number, size: number) {
   return {
     body: Math.min(base, Math.max(size, bodyMinimum(base))),
@@ -116,7 +116,7 @@ export function focalPlans(
   const weight = title
     ? 790
     : role === "number"
-      ? 810
+      ? 860
       : role === "body"
         ? 550
         : 730;
@@ -200,7 +200,7 @@ export function keepUnits(html: string) {
     part.startsWith("<")
       ? part
       : part.replace(
-          /[+\-−]?\d(?:[\d,.]{0,13}\d)?[ \u00a0]?(?:%포인트|%p|%|℃|°C|백만원|억원|만원|원|시간|분기|개월|회|명|톤|개|건|ms|kWh|mm|km\/h|km|kg|GB|MB)/giu,
+          /[+\-−]?\d(?:[\d,.]{0,13}\d)?[ \u00a0]?(?:%포인트|%p|%|℃|°C|(?:천만|백만|억|만|천|조)\s*원|원|시간|분기|개월|회|명|톤|개|건|ms|kWh|mm|km\/h|km|kg|GB|MB)/giu,
           (m) => '<span class="v4-quantity">' + m + "</span>",
         ),
   );

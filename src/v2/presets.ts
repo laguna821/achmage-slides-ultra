@@ -1,28 +1,12 @@
+import {compositionCss} from "../v5/styles";
 import { typeCss } from "../v4/styles";
 import { fontFaceCss } from "../themes/fontFace";
 import { visuals } from "../assets/visuals";
 import { type AchmageSettings, TYPOGRAPHIC_SCALES } from "../settings";
-import { presetFor } from "../settingsDefaults";
+import { presetFor, sceneArt } from "../settingsDefaults";
 import { escape } from "./source";
 
-const palettes = {
-  signature: [
-    ["#f2f6f8", "#102d48", "#002e6e", "#00716c", "#ffffff"],
-    ["#091b31", "#f3f8ff", "#a2c8ff", "#5de1d3", "#132d47"],
-  ],
-  hallym: [
-    ["#ffffff", "#192e47", "#002e6e", "#00716c", "#eef5fa"],
-    ["#001a44", "#ffffff", "#b3d8ff", "#5de1d3", "#0b3262"],
-  ],
-  spectrum: [
-    ["#f3f5ff", "#121931", "#294ac9", "#5a37b7", "#ffffff"],
-    ["#0c102b", "#f6f5ff", "#9dc7ff", "#7cebff", "#191e42"],
-  ],
-  bloom: [
-    ["#fff4ee", "#34142a", "#ac2755", "#942f10", "#ffffff"],
-    ["#260e23", "#fff4ed", "#ffacc2", "#ffd497", "#421c34"],
-  ],
-};
+import {palette as themeColors,plateLines} from "../v5/themes";
 export type FrameKind =
   | "cover"
   | "divider"
@@ -48,18 +32,12 @@ export function design(s: AchmageSettings, assets: Record<string, string>) {
     insetY = h ? 104 : 86;
   const width = 1920 - 2 * insetX,
     height = 1080 - 2 * insetY;
-  const palette = palettes[key]
-    .map(
-      ([paper, ink, primary, accent, card], i) =>
-        `.sheet.${i ? "dark" : "light"}{--paper:${paper};--ink:${ink};--key:${primary};--accent:${accent};--card:${card}}`,
-    )
-    .join("\n");
-  const img = assets[key];
-  const photo = s.tier3Backgrounds
-    ? img && /^data:image\/[\w+.-]+;base64,[\da-z+/=]+$/i.test(img)
-      ? img
-      : plates[key]
-    : "";
+  const palette=themeColors(key);
+  const {custom,artStyle}=sceneArt(s,assets);
+  const contours=artStyle==="image"?"":plateLines(key);
+  const night=s.tier3WashMode==="dark" || s.tier3WashMode==="auto"&&key==="oxide";
+  const stock=night&&key==="mono"?plates.monoDark:night&&key==="oxide"?plates.oxideDark:plates[key];
+  const photo=s.tier3Backgrounds&&artStyle!=="lines"?custom||stock:"";
   const light = warm ? "#ffbf28" : "#51fff6",
     mid = warm ? "#ff3166" : "#206eff",
     end = warm ? "#9c21ff" : "#903cff";
@@ -73,6 +51,7 @@ export function design(s: AchmageSettings, assets: Record<string, string>) {
     `
 .sheet,.sheet *{box-sizing:border-box}
 .sheet{position:relative;width:1920px;height:1080px;margin:0;background:var(--paper);color:var(--ink);font:430 ${base}px/1.48 ${font};letter-spacing:-.014em;word-break:normal;overflow-wrap:anywhere;isolation:isolate;--border:color-mix(in srgb,var(--key) 19%,var(--paper));--muted:color-mix(in srgb,var(--ink) 77%,var(--paper));--shine:${mid};--flare:${light};--wave:${end}}
+.sheet .v5-plate{position:absolute;inset:0;color:var(--accent);opacity:${photo?".19":".56"};pointer-events:none}
 .sheet .scene-clip{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:-2}
 .sheet .scene,.sheet .veil{position:absolute;inset:0;z-index:-2;pointer-events:none}
 .sheet[data-backdrop]{--plate:${background || "none"};--power:var(--scene-strength,${s.sceneOpacity ?? 1});--body-mix:var(--body-wash,${Math.round(100 * (s.bodyWashOpacity ?? 0.55))}%);--guard:calc(61% + var(--body-mix) * .39)}
@@ -214,7 +193,7 @@ export function design(s: AchmageSettings, assets: Record<string, string>) {
 .sheet.hallym.dark .hero :is(h1,h2){color:white}
 .sheet.hallym .hero:before{background:linear-gradient(90deg,#00b5ad 0 55%,#0066b3 55%);border-radius:0}
 .sheet .item.key mark,.sheet .prose.resolve mark{background:var(--paper);color:var(--key)}
-` + typeCss(s);
+` + typeCss(s) + compositionCss;
   // The trial surface and serialized frame must describe exactly the same
   // shell. Change its attributes in place without reparsing the chosen body.
   function frame(kind:FrameKind,section:number,body:string) {
@@ -226,7 +205,7 @@ export function design(s: AchmageSettings, assets: Record<string, string>) {
           ? hero && section % 2 === 0
           : key === "signature"
             ? hero
-            : key === "spectrum"));
+            : key === "spectrum" || key==="oxide"));
     const art = s.tier3Backgrounds;
     const backdrop = hero
       ? "blend"
@@ -254,7 +233,7 @@ export function design(s: AchmageSettings, assets: Record<string, string>) {
     const {hero,art,backdrop,classes}=frame(kind,section,body);
     const emblem =
       h && assets.mark ? '<img alt="" src="' + escape(assets.mark) + '">' : "";
-    return `<section class="${classes}" data-section="${group}" data-kind="${kind}"${art ? ' data-backdrop="' + backdrop + '"' : ""}>${art ? '<div class="scene-clip"><div class="scene"></div></div><div class="veil"></div>' : ""}<div class="running"><span>${hero ? "" : escape(name)}</span>${emblem}</div><div class="area">${body}</div>${s.autoPaginate ? '<div class="folio">' + String(number).padStart(2, "0") + "</div>" : ""}</section>`;
+    return `<section class="${classes}" data-section="${group}" data-kind="${kind}"${art ? ' data-backdrop="' + backdrop + '"' : ""}>${art ? '<div class="scene-clip"><div class="scene">'+contours+'</div></div><div class="veil"></div>' : ""}<div class="running"><span>${hero ? "" : escape(name)}</span>${emblem}</div><div class="area">${body}</div>${s.autoPaginate ? '<div class="folio">' + String(number).padStart(2, "0") + "</div>" : ""}</section>`;
   }
   return { width, height, css, background, faceLength:faces.length, font, frame, sheet, energy, h, base };
 }

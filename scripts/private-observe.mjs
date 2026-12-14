@@ -792,6 +792,7 @@ export async function observe({
       if (!items.some((x) => x.page === page && x.reason === reason))
         items.push({ page, reason });
     };
+    let pairs=0,thinPairs=0,pairContinuations=0,packed=0,packedCells=0;
     const hashMemo = new Map();
     const pieces = new Map();
     for (const [i, sheet] of sheets.entries()) {
@@ -799,6 +800,16 @@ export async function observe({
         area = sheet.querySelector(".area"),
         p = deck.plans[i];
       const group = Number(sheet.dataset.section);
+      const pair=area.querySelector(".v4-story.columns,.prose.columns,.prose.dual,.prose.contrast,.study");
+      const duo=area.querySelector(".v5-dense");
+      const twoColumns=duo?.children.length===2 && !duo.querySelector("table,ul,ol,blockquote") && Math.abs(duo.children[0].getBoundingClientRect().top-duo.children[1].getBoundingClientRect().top)<1;
+      if(pair&&pair.children.length===2||twoColumns){
+        pairs++;
+        if((p?.decision?.height??0)<(p?.decision?.capacity??0)*.68)thinPairs++;
+        if(sheets[i+1]?.dataset.section===sheet.dataset.section)pairContinuations++;
+      }
+      const packedBoard=area.querySelector(".v5-dense");
+      if(packedBoard){packed++;packedCells+=packedBoard.children.length;}
       const frame = {
         page,
         group,
@@ -1318,6 +1329,7 @@ export async function observe({
     return {
       decks: 1,
       pages: frames.length,
+      pairs,thinPairs,pairContinuations,packed,packedCells,
       origins: source.size,
       lost,
       unmapped,

@@ -393,6 +393,7 @@ function attach(doc: Document, create: typeof surface, createNode: typeof makeEl
     )
       return;
     const target = e.target as Element;
+    if(e.pointerType==="touch"&&stage.dataset.lensPointer===String(e.pointerId))return;
     const resize = target === grip;
     if (!resize) {
       if (target.closest("a,button,dialog,.atlas-control")) return;
@@ -514,6 +515,13 @@ function attach(doc: Document, create: typeof surface, createNode: typeof makeEl
     sel?.removeAllRanges();
     sel?.addRange(range);
   }
+  // A short tap selects an evidence block for the next edit. A held touch
+  // belongs to the lens, so it cannot move the block or turn the page.
+  stage.addEventListener("asu-evidence-tap",e=>{
+    if(typing||stage.classList.contains("reading"))return;
+    const target=e.target as Element;
+    if(!target.closest("[data-vm],.atlas-board tr[data-row],table[data-figure] tr[data-row],.bar[data-row]"))choose(target);
+  });
   stage.addEventListener("pointerdown", down);
   grip.addEventListener("pointerdown", down);
   stage.addEventListener("dragstart", (e) => e.preventDefault());
