@@ -14,6 +14,9 @@ import type {
 import type { AchmageSettings } from "../settings";
 import { buildVideoDeckArtifactDraft } from "../video/videoTypes";
 import { parseNote } from "./source";
+import { videoCss } from "../v5/videoLinks";
+import { calloutCss } from "../v5/callouts";
+import { presetFor } from "../settingsDefaults";
 import { design } from "./presets";
 import { paginate, type Page } from "./layout";
 import { FigureBook } from "./edits";
@@ -42,6 +45,7 @@ export async function compose(
   const prefs = s.groupPreferences?.[path] ?? {};
   const slideEdits = s.slideEdits?.[path] ?? {};
   if (s.layoutEngine !== "v2") d.css += semanticCss + atlasCss;
+  d.css += videoCss + calloutCss(presetFor(s.defaultTheme));
   if (automatic(s))
     d.css += ".sheet{--direct-body-floor:" + bodyMinimum(d.base) + "px}";
   const live = !!(

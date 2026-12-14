@@ -3,7 +3,7 @@ import { closeLanguage } from "./v4/language";
 import { forgetWords } from "./v4/graph";
 import { registerBundle } from "./v4/liveFonts";
 import { htmlDestination, incompleteMarkdown, matchesNote } from "./v4/exportSource";
-import { FileSystemAdapter, FuzzySuggestModal, Notice, Plugin, TFile, type TAbstractFile, TFolder } from "obsidian";
+import { requestUrl, FileSystemAdapter, FuzzySuggestModal, Notice, Plugin, TFile, type TAbstractFile, TFolder } from "obsidian";
 import {
   type AchmageSettings,
   DEFAULT_SETTINGS,
@@ -25,7 +25,8 @@ export default class AchmageSlides extends Plugin {
 
   async onload(): Promise<void> {
     await loadVisuals(this);
-    this.register(attachMediaEvents(this.app.vault, this.app.metadataCache));
+    this.register(attachMediaEvents(this.app.vault, this.app.metadataCache,
+      url=>requestUrl({url, throw:false, headers:{Accept:"image/*"}})));
     this.register(() => { closeLanguage(); forgetWords(); });
     await this.injectBundledFonts();
     await this.loadSettings();

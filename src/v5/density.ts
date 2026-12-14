@@ -225,13 +225,17 @@ export function fitPassage(area:HTMLElement,html:string,base:number,budget:numbe
  if(budget<1||!area.lastElementChild)return;
  const panel=area.lastElementChild as HTMLElement;
  if(!panel.matches(".prose:not(.v4-poster),.lead")||
-    Array.from(area.children).some(e=>e!==panel&&!e.matches(".headline,h1,h2,h3,h4,h5,h6"))||
     panel.querySelector("table,math,figure,svg,pre,video,img,button,input,[data-figure]"))return;
+ // The preceding region is already measured. Its contents (a caption, a
+ // callout or inline math) do not describe the final reading panel. Reserve
+ // its real dimensions and reject a candidate if it steals any of them.
+ const anchors=Array.from(area.children).slice(0,-1);
+ const fixed=anchors.map(e=>e.getBoundingClientRect().height);
  const capacity=area.clientHeight;
  const before=panel.getBoundingClientRect().top-area.firstElementChild!.getBoundingClientRect().top;
  const room=capacity-before;
  const height=panel.getBoundingClientRect().height;
- if(!height||!capacity||height/room>=.81)return;
+ if(!height||room<=0||height/room>=.81)return;
  const start=Math.round(parseFloat(area.ownerDocument.defaultView!.getComputedStyle(panel).fontSize));
  const limit=Math.min(86,Math.round(base*3));
  if(start>=limit||!Number.isFinite(start))return;
@@ -242,14 +246,19 @@ export function fitPassage(area:HTMLElement,html:string,base:number,budget:numbe
   // equalize line counts while retaining the source's left-to-right order.
   const mass=Array.from(panel.children,node=>{
    const range=area.ownerDocument.createRange();
-   range.selectNodeContents(node);
-   return Array.from(range.getClientRects()).reduce((sum,r)=>sum+r.width,0);
+   const walk=area.ownerDocument.createTreeWalker(node,NodeFilter.SHOW_TEXT);
+   let total=0;
+   for(let text=walk.nextNode();text;text=walk.nextNode()){
+    range.selectNodeContents(text);
+    for(const line of Array.from(range.getClientRects()))total+=line.width;
+   }
+   return total;
   });
   const share=Math.round(Math.min(.61,Math.max(.39,mass[0]/Math.max(1,mass[0]+mass[1])))*100);
   copy.style.setProperty("--flow-tracks","minmax(0,"+share+"fr) minmax(0,"+(100-share)+"fr)");
  }
  copy.classList.add("v5-passage");
- const prefix=Array.from(area.children).slice(0,-1).map(e=>e.outerHTML).join("");
+ const prefix=anchors.map(e=>e.outerHTML).join("");
  let low=start,high=limit,measured=0;
  let best=html,bestHeight=height,bestPx=start;
  let target=Math.min(limit,Math.round(start*Math.sqrt(.93*room/height)));
@@ -259,7 +268,10 @@ export function fitPassage(area:HTMLElement,html:string,base:number,budget:numbe
   copy.style.setProperty("--reading-size",px+"px");
   const proposal=prefix+copy.outerHTML;
   measured++;
-  if(!trial(proposal)){
+  if(!trial(proposal)||fixed.some((h,i)=>{
+   const anchor=area.children[i];
+   return !anchor||Math.abs(anchor.getBoundingClientRect().height-h)>.5;
+  })){
    high=px-1;
   }else{
    low=px;

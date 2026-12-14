@@ -1,6 +1,6 @@
 {
   "name": "achmage-slides-ultra",
-  "version": "5.0.0",
+  "version": "5.0.1",
   "description": "Offline, adaptive Markdown presentations for Obsidian.",
   "main": "main.js",
   "scripts": {

@@ -946,7 +946,53 @@ function installPlayer(
     }
   }
   zoom.onclose = () => el("picture").replaceChildren();
+  // A player is transient, never part of a saved sheet or cached HTML.
+  let cinema:HTMLDialogElement|undefined;
+  const closeVideo=()=>{
+    const view=cinema;
+    cinema=undefined;
+    if(view?.open)view.close();
+    view?.remove();
+  };
+  doc.addEventListener("pagechange",closeVideo);
+  doc.addEventListener("previewpending",closeVideo);
+  window.addEventListener("beforeprint",closeVideo);
+  function playVideo(panel:HTMLElement,button:HTMLElement){
+    const {video,start}=panel.dataset;
+    if(!video||!/^[\w-]{11}$/.test(video))return;
+    closeVideo();
+    const view=createNode(doc,"dialog");
+    view.className="asu-watch";
+    view.setAttribute("aria-label","YouTube");
+    view.addEventListener("cancel",e=>{e.preventDefault();closeVideo();});
+    const frame=createNode(doc,"iframe");
+    frame.title="YouTube";
+    frame.allowFullscreen=true;
+    frame.referrerPolicy="strict-origin-when-cross-origin";
+    frame.allow="autoplay; encrypted-media; picture-in-picture; fullscreen";
+    frame.src="https://www.youtube-nocookie.com/embed/"+video+"?playsinline=1&autoplay=1"+
+      (start&&/^\d+$/.test(start)&&start!=="0"?"&start="+start:"");
+    const tools=createNode(doc,"div");
+    const back=createNode(doc,"button");
+    back.textContent="← 슬라이드 · Back";
+    back.onclick=()=>{closeVideo();button.focus({preventScroll:true});};
+    const link=panel.querySelector("a");
+    tools.appendChild(back);
+    if(link)tools.appendChild(link.cloneNode(true));
+    view.appendChild(frame);view.appendChild(tools);
+    doc.body.appendChild(view);
+    cinema=view;
+    view.showModal();
+    back.focus({preventScroll:true});
+  }
   stage.onclick = (e) => {
+    const button=(e.target as Element).closest<HTMLElement>(".asu-play");
+    const panel=button?.closest<HTMLElement>(".asu-video");
+    if(button&&panel){
+      e.preventDefault();
+      playVideo(panel,button);
+      return;
+    }
     const pic = (e.target as Element).closest(".diagram,img.asu-media");
     if (pic)
       enlarge(
@@ -963,6 +1009,7 @@ function installPlayer(
       return;
     const t = e.target as Element;
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    if(cinema&&k==="Escape"){closeVideo();e.preventDefault();return;}
     if (k === "Escape" && hideControls) {
       if (dock.contains(doc.activeElement))
         (doc.activeElement as HTMLElement).blur();
@@ -1236,7 +1283,7 @@ export function player(
     .map((v) => JSON.stringify(v))
     .join(",");
   return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src https://www.youtube-nocookie.com; img-src data:; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>${escape(pages[0]?.title || "Slides")}</title><style>${css}
 body{margin:0;background:#0c1220;color:#f4f7ff;display:grid;height:100dvh;grid-template-rows:minmax(0,1fr) auto;overflow:hidden;font:15px 'Pretendard Variable',sans-serif}
 #stage{position:relative;overflow:auto;outline:none}
@@ -1263,7 +1310,7 @@ button:disabled{opacity:.45}button:hover:not(:disabled){background:#3a4e70}
 #sections button:hover:before,#dock.open #sections button[aria-current=true]:before,#dock:has(:focus-visible) #sections button[aria-current=true]:before{height:8px}
 #jump-hint{display:none;position:absolute;bottom:80px;max-width:min(80%,520px);padding:7px 12px;border-radius:12px;color:#fff;background:#0e182bef;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
 #dock:is(.open,:has(:focus-visible)) #jump-hint:not(:empty){display:block}
-#tray{position:absolute;bottom:19px;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:5px;max-width:calc(100% - 28px);padding:6px;background:#0e182bf5;box-shadow:0 8px 25px #00142f42;border-radius:20px;border:1px solid #97b5e144;opacity:0;transform:translateY(12px);pointer-events:none;transition:opacity .18s,transform .22s ease-out}
+#tray{position:absolute;bottom:19px;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:5px;max-width:calc(100% - 28px);padding:6px;background:#0e182bf5;box-shadow:0 8px 25px #00142f42;border-radius:20px;border:1px solid #97b5e144;opacity:0;transform:translateY(12px);pointer-events:none;transition:transform .19s ease-out}
 #dock:is(.open,.pinned,:has(:focus-visible)) #tray{opacity:1;transform:translateY(0);pointer-events:auto}
 #tray button{font-size:14px;padding:9px 12px;background:transparent}
 #tray button:hover,#tray button[aria-pressed=true]{background:#324562}
@@ -1283,11 +1330,25 @@ dialog::backdrop{background:#05091ec4}dialog>button:first-child{float:right}
 #editbox label,#editbox select,#labels input,#source{margin:6px 0;max-width:100%;box-sizing:border-box}
 #labels{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 #labels input,#which,#source{width:100%}#source{font-family:monospace}#apply{background:#075fd5}#error{color:#ffb6b6}
+body[data-brand]{--rail:#152636;--ui:#f1f6ff;--hot:#344861;--sweep:linear-gradient(90deg,var(--ui),var(--ui))}
+body[data-brand="mono"]{--ui:#fff;--rail:#191917;--hot:#45443e}
+body[data-brand="mono"] :is(#tray,#tray button,dialog,#results button,#query){border-radius:6px}
+body[data-brand="oxide"]{--ui:#ffa181;--rail:#192c31;--hot:#55403b}
+body[data-brand="oxide"] #tray{border-bottom:2px solid var(--ui)}
 body[data-brand="signature"]{--ui:#64e3d7;--rail:#112640;--hot:#21415b}
 body[data-brand="hallym"]{--ui:#63e0da;--rail:#002755;--hot:#064682}
 body[data-brand="spectrum"]{--ui:#7fe2ff;--rail:#171a3c;--hot:#333571;--sweep:linear-gradient(105deg,#1499ff,#9161ff,#59f1ee)}
 body[data-brand="bloom"]{--ui:#ffcca9;--rail:#34152e;--hot:#67324b;--sweep:linear-gradient(105deg,#ff7865,#ff4798,#ffc253)}
-body[data-brand] #dock{--fill:var(--ui)}
+body[data-brand] #dock{--fill:var(--ui);--track:color-mix(in srgb,var(--rail) 80%,white)}
+body[data-brand] #sections button:before{box-shadow:0 0 0 1px var(--rail),0 0 0 2px #ffffff48}
+body[data-brand] #tray,body[data-brand] #tray button,body[data-brand] #count,body[data-brand] #jump-hint,body[data-brand] :is(dialog,#query,#results button){color:#fff}
+body[data-brand] #tray,body[data-brand] #tray button{font-size:15px;font-weight:600;line-height:1.3}
+body[data-brand] #tray{box-shadow:0 5px 18px #0004,0 0 0 1px #ffffff36}
+body[data-brand] #tray button:disabled{opacity:1;color:#c6ced8;cursor:default;background:transparent}
+body[data-brand] #query::placeholder{color:#c6ced8;opacity:1}
+body[data-brand] #count{font-weight:700}
+body[data-brand] #sections button:before{bottom:1px}
+body[data-brand] #sections button[aria-current=true]:after{content:"";position:absolute;bottom:1px;left:clamp(0px,calc(var(--done) - 5px),100% - 7px);width:7px;height:7px;border-radius:50%;background:var(--ui);box-shadow:0 0 0 1px var(--rail)}
 body[data-brand] :is(#tray,#jump-hint,dialog){background-color:var(--rail)}
 body[data-brand] #tray #pin{color:var(--ui)}
 body[data-brand] :is(#tray,#results) button:is(:hover,:focus-visible,[aria-pressed=true]){background-color:var(--hot)}

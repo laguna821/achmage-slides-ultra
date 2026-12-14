@@ -82,6 +82,7 @@ export interface AchmageSettings {
   fontChoice?: "auto" | "pretendard" | "google";
   hallymMark?: string;
   motion?: "auto" | "reduce";
+  externalImages?: boolean;
   cacheLayouts?: boolean;
   autoHideControls?: boolean;
   sceneOpacity?: number;
@@ -488,6 +489,7 @@ export class AchmageSettingTab extends PluginSettingTab {
           const legacy = s.layoutEngine !== "v2";
           const {
             legacyLayout,
+            externalImages,
             priorUpgradeSnapshot,
             upgradeSnapshot,
             slideEdits,
@@ -499,6 +501,7 @@ export class AchmageSettingTab extends PluginSettingTab {
           if (legacyLayout) Object.assign(s, legacyLayout);
           Object.assign(s, {
             legacyLayout: saved,
+            externalImages,
             priorUpgradeSnapshot,
             upgradeSnapshot,
             slideEdits,
@@ -527,6 +530,7 @@ export class AchmageSettingTab extends PluginSettingTab {
         | "tier2Layouts"
         | "tier3Backgrounds"
         | "autoChart"
+        | "externalImages"
         | "autoDiagrams"
         | "proseLayout"
         | "tier3BodyPolishing"
@@ -563,6 +567,8 @@ export class AchmageSettingTab extends PluginSettingTab {
       "Always keep the complete table.",
     );
     target = playback;
+    enabled("externalImages",kr?"외부 이미지와 동영상 표지":"External images and video posters",
+      kr?"발표를 만들 때 원격 이미지 주소와 YouTube 표지에 접속합니다. 끄면 볼트 이미지만 불러옵니다.":"Fetch linked images and YouTube thumbnails during composition. Turn off for local images only.");
     enabled("autoPaginate", "Page numbers");
     row("Reduce motion", "System preferences always take priority.").addToggle(
       (t) =>

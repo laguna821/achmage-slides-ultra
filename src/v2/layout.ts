@@ -1,4 +1,6 @@
 import {denseLayout,visualOwners,fitPassage} from "../v5/density";
+import { calloutBreaks } from "../v5/callouts";
+import { videoPanel } from "../v5/videoLinks";
 import { makeElement } from "./dom";
 import { attachBundle } from "../v4/liveFonts";
 import { narrative } from "../v4/narrative";
@@ -434,6 +436,12 @@ export async function paginate(
         fits = inBounds(area);
         return fits;
       };
+      // Companions go after the last frame containing their source. The
+      // paragraph or list stays intact, even when it spans multiple pages.
+      const companions = new Map<number, number>();
+      const startPage=pages.length;
+      let inserting=false;
+      const hasClips = g.blocks.some(b=>b.clips?.length&&!b.onlyClip);
       function commit(html: string, kind: FrameKind = "body", last = through) {
         if (!html) return;
         // Only a committed boundary can prove the paragraph stands alone.
@@ -647,6 +655,12 @@ export async function paginate(
         };
         if (plan)
           captureIdentity(page, sheet.querySelector<HTMLElement>(".area")!);
+        if(hasClips&&!inserting){
+          for(let index=firstBlock;index<=last;index++){
+            const item=g.blocks[index];
+            if(item?.clips&&!item.onlyClip)companions.set(index,pages.length);
+          }
+        }
         pages.push(page);
         firstBlock = Math.max(0, activeBlock);
         if (sheet.className !== trialFrame.classes)
@@ -723,6 +737,7 @@ export async function paginate(
           throw new Error(
             "An indivisible object exceeds the slide. Check the embedded source.",
           );
+        const breaks=calloutBreaks(container,points);
         points[points.length - 1] = [container, container.childNodes.length];
         let cursor = 0;
         while (cursor < points.length - 1) {
@@ -743,9 +758,17 @@ export async function paginate(
               ancestor = ancestor.parentNode;
             }
             target.appendChild(part);
+            if(breaks&&cursor){
+              const box=target.querySelector(".asu-callout");
+              if(box&&!box.querySelector(".asu-callout-title")){
+                box.classList.add("asu-continued");
+                if(!breaks.has(cursor)&&points[cursor][0].parentElement?.closest("li"))
+                  box.querySelector("li")?.classList.add("asu-carry");
+              }
+            }
             return target.innerHTML;
           };
-          const length = prefix(
+          let length = prefix(
             Math.min(10000, points.length - 1 - cursor),
             (n) => trial(slice(n)),
           );
@@ -754,6 +777,11 @@ export async function paginate(
               "An indivisible element does not fit on slide " +
                 (pages.length + 1),
             );
+          if(breaks&&cursor+length<points.length-1){
+            for(let at=cursor+length;at>cursor;at--){
+              if(breaks.has(at)&&trial(slice(at-cursor))){length=at-cursor;break;}
+            }
+          }
           commit(slice(length), kind);
           cursor += length;
         }
@@ -823,6 +851,15 @@ export async function paginate(
         pending = "";
         return true;
       }
+      if(g.headingClips?.length){
+        for(const clip of g.headingClips){
+          const panel=videoPanel(clip,escape);
+          if(pending&&!trial(pending+panel)){split(pending);pending="";}
+          commit(pending+panel,"overview",-1);
+          pending="";
+        }
+        if(!g.blocks.length)continue;
+      }
       if (!g.blocks.length && g.heading) {
         if (canSize && focus(g.heading, "title", "")) continue;
         const hero = '<div class="hero">' + g.heading + "</div>";
@@ -834,9 +871,9 @@ export async function paginate(
       const subtitle = g.blocks[0];
       if (
         canSize &&
-        g.blocks.length === 1 &&
+        !g.headingClips && g.blocks.length === 1 &&
         /^<h1>/.test(g.heading) &&
-        subtitle?.kind === "flow" &&
+        subtitle?.kind === "flow" && !subtitle.clips &&
         isParagraph(subtitle.html) &&
         !choices.get(subtitle)?.spec &&
         plain(subtitle.html).length <= 100 &&
@@ -857,7 +894,7 @@ export async function paginate(
       // itself. Leave all body blocks, including the first, for the planner.
       if (
         canSize &&
-        opening &&
+        opening && !g.headingClips &&
         g.blocks.length > 1 &&
         (policy.pref.density ?? s.density) !== "dense"
       ) {
@@ -2508,6 +2545,16 @@ export async function paginate(
         if (!held && !pending.includes('class="evidence"')) firstBlock = i;
         const id = blockId(i);
         const nextBlock = g.blocks[i + 1];
+        if(b.clips&&b.onlyClip){
+          carryHeading();
+          for(const c of b.clips){
+            const panel=videoPanel(c,escape);
+            if(pending&&!trial(pending+panel)){commit(pending);pending="";}
+            commit(pending+panel,"overview",i);
+            pending="";
+          }
+          continue;
+        }
         if (held && hasApproval(b) && choices.get(b)?.evidence?.through) {
           carryHeading();
           if (held) { flush(); firstBlock=i; }
@@ -3022,6 +3069,33 @@ export async function paginate(
       }
       flush(true);
       if (pending) commit(pending);
+      if(companions.size){
+        // Preserve the page object behind every editable figure. Renumber the
+        // printed folios and editor references only after ordering is final.
+        inserting=true;
+        const before=pages.slice(startPage);
+        const attached=new Map<number,Page[]>();
+        for(const [index,anchor] of companions){
+          for(const clip of g.blocks[index].clips??[]){
+            firstBlock=activeBlock=through=index;
+            commit(videoPanel(clip,escape),"overview",index);
+            const list=attached.get(anchor)??[];
+            list.push(pages.pop()!);
+            attached.set(anchor,list);
+          }
+        }
+        pages.length=startPage;
+        const positions=new Map<number,number>();
+        for(const [index,page] of before.entries()){
+          const was=startPage+index;
+          positions.set(was,pages.length);
+          pages.push(page,...(attached.get(was)??[]));
+        }
+        for(let pos=startPage;pos<pages.length;pos++){
+          pages[pos].html=pages[pos].html.replace(/(<div class="folio">)\d+(?=<\/div>)/,(_,opening:string)=>opening+String(pos+1).padStart(2,"0"));
+        }
+        for(const entry of book.entries)if(entry.group===group)entry.page=positions.get(entry.page)??entry.page;
+      }
     }
     const initial = pages.map((p) => p.html);
     settle(pages);

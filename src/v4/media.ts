@@ -13,7 +13,7 @@ export function medium(src: string, alt: string): Medium {
   const parts = /^(?:(.*)\|)?(\d{1,5})(?:x(\d{1,5}))?$/u.exec(alt);
   return {
     src,
-    label: parts ? parts[1] || "" : alt,
+    label: (parts ? parts[1] : alt) || (/^https?:/i.test(src)?"External image":""),
     ...(parts
       ? {
           width: +parts[2] || undefined,
@@ -31,10 +31,12 @@ export function clearMedia(vault: Vault) {
 /** Register once with the plugin's lifetime. Events also cover changes that
  * preserve both file size and mtime. Hosts without events use stat stamps. */
 const links = new WeakMap<Vault, MetadataCache>();
-export function attachMediaEvents(vault: Vault, metadata?: MetadataCache) {
+export function attachMediaEvents(vault: Vault, metadata?: MetadataCache, request?:ImageRequest) {
+  if(request)sources.set(vault,{request,pending:new Map()});
+  function dispose(){sources.delete(vault);links.delete(vault);clearMedia(vault);}
   if (metadata) links.set(vault, metadata);
   if (typeof vault.on !== "function" || typeof vault.offref !== "function")
-    return () => clearMedia(vault);
+    return dispose;
   const generations = new Map<string, string>();
   changes.set(vault, generations);
   let event = 0;
@@ -53,12 +55,120 @@ export function attachMediaEvents(vault: Vault, metadata?: MetadataCache) {
   ];
   return () => {
     for (const ref of refs) vault.offref(ref);
-    clearMedia(vault);
+    dispose();
     changes.delete(vault);
-    links.delete(vault);
   };
 }
+
+// The capability exists only for a live plugin. Parsing, offline tests and
+// HTML playback never acquire network access just by importing the module.
+type ImageRequest = (url:string) => Promise<{
+  status:number; headers:Record<string,string>; arrayBuffer:ArrayBuffer;
+}>;
+interface RemoteSource {
+  request: ImageRequest;
+  pending: Map<string,Promise<Resource|undefined>>;
+}
+const sources=new WeakMap<Vault,RemoteSource>();
+export function webImage(key:string){
+  if(!/^https?:\/\//i.test(key))return;
+  try {
+    const u=new URL(key);
+    const host=u.hostname.toLowerCase().replace(/\.$/,"");
+    if(u.username||u.password||!host.includes(".")||host.includes(":")||
+      /(?:^|\.)(?:localhost|local|internal|home|lan|arpa|onion)$/u.test(host))return;
+    if(/^\d+\.\d+\.\d+\.\d+$/u.test(host)){
+      const [a,b]=host.split(".").map(Number);
+      if(a===0||a===10||a===127||a>=224||(a===169&&b===254)||
+         (a===100&&b>=64&&b<128)||(a===172&&b>=16&&b<=31)||
+         (a===192&&b===168)||(a===198&&(b===18||b===19))) return;
+    }
+    u.hash="";
+    return u.href;
+  }catch{return}
+}
+
+function asData(bytes:Uint8Array,mime:string){
+  let data="";
+  for(let i=0;i<bytes.length;i+=16384)
+    data+=String.fromCharCode(...bytes.subarray(i,i+16384));
+  return "data:"+mime+";base64,"+btoa(data);
+}
+async function download(url:string, source:RemoteSource):Promise<Resource|undefined>{
+  try{
+    const response=await source.request(url);
+    if(response.status!==200)return;
+    const bytes=new Uint8Array(response.arrayBuffer);
+    if(!bytes.length||bytes.length>16*1024*1024)return;
+    const header=Object.entries(response.headers).find(([k])=>k.toLowerCase()==="content-type")?.[1];
+    const declared=header?.split(";")[0].trim().toLowerCase();
+    if(declared&&declared!=="application/octet-stream"&&!declared.startsWith("image/"))return;
+    const start=String.fromCharCode(...bytes.subarray(0,16));
+    const mime=start.startsWith("\x89PNG\r\n\x1a\n")?"png":
+      start.startsWith("\xff\xd8\xff")?"jpeg":
+      /^GIF8[79]a/u.test(start)?"gif":
+      start.startsWith("RIFF")&&start.slice(8,12)==="WEBP"?"webp":
+      /^ftypavi[fs]/u.test(start.slice(4))?"avif":
+      start.startsWith("BM")?"bmp":declared==="image/svg+xml"?"svg+xml":undefined;
+    if(!mime)return;
+    let uri=asData(bytes,"image/"+mime);
+    const img=new Image();
+    img.src=uri;
+    await img.decode();
+    const {naturalWidth:width,naturalHeight:height}=img;
+    if(!width||!height||width*height>64000000)return;
+    // Keep untrusted XML out of the serialized deck, even for a valid image.
+    if(mime==="svg+xml"){
+      const canvas=new OffscreenCanvas(width,height);
+      const ctx=canvas.getContext("2d");
+      if(!ctx)return;
+      ctx.drawImage(img,0,0);
+      const result=await canvas.convertToBlob();
+      if(result.size>16*1024*1024)return;
+      uri=asData(new Uint8Array(await result.arrayBuffer()),"image/png");
+    }
+    const hash=new Uint8Array(await crypto.subtle.digest("SHA-256",bytes));
+    return {path:url,uri,width,height,revision:"web:"+Array.from(hash).join(".")};
+  }catch{return}
+}
+
+async function fromWeb(key:string,source:RemoteSource,cache:Map<string,Resource>,until:number,signal?:AbortSignal){
+  const url=webImage(key);
+  if(!url)return;
+  const hit=cache.get(url);
+  if(hit?.expires&&hit.expires>Date.now())return hit;
+  if(until<=Date.now()||signal?.aborted)return;
+  let pending=source.pending.get(url);
+  if(!pending){
+    if(source.pending.size>=12)return;
+    pending=download(url,source).finally(()=>source.pending.delete(url));
+    source.pending.set(url,pending);
+  }
+  let timer:number|undefined;
+  let cancel:()=>void=()=>{};
+  const timeout=new Promise<undefined>(resolve=>{
+    cancel=()=>resolve(undefined);
+    timer=window.setTimeout(cancel, Math.min(8000,until-Date.now()));
+    signal?.addEventListener("abort",cancel,{once:true});
+  });
+  const value=await Promise.race([pending,timeout]).finally(()=>{
+    window.clearTimeout(timer);
+    signal?.removeEventListener("abort",cancel);
+  });
+  if(value&&value.uri.length<2000000){
+    while(cache.size>=48){
+      const oldest:unknown=cache.keys().next().value;
+      if(typeof oldest!=="string")break;
+      cache.delete(oldest);
+    }
+    value.expires=Date.now()+10*60*1000;
+    cache.set(url,value);
+  }
+  return value;
+}
+
 type Resource = {
+  expires?:number;
   path: string;
   uri: string;
   revision: string;
@@ -100,7 +210,10 @@ export async function loadResources(
   sourcePath: string,
   keys: string[],
   signal?: AbortSignal,
+  external=true,
 ) {
+  const remote=external?sources.get(vault):undefined;
+  const until=Date.now()+20000;
   const resources = new Map<string, Resource>();
   if (!keys.length) return resources;
   const resolve = filesFor(vault, sourcePath);
@@ -114,14 +227,7 @@ export async function loadResources(
     try {
       const bytes = new Uint8Array(await vault.readBinary(file));
       const ext = file.name.split(".").pop()!.toLowerCase();
-      let data = "";
-      for (let i = 0; i < bytes.length; i += 16384)
-        data += String.fromCharCode(...bytes.subarray(i, i + 16384));
-      const uri =
-        "data:image/" +
-        (ext === "svg" ? "svg+xml" : ext === "jpg" ? "jpeg" : ext) +
-        ";base64," +
-        btoa(data);
+      const uri=asData(bytes,"image/"+(ext==="svg"?"svg+xml":ext==="jpg"?"jpeg":ext));
       const r: Resource = { path: file.path, uri, revision: key };
       if (typeof Image !== "undefined") {
         const img = new Image();
@@ -148,8 +254,16 @@ export async function loadResources(
     Array.from({ length: Math.min(keys.length, 4) }, async () => {
       while (cursor < keys.length) {
         signal?.throwIfAborted();
-        const k = keys[cursor++],
-          f = resolve(k);
+        const k = keys[cursor++];
+        if(/^https?:\/\//i.test(k)){
+          if(remote){
+            const result=await fromWeb(k,remote,cache,until,signal);
+            signal?.throwIfAborted();
+            if(result)resources.set(k,result);
+          }
+          continue;
+        }
+        const f = resolve(k);
         if (!f) continue;
         if (!loaded.has(f.path)) loaded.set(f.path, read(f));
         const value = await loaded.get(f.path);
