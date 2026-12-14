@@ -1,8 +1,8 @@
 # Achmage Slides Ultra 1920
 
-**5.0.0** · [Install or update](#install-or-update) · [Release notes · 한국어 안내](docs/release/5.0.0.md) · [Engine source](src/v5) · [Research](docs/research/REGISTER.md)
+**5.0.1** · [Install or update](#install-or-update) · [Release notes · 한국어 안내](docs/release/5.0.1.md) · [Engine source](src/v5) · [Research](docs/research/REGISTER.md)
 
-Open a Markdown note and run **Open slide preview**. Compare a table with the passage that explains it. Switch from **Adaptive** to **Dense** to bring evidence together, or **Sparse** to give a short statement the stage. Type size follows the space available. Everything runs locally.
+Open a Markdown note and run **Open slide preview**. Compare a table with the passage that explains it. Switch from **Adaptive** to **Dense** to bring evidence together, or **Sparse** to give a short statement the stage. Type size follows the space available. Layout and language analysis run locally. [External images and YouTube posters](#images-and-network-access) load by default.
 
 원본 마크다운을 그대로 두고 문단·목록·표를 함께 조판합니다. **슬라이드 구성**에서 혼합형·고밀도형·저밀도형을 바꿔 보세요. 미리보기에서 도식 제안과 근거를 확인할 수 있습니다. 복잡한 문장에서는 수치와 항목 연결을 발표 전에 대조하세요.
 
@@ -47,7 +47,17 @@ In **Dense**, nearby paragraphs, lists and tables can share a single page. For s
 - Ordinary bullets and numbered lists are enough for the grid. Content is measured at the selected 16–40 px base size and heading ratio. Very long rows and wide tables continue across pages, with repeated headers or identifying columns.
 - Explicit relationships can add a flowchart, timeline, category tree or part-to-whole diagram. Inspect optional suggestions and their evidence in the preview. Pending suggestions are left out of exports. Check labels and numbers in complex sentences before presenting. Disabling illustration leaves the original paragraphs intact. Compatible tables can receive charts while retaining the original data.
 - The local Pele engine reads supported `pele` and `mermaid` fences. Very small labels can trigger enlarged detail pages. Unsupported syntax falls back to the source code. Large diagrams retain an overview and zoom even if the detail budget is reached.
-- Inline math uses KaTeX MathML. Supported local images are embedded. The plugin does not fetch remote note images, execute embedded scripts, or invoke an AI service.
+- Inline math uses KaTeX MathML. The plugin does not execute embedded Markdown scripts or invoke an AI service.
+- Obsidian callouts such as `> [!important] Check the light` retain their formatted title and content. A symbol and a theme-specific treatment distinguish the kind. Folded callouts are expanded for presentation. Standard quotations remain quotations.
+- A YouTube watch, short, live, embed or youtu.be link receives a dedicated slide. An inline link keeps its surrounding text. Playback begins only when you press play. If YouTube restricts embedding, use **YouTube ↗** to open the original link. Video exports show a still poster.
+
+### Images and network access
+
+**External images and video posters** is on by default in the playback settings. When composing a preview or export, the plugin requests HTTP(S) image URLs in your note and YouTube thumbnails from `i.ytimg.com` through Obsidian. A host can see your IP address and the requested URL, including its query string. The plugin does not send the rest of the note to that host. Disable this setting before opening untrusted notes or when working offline. This prevents automatic requests and retains local vault pictures. You can still choose to open links or play videos.
+
+Successfully decoded images and posters can be included in the local layout cache, standalone HTML and video output. Check the deck before sharing it. A missing image uses its alternative text or a placeholder. YouTube playback loads a player from `www.youtube-nocookie.com` and requires internet access. It is never downloaded for offline playback.
+
+**외부 이미지와 동영상 표지**는 발표와 저장 설정에서 끌 수 있습니다. 기본값은 켜짐입니다. 미리보기나 내보내기를 만들 때 이미지 서버에 IP 주소와 요청 URL이 전달되며, YouTube 링크가 있으면 표지도 요청합니다. 신뢰하지 않는 문서를 열기 전에는 이 설정을 끄세요. 공유 전에는 결과물에 포함된 이미지와 링크를 확인하세요. 유튜브 영상은 재생을 선택할 때만 열립니다.
 
 ## Visual styles
 

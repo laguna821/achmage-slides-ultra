@@ -1,3 +1,5 @@
+import {videoImage,videoLinks,type Clip} from "../v5/videoLinks";
+import { prepareCallouts } from "../v5/callouts";
 import { loadResources,medium,type Medium } from "../v4/media";
 import { analyzeGroups,structure,type DocumentGraph } from "../v4/graph";
 import { calloutFrame } from "../v4/contextFrame";
@@ -25,6 +27,8 @@ import {
 } from "../v3/semantic";
 export type Block = {
   node?: SemanticNode;
+  clips?: Clip[];
+  onlyClip?: boolean;
   media?:Medium[];
   semantics?: { graph?:DocumentGraph; spans: SemanticSpan[]; relations: RelationEvidence[] };
 } & (
@@ -41,6 +45,7 @@ export interface Group {
   semantic?: SemanticGroup;
   headingSource?: SourceNode;
   headingMedia?: Medium[];
+  headingClips?: Clip[];
 }
 export function escape(value: string): string {
   return value
@@ -156,14 +161,29 @@ export async function parseNote(
   if (modern) preserveCells(md);
   const tokens = md.parse(body, {});
   const spans = modern ? sourceMap(source, body, tokens) : undefined;
-  const allImages=tokens.flatMap(t=>t.children?.filter(c=>c.type==="image")??[]);
-  const images=await loadResources(vault,sourcePath,[...new Set(allImages.map(t=>t.attrGet("src")??""))],signal);
+  const videos=new Map<number,ReturnType<typeof videoLinks>>();
+  const posters=new Set<string>();
+  const videoImages=new Set<typeof tokens[number]>();
+  for(const [index,token] of tokens.entries()){
+    if(token.type!=="inline"||!token.children?.some(t=>t.type==="link_open"||t.type==="image"||t.content.includes("://")))continue;
+    const found=videoLinks(token);
+    if(found.clips.length){
+      videos.set(index,found);
+      for(const item of found.clips)posters.add(videoImage(item.id));
+      for(const kid of found.images)videoImages.add(kid);
+    }
+  }
+  const allImages=tokens.flatMap(t=>t.children?.filter(c=>c.type==="image"&&!videoImages.has(c))??[]);
+  const keys=new Set([...allImages.map(t=>t.attrGet("src")??""),...posters]);
+  const images=await loadResources(vault,sourcePath,[...keys],signal,s.externalImages!==false);
+  for(const found of videos.values())for(const c of found.clips)c.poster=images.get(videoImage(c.id))?.uri;
   const descriptor=(t:typeof tokens[number])=>{
    const key=t.attrGet("src")??"",value=images.get(key);
    const spec=medium(key,t.content===key?"":t.content);
    return {...spec,actualWidth:value?.width,actualHeight:value?.height,revision:value?.revision,unavailable:!value};
   };
   md.renderer.rules.image = (ts,i)=>{
+    if(videoImages.has(ts[i]))return escape(ts[i].content||"YouTube");
     const m=descriptor(ts[i]),uri=images.get(m.src)?.uri;
     const label=escape(m.label||m.src);
     const size=(m.width?' width="'+m.width+'" style="--embed-width:'+m.width+'px"':'')+
@@ -172,6 +192,8 @@ export async function parseNote(
       ? ' data-native-width="'+m.actualWidth+'" data-native-height="'+m.actualHeight+'"' : "";
     return uri ? '<img class="asu-media" tabindex="0" role="button" src="'+uri+'" alt="'+label+'"'+size+native+'>' : '<span class="missing">'+label+'</span>';
   };
+  const imageTokens = allImages.length ? tokens.map(t=>t.children?.filter(x=>x.type==="image"&&!videoImages.has(x))??[]) : [];
+  const callouts = prepareCallouts(md, tokens);
   const groups: Group[] = [];
   // A host file name is a fallback, not a second authored title. Decide
   // from top-level Markdown tokens so front matter, fences and quotes do
@@ -251,14 +273,23 @@ export async function parseNote(
     return branches.length ? branches : undefined;
   }
   const mediaFor = (from: number, to: number) => allImages.length
-    ? tokens.slice(from, to).flatMap(t => t.children?.filter(x => x.type === "image").map(descriptor) ?? [])
+    ? imageTokens.slice(from,to).flatMap(list=>list.map(descriptor))
     : [];
-  function visit(from: number, stop: number, quote = false, bullet = "", blocked = false, owner?: number) {
+  function visit(from: number, stop: number, quote: boolean | string = false, bullet = "", blocked = false, owner?: number) {
     for (let i = from; i < stop; ) {
       const t = tokens[i],
         end = endOf(i);
       const span = spans?.get(i);
       const add = (b: Block) => {
+        if(videos.size){
+          const clips:Clip[]=[];
+          for(let index=i;index<end;index++)clips.push(...(videos.get(index)?.clips??[]));
+          if(clips.length){
+            b.clips=clips;
+            b.onlyClip=t.type==="paragraph_open"&&!quote&&!bullet&&videos.get(i+1)?.only===true;
+            if(b.kind==="flow"&&b.onlyClip)b.html='<div class="asu-link">'+b.html+'</div>';
+          }
+        }
         const attachments = mediaFor(i, end);
         if (attachments.length) b.media = attachments;
         if (span) {
@@ -283,7 +314,7 @@ export async function parseNote(
           if (b.semantics && b.kind !== "table")
             b.semantics.graph = structure({
               raw, units:b.semantics.spans, block:b, owner, callout:callout?.type,
-              blocked:blocked || quote || (!!callout && protectedScope(callout.title) === "negative"),
+              blocked:blocked || !!quote || (!!callout && protectedScope(callout.title) === "negative"),
             },group.blocks.length,protectedScope);
         }
         group.blocks.push(b);
@@ -297,7 +328,7 @@ export async function parseNote(
           .slice(i + 1, end)
           .some((tok) => /^(?:table_open|fence|code_block)$/.test(tok.type))
       ) {
-        if (t.type === "blockquote_open") visit(i + 1, end - 1, true, bullet, blocked, owner);
+        if (t.type === "blockquote_open") visit(i + 1, end - 1, callouts.get(i) ?? true, bullet, blocked, owner);
         else {
           let ordinal = Number(t.attrGet("start") ?? 1);
           for (let item = i + 1; item < end - 1; ) {
@@ -330,6 +361,8 @@ export async function parseNote(
         if (attachments.length) group.headingMedia = attachments;
         group.name = plain(group.heading);
         if (span) group.headingSource = span;
+        const mention=videos.get(i+1);
+        if(mention)group.headingClips=mention.clips;
       } else if (t.type === "fence" || t.type === "code_block") {
         add({
           kind: "code",
@@ -348,6 +381,8 @@ export async function parseNote(
           while (data[0].length < cols) data[0].push("");
         }
         add({ kind: "table", head: data[0], rows: data.slice(1) });
+      } else if (typeof quote==="string" && /^(?:bullet|ordered)_list_open$/.test(t.type)) {
+        add({kind:"flow",html:quote+render(i,end)+"</blockquote>"});
       } else if (
         t.type === "bullet_list_open" ||
         t.type === "ordered_list_open"
@@ -377,7 +412,7 @@ export async function parseNote(
         add({
           kind: "flow",
           html:
-            (quote ? "<blockquote>" : "") +
+            (typeof quote === "string" ? quote : quote ? "<blockquote>" : "") +
             bullet +
             (equation ? math(equation[1], true) : render(i, end)) +
             (quote ? "</blockquote>" : ""),

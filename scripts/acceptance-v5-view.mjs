@@ -80,7 +80,9 @@ const bundle = await build({
     contents: `import { compose } from './src/v2/render';
     import {DEFAULT_SETTINGS as defaults,migrate,swapSnapshot} from "./src/settingsDefaults";
     import {parseNote} from './src/v2/source';
-    Object.assign(window,{defaults,compose,parseNote,migrate,swapSnapshot});`,
+    import {attachMediaEvents} from "./src/v4/media";
+    import {fitPassage} from "./src/v5/density";
+    Object.assign(window,{fitPassage,attachMediaEvents,defaults,compose,parseNote,migrate,swapSnapshot});`,
     resolveDir: root,
   },
   plugins: [

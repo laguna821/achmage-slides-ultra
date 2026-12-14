@@ -16,12 +16,12 @@ function styleEngineVersion(): string {
   return runtime.process?.versions?.chrome ?? (runtime.process ? "desktop" : "browser");
 }
 const SCHEMA = {
-  parser: 11,
+  parser: 12,
   lex: LEX_VERSION,
   relations: 22,
   reading: 5,
   representation: 6,
-  measurement: 5,
+  measurement: 6,
   grammar: 29,
   typography: 8,
   atlas: 5,
@@ -214,6 +214,7 @@ export class LayoutCache {
         if (value.resources.length) {
           const resolve=filesFor(vault,opts.sourcePath);
           for (const [path,stamp] of value.resources) {
+            if(path===":remote")return;
             const file=resolve(path);
             if ((file ? revision(file, vault) : null)!==stamp) return;
           }
@@ -238,9 +239,10 @@ export class LayoutCache {
       this.db=undefined;this.old=undefined;this.stats.storage="unavailable";
     }
     if (this.db) for (const g of groups) {
-      for (const m of g.headingMedia ?? []) this.resources.set(m.src, m.revision ?? null);
+      if(g.headingClips||g.blocks.some(b=>b.clips))this.resources.set(":remote",null);
+      for (const m of g.headingMedia ?? []) this.resources.set(/^https?:/i.test(m.src)?":remote":m.src, m.revision ?? null);
       for (const b of g.blocks) for (const m of b.media ?? [])
-        this.resources.set(m.src, m.revision ?? null);
+        this.resources.set(/^https?:/i.test(m.src)?":remote":m.src, m.revision ?? null);
     }
     if (this.db)
       this.parts = await Promise.all(
@@ -250,6 +252,7 @@ export class LayoutCache {
               g.name,
               g.heading,
               g.headingMedia,
+              g.headingClips,
               g.cover,
               i === 0 && /^<h1>/.test(g.heading),
               g.semantic?.duplicate,
@@ -258,7 +261,7 @@ export class LayoutCache {
               g.blocks.map(({ node, semantics, ...b }) => [
                 node?.source.hash,
                 semantics?.relations,
-                node && b.media?.length ? [b.kind,b.media] : b,
+                node && b.media?.length ? [b.kind,b.media,b.clips] : b,
               ]),
               this.preferences[g.semantic?.id ?? ""],
             ]),

@@ -143,7 +143,15 @@ export function design(s: AchmageSettings, assets: Record<string, string>) {
 .sheet .track{position:relative;height:.8em;border-radius:.5em;background:var(--border)}
 .sheet .track i,.sheet .track b{position:absolute;inset-block:0;background:var(--accent);border-radius:.4em}
 .sheet .track b{width:2px;background:var(--ink)}
-.sheet .diagram{position:relative;cursor:zoom-in;--pele-bg:var(--paper);--pele-fg:var(--ink);--pele-muted:var(--muted);--pele-line:var(--key);--pele-surface:var(--card);--pele-surface-alt:var(--border);--pele-accent:var(--accent);--pele-border:var(--key);--pele-radius:12px;--pele-font:${font}}
+.sheet .diagram{position:relative;cursor:zoom-in;--pele-bg:var(--paper);--pele-fg:var(--ink);--pele-muted:var(--muted);--pele-line:var(--key);--pele-surface:color-mix(in srgb,var(--key) 5%,var(--card));--pulse:var(--accent);
+--pele-series-1:var(--series-1);--pele-series-2:var(--series-2);
+--pele-series-3:color-mix(in srgb,var(--series-3) 92%,var(--ink));--pele-series-4:var(--series-4);
+--pele-series-5:color-mix(in srgb,var(--series-2) 67%,var(--series-3));
+--pele-series-6:color-mix(in srgb,var(--series-1),var(--series-4));
+--pele-series-7:color-mix(in srgb,var(--series-2) 33%,var(--series-3));
+--pele-series-8:color-mix(in srgb,var(--series-2),var(--series-4));
+--pele-critical:var(--series-4);--pele-surface-alt:var(--border);--pele-accent:var(--accent);--pele-border:var(--key);--pele-radius:12px;--pele-font:${font}}
+.sheet .diagram .pele-edge-label text{paint-order:stroke;stroke:var(--paper);stroke-width:.24em;stroke-linejoin:round}
 .sheet .diagram>svg{display:block;margin:auto;width:100%;height:100%!important;max-width:100%}
 .sheet math{max-width:100%}
 .sheet .accented{box-shadow:inset 0 0 0 5px var(--accent);border-radius:18px;background:color-mix(in srgb,var(--accent) 9%,var(--card));color:var(--ink)}

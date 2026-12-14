@@ -87,6 +87,7 @@ export const DEFAULT_SETTINGS: AchmageSettings = {
   autoChart: true,
   autoDiagrams: true,
   proseLayout: true,
+  externalImages: true,
   cacheLayouts: true,
 };
 
@@ -101,7 +102,7 @@ function snapshot(input:Partial<AchmageSettings>) {
 export function swapSnapshot(input:AchmageSettings,earlier=false) {
   const other=earlier?input.priorUpgradeSnapshot:input.upgradeSnapshot;
   if (!other) return input;
-  return migrate({...snapshot(other),settingsVersion:13,
+  return migrate({...snapshot(other),settingsVersion:13,externalImages:input.externalImages!==false,
     upgradeSnapshot:earlier?input.upgradeSnapshot:snapshot(input),
     priorUpgradeSnapshot:earlier?snapshot(input):input.priorUpgradeSnapshot});
 }
@@ -118,6 +119,7 @@ export function migrate(
   const s = {
     ...DEFAULT_SETTINGS,
     ...old,
+    externalImages:input?.externalImages!==false,
     previousSettings,
     priorUpgradeSnapshot:input?.priorUpgradeSnapshot ?? (input?.upgradeSnapshot && (input.settingsVersion ?? 0) < 13 ? snapshot(input.upgradeSnapshot) : undefined),
     upgradeSnapshot:input && (input.settingsVersion ?? 0) < 13 ? snapshot(input) : input?.upgradeSnapshot,

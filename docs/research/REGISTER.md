@@ -72,6 +72,10 @@
 | R-065 | `directory-preview-warning-attribution` | 4.0 공식 검사에서 경고가 반복되는 원인과 배포 영향 | complete | 2026-12-14 | 2027-03-14 | [open](reports/R-065.md) |
 | R-066 | `semantic-hierarchy-v5` | Semantic assertion resolution, visual hierarchy and interaction for v5 | complete | 2026-12-15 | 2027-03-14 | [open](reports/R-066.md) |
 | R-067 | `review-risk-401` | 4.0.1 community release review and Sync limit | complete | 2026-12-14 | 2027-03-14 | [open](reports/R-067.md) |
+| R-068 | `dense-visual-audit` | 고밀도 화면의 반복성, 의미 전달과 실측 한계 | complete | 2026-12-15 | 2027-03-14 | [open](reports/R-068.md) |
+| R-069 | `theme-and-media-contract` | 테마 색상 전달과 오프라인 이미지 상태 | complete | 2026-12-15 | 2027-03-14 | [open](reports/R-069.md) |
+| R-070 | `video-link-ownership` | 유튜브 링크와 독립 재생 장표의 원문 소유권 | complete | 2026-12-15 | 2027-03-14 | [open](reports/R-070.md) |
+| R-071 | `native-callout-layout` | 콜아웃의 의미와 테마별 구분 | complete | 2026-12-15 | 2027-03-14 | [open](reports/R-071.md) |
 <!-- research-register:end -->
 
 자동 생성 구간은 직접 수정하지 않는다. 보고서 frontmatter를 수정한 뒤 `npm run research:sync`를 실행한다.
