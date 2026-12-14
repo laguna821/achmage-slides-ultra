@@ -8,7 +8,9 @@ import {
 import type AchmageSlides from "./main";
 import {
   choosePreset,
+  DEFAULT_SETTINGS,
   migrate,
+  swapSnapshot,
   PRESETS,
   setScene,
   type Preset,
@@ -46,6 +48,15 @@ export const TYPOGRAPHIC_SCALES: Record<
 export interface AchmageSettings {
   /** Settings schema version for migrations */
   settingsVersion: number;
+  layoutEngine?: "v2" | "semantic";
+  typographyMode?: "auto" | "fixed";
+  density?: import("./v3/semantic").Density;
+  groupPreferences?: Record<
+    string,
+    Record<string, import("./v3/semantic").Preference>
+  >;
+  legacyLayout?: Partial<AchmageSettings>;
+  upgradeSnapshot?: Partial<AchmageSettings>;
   /** Theme to use when frontmatter doesn't specify one */
   defaultTheme: string;
   /** Base font size in px */
@@ -169,7 +180,7 @@ export class AchmageSettingTab extends PluginSettingTab {
     };
     const tr = (label: string) => (kr ? (ko[label] ?? label) : label);
     const names = kr
-      ? ["디자인", "글꼴", "자동 배치", "발표·저장"]
+      ? ["디자인", "글꼴", "슬라이드 구성", "발표·저장"]
       : ["Design", "Type", "Layout", "Playback"];
     const tabs = el.createDiv("asu-tabs");
     tabs.setAttribute("role", "tablist");
@@ -246,7 +257,7 @@ export class AchmageSettingTab extends PluginSettingTab {
         const plate = btn.createEl("img");
         plate.alt = "";
         plate.src = img;
-      }
+      } else btn.createDiv("asu-plate");
       btn.createSpan({ text: key === "signature" ? "Signature" : title });
       btn.setAttribute("aria-label", title);
       btn.addEventListener("click", () => {
@@ -292,6 +303,23 @@ export class AchmageSettingTab extends PluginSettingTab {
           await save();
         }),
     );
+    if (s.layoutEngine !== "v2") {
+      row(
+        kr ? "글자 크기 조정" : "Type sizing",
+        kr
+          ? "자동은 제목과 핵심 문장을 키우고, 비교할 때 본문을 기준 크기의 85%까지 조정합니다. 표와 주석은 16px 이상으로 유지합니다."
+          : "Grow short titles and focal sentences. Dense text can use 85% of the base. Tables and notes keep a 16px minimum.",
+      ).addDropdown((d) =>
+        choices(d, kr
+          ? {auto: "의미 기반 자동 조정", fixed: "기존 고정 스케일"}
+          : {auto: "Semantic sizing", fixed: "Fixed scale"})
+          .setValue(s.typographyMode ?? "auto")
+          .onChange(async (v) => {
+            s.typographyMode = v === "fixed" ? "fixed" : "auto";
+            await save(true);
+          }),
+      );
+    }
     // Live preview element for computed sizes
     const typoPreviewEl = containerEl.createEl("p", {
       cls: "setting-item-description",
@@ -309,6 +337,7 @@ export class AchmageSettingTab extends PluginSettingTab {
       });
       typoPreviewEl.createSpan({
         text:
+          (s.typographyMode !== "fixed" && s.layoutEngine !== "v2" ? (kr ? "기준 · " : "Reference · ") : "") +
           (kr ? "본문 " : "Body ") +
           s.baseFontSize +
           "px   ·   H3 " +
@@ -399,6 +428,66 @@ export class AchmageSettingTab extends PluginSettingTab {
         }),
     );
     target = layout;
+    if (s.layoutEngine !== "v2")
+      row(
+        kr ? "슬라이드 구성" : "Slide composition",
+        kr
+          ? "혼합형은 질문과 선언을 크게, 비교할 항목은 한 화면에 모읍니다."
+          : "Adaptive emphasizes questions and keeps comparisons together.",
+      ).addDropdown((d) =>
+        choices(
+          d,
+          kr
+            ? { adaptive: "혼합형", dense: "고밀도형", sparse: "저밀도형" }
+            : { adaptive: "Adaptive", dense: "Dense", sparse: "Sparse" },
+        )
+          .setValue(s.density ?? "adaptive")
+          .onChange(async (v) => {
+            s.density = v === "dense" || v === "sparse" ? v : "adaptive";
+            await save();
+          }),
+      );
+    row(
+      kr ? "배치 엔진" : "Layout engine",
+      kr
+        ? "배치를 전환해도 두 버전의 직접 편집은 보관합니다."
+        : "Switching layouts keeps both versions of your edits.",
+    ).addButton((b) =>
+      b
+        .setButtonText(
+          s.layoutEngine === "v2"
+            ? kr
+              ? "4.0으로 전환"
+              : "Use 4.0"
+            : kr
+              ? "이전 배치로 복원"
+              : "Restore previous layout",
+        )
+        .onClick(async () => {
+          const legacy = s.layoutEngine !== "v2";
+          const {
+            legacyLayout,
+            upgradeSnapshot,
+            slideEdits,
+            figureEdits,
+            groupPreferences,
+            previousSettings,
+            ...saved
+          } = s;
+          if (legacyLayout) Object.assign(s, legacyLayout);
+          Object.assign(s, {
+            legacyLayout: saved,
+            upgradeSnapshot,
+            slideEdits,
+            figureEdits,
+            groupPreferences,
+            previousSettings,
+            layoutEngine: legacy ? "v2" : "semantic",
+            settingsVersion: DEFAULT_SETTINGS.settingsVersion,
+          });
+          await save(true);
+        }),
+    );
     row(
       "Slide breaks",
       "Start a section at these heading levels. Large blocks always continue safely.",
@@ -550,6 +639,14 @@ export class AchmageSettingTab extends PluginSettingTab {
         b.setButtonText(tr("Cleared"));
       }),
     );
+    if (s.upgradeSnapshot)
+      row(kr?"설정과 편집 백업":"Settings and edit backup",kr?
+        "업데이트 전 백업과 현재 데이터를 맞바꿉니다. 다시 누르면 되돌릴 수 있습니다.":
+        "Swap the upgrade backup with your settings and edits. Choose again to undo.")
+        .addButton(b=>b.setButtonText(kr?"백업과 교환":"Swap with backup").onClick(async ()=>{
+          this.plugin.settings=swapSnapshot(s);
+          await save(true);
+        }));
     if (s.previousSettings)
       row(
         "Previous preferences",

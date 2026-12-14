@@ -13,6 +13,14 @@ declare module "node:crypto" {
   export function randomUUID(): string;
 }
 
+declare module "node:zlib" {
+  export function brotliDecompress(
+    data: Uint8Array,
+    callback: (error: Error | null, result: Uint8Array) => void
+  ): void;
+  export function brotliDecompressSync(data: Uint8Array): Uint8Array;
+}
+
 declare module "node:fs/promises" {
   interface BigIntFileStat {
     readonly size: bigint;

@@ -40,6 +40,8 @@ const BODY_COLUMN_RATIO = 0.8;
 
 export interface RenderedDeck {
   pageKeys?:string[];
+  plans?: (import("../v3/planner").LayoutPlan|undefined)[];
+  heldKeys?:string[];
   layoutStats?:import("../v2/cache").LayoutStats;
   editorEntries?:import("../v2/edits").EditorEntry[];
   html: string;
@@ -50,6 +52,7 @@ export interface RenderedDeck {
 
 export interface SlideRendererRenderOptions {
   editable?:boolean;
+  onPartial?:(html:string,sections:number)=>void;
   host?: Document;
   sourcePath?: string;
   signal?: AbortSignal;
@@ -81,6 +84,8 @@ export interface SlideRendererRenderOptions {
    * "빈 첫 슬라이드" 버그까지 동시에 사라진다.
    */
   title?: string;
+  /** A file-derived label yields to an authored opening H1 in semantic mode. */
+  titleOrigin?: "file" | "explicit";
   /**
    * Capture the final decorated SVG frames and shared CSS for deterministic
    * video export. Normal Preview and HTML export leave this disabled so they

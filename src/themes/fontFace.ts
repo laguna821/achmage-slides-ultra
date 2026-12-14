@@ -19,6 +19,13 @@ export const FONT_CODE_STACK =
 // CSS (themeRegistry, baseTheme) AND the main Obsidian document head (main.ts);
 // the latter is required so the canvas text-measurer sees Pretendard too,
 // otherwise it falls back and measurement diverges from the render.
-export const FONT_FACE_CSS = `
-@font-face{font-family:'Pretendard Variable';font-style:normal;font-weight:100 900;font-display:block;src:url(${PRETENDARD_WOFF2_DATAURL}) format('woff2');}
-@font-face{font-family:'JetBrains Mono';font-style:normal;font-weight:100 800;font-display:block;src:url(${JETBRAINS_MONO_WOFF2_DATAURL}) format('woff2');}`;
+export function fontFaceCss(pretendard: string, mono: string) {
+  return `
+@font-face{font-family:'Pretendard Variable';font-style:normal;font-weight:100 900;font-display:block;src:url(${pretendard}) format('woff2');}
+@font-face{font-family:'JetBrains Mono';font-style:normal;font-weight:100 800;font-display:block;src:url(${mono}) format('woff2');}`;
+}
+
+// The legacy Marp renderer and standalone fixtures embed these directly.
+export const FONT_FACE_CSS = /* @__PURE__ */ fontFaceCss(
+  PRETENDARD_WOFF2_DATAURL, JETBRAINS_MONO_WOFF2_DATAURL,
+);

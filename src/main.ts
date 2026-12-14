@@ -1,18 +1,18 @@
-import { FileSystemAdapter, FuzzySuggestModal, Plugin, TFile } from "obsidian";
+import { attachMediaEvents } from "./v4/media";
+import { closeLanguage } from "./v4/language";
+import { forgetWords } from "./v4/graph";
+import { registerBundle } from "./v4/liveFonts";
+import { htmlDestination, incompleteMarkdown, matchesNote } from "./v4/exportSource";
+import { FileSystemAdapter, FuzzySuggestModal, Notice, Plugin, TFile } from "obsidian";
 import {
   type AchmageSettings,
   DEFAULT_SETTINGS,
   AchmageSettingTab,
 } from "./settings";
-import { GOOGLE_SANS } from "./v2/fonts";
-import { plates } from "./v2/presets";
+import { loadVisuals, visuals } from "./assets/visuals";
 import { migrate, type Preset } from "./settingsDefaults";
 import { NoteRenderer } from "./v2/render";
 import { SlidePreviewView, SLIDE_VIEW_TYPE } from "./view/slidePreviewView";
-import {
-  PRETENDARD_WOFF2_DATAURL,
-  JETBRAINS_MONO_WOFF2_DATAURL,
-} from "./assets/fonts.generated";
 import { VideoExportService } from "./video/videoExportService";
 
 const MP4_FORMAT_NAME = "MP4";
@@ -24,6 +24,9 @@ export default class AchmageSlides extends Plugin {
   private tier3ResolvedOverrides: Record<string, string> = {};
 
   async onload(): Promise<void> {
+    await loadVisuals(this);
+    this.register(attachMediaEvents(this.app.vault));
+    this.register(() => { closeLanguage(); forgetWords(); });
     await this.injectBundledFonts();
     await this.loadSettings();
     this.renderer = new NoteRenderer(this.settings);
@@ -107,17 +110,19 @@ export default class AchmageSlides extends Plugin {
    * API before the first Pretext measurement. Preview and HTML use matching faces.
    */
   private async injectBundledFonts(): Promise<void> {
-    const fonts = activeDocument.fonts;
+    const host = activeDocument;
+    const fonts=host.fonts;
+    const { google, pretendard, mono } = visuals();
     const faces = [
-      new FontFace("Google Sans Flex", `url(${GOOGLE_SANS})`, {
+      new FontFace("Google Sans Flex", `url(${google})`, {
         weight: "100 900",
         display: "block",
       }),
-      new FontFace("Pretendard Variable", `url(${PRETENDARD_WOFF2_DATAURL})`, {
+      new FontFace("Pretendard Variable", `url(${pretendard})`, {
         weight: "100 900",
         display: "block",
       }),
-      new FontFace("JetBrains Mono", `url(${JETBRAINS_MONO_WOFF2_DATAURL})`, {
+      new FontFace("JetBrains Mono", `url(${mono})`, {
         weight: "100 800",
         display: "block",
       }),
@@ -132,12 +137,13 @@ export default class AchmageSlides extends Plugin {
         }
       }),
     );
+    this.register(registerBundle(host,faces));
   }
 
   async loadSettings(): Promise<void> {
     const loaded = (await this.loadData()) as Partial<AchmageSettings> | null;
     this.settings = migrate(loaded);
-    if ((loaded?.settingsVersion ?? 0) < 10) await this.saveData(this.settings);
+    if ((loaded?.settingsVersion ?? 0) < this.settings.settingsVersion) await this.saveData(this.settings);
   }
 
   private saving: Promise<void> = Promise.resolve();
@@ -149,7 +155,8 @@ export default class AchmageSlides extends Plugin {
     return this.saving;
   }
   sceneThumbnail(key: Preset) {
-    return this.tier3ResolvedOverrides[key] ?? plates[key];
+    // Default thumbnails use the installed CSS. Local overrides stay private.
+    return this.tier3ResolvedOverrides[key];
   }
   pickSceneImage(after?: () => void): void {
     const theme = this.settings.defaultTheme;
@@ -327,14 +334,24 @@ export default class AchmageSlides extends Plugin {
       return;
     }
 
+    const path = activeFile.path;
+    const output=htmlDestination(path);
     const markdown = await this.app.vault.read(activeFile);
+    const current = () => matchesNote(this.app,activeFile,path,markdown);
+    if (!output || !current() || incompleteMarkdown(markdown)) {
+      new Notice("노트를 저장한 후 다시 내보내세요.");
+      return;
+    }
     const deck = await this.renderer.renderMeasured(markdown, this.app.vault, {
       title: activeFile.basename,
-      sourcePath: activeFile.path,
+      titleOrigin: "file",
+      sourcePath: path,
     });
-    await this.app.vault.adapter.write(
-      activeFile.path.replace(/\.md$/, ".slides.html"),
-      deck.html,
-    );
+    if (deck.plans?.some((plan)=>plan?.provisional) || !current() ||
+        (await this.app.vault.read(activeFile))!==markdown || !current()) {
+      new Notice("노트가 변경되었거나 작성 중인 표와 코드가 있습니다. 편집을 마친 뒤 다시 내보내세요.");
+      return;
+    }
+    await this.app.vault.adapter.write(output,deck.html);
   }
 }

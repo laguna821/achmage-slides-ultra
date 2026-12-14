@@ -1,7 +1,9 @@
+import { roles, profile, chartNames, type VisualPatch } from "../v3/profile";
+import { place } from "../v3/geography";
 import { program, validLabel, type DiagramSpec } from "./atlas";
 import { diagrams } from "./figures";
 
-export interface FigurePatch {
+export interface FigurePatch extends VisualPatch {
   hidden?: boolean;
   direction?: "LR" | "TD";
   labels?: string[];
@@ -17,6 +19,15 @@ export interface EditorEntry {
   source: string;
   hidden: boolean;
   custom: boolean;
+  visual?: {
+    head: string[];
+    rows: string[][];
+    options: string[];
+    roleNames: typeof roles;
+    names: typeof chartNames;
+    patch: VisualPatch;
+    defaults: string[];
+  };
 }
 export type PatchStore = Record<string, Record<string, FigurePatch>>;
 export function applyPatch(spec: DiagramSpec, patch?: FigurePatch) {
@@ -30,8 +41,23 @@ export function applyPatch(spec: DiagramSpec, patch?: FigurePatch) {
 export class FigureBook {
   readonly entries: EditorEntry[] = [];
   group = 0;
+  anchor?: string;
   private occurrences = new Map<string, number>();
   constructor(private readonly saved: Record<string, FigurePatch>) {}
+  options(key: string) {
+    return this.saved[key] ?? {};
+  }
+  trial() {
+    const copy = new FigureBook(this.saved);
+    copy.anchor = this.anchor;
+    copy.group = this.group;
+    copy.occurrences = new Map(this.occurrences);
+    return copy;
+  }
+  accept(copy: FigureBook) {
+    this.entries.push(...copy.entries);
+    this.occurrences = copy.occurrences;
+  }
   async add(
     original: DiagramSpec,
     context: string,
@@ -39,19 +65,34 @@ export class FigureBook {
     page: number,
   ) {
     const content = JSON.stringify([
-      this.group,
+      this.anchor ?? this.group,
       original.family,
       context,
       source,
+      ...(original.assertion ? [original.assertion] : []),
     ]);
     const ordinal = this.occurrences.get(content) ?? 0;
     this.occurrences.set(content, ordinal + 1);
     const data = new TextEncoder().encode(content + "#" + ordinal);
     const hash = await crypto.subtle.digest("SHA-256", data);
-    const key = Array.from(new Uint8Array(hash), (v) =>
+    let key = Array.from(new Uint8Array(hash), (v) =>
       v.toString(16).padStart(2, "0"),
     ).join("");
-    const entry = {
+    // Old ambiguous edits belong in recovery, never on a different assertion.
+    if (this.anchor && !original.assertion && !this.saved[key] && Object.keys(this.saved).length) {
+      const old =
+        JSON.stringify([this.group, original.family, context, source]) +
+        "#" +
+        ordinal;
+      const legacy = Array.from(
+        new Uint8Array(
+          await crypto.subtle.digest("SHA-256", new TextEncoder().encode(old)),
+        ),
+        (v) => v.toString(16).padStart(2, "0"),
+      ).join("");
+      if (this.saved[legacy]) key = legacy;
+    }
+    const entry: EditorEntry = {
       key,
       group: this.group,
       revision: JSON.stringify(this.saved[key] ?? null),
@@ -87,7 +128,53 @@ export function validateEdit(entry: EditorEntry, raw: unknown): FigurePatch {
       );
     patch.labels = input.labels.slice();
   }
-  if (entry.original.family === "bar") return patch;
+  if (entry.original.family === "bar") {
+    if (entry.visual) {
+      const { head, rows } = entry.visual;
+      if (input.channels !== undefined) {
+        if (
+          !Array.isArray(input.channels) ||
+          input.channels.length !== head.length ||
+          input.channels.some((z) => !Object.hasOwn(roles, z))
+        )
+          throw Error("열 역할을 확인하세요.");
+        patch.channels = input.channels.slice();
+      }
+      const p = profile(head, rows, patch.channels, place);
+      if (input.kind) {
+        if (!p?.candidates.some((c) => c.kind === input.kind))
+          throw Error("선택한 차트와 열의 역할 또는 단위를 확인하세요.");
+        patch.kind = input.kind;
+      }
+      if (patch.channels && !p)
+        throw Error("유효한 차트를 만들 수 없는 열 조합입니다.");
+      if (
+        input.focus != null &&
+        Number.isInteger(input.focus) &&
+        input.focus >= 0 &&
+        input.focus < rows.length
+      )
+        patch.focus = input.focus;
+      if (input.links != null) {
+        if (
+          !Array.isArray(input.links) ||
+          input.links.length > 150 ||
+          input.links.some(
+            (pair) =>
+              !Array.isArray(pair) ||
+              pair.length !== 3 ||
+              pair.some((q) => typeof q !== "string" || q.length > 200) ||
+              !/^\d+$/.test(pair[0]) ||
+              +pair[0] >= rows.length ||
+              !/^[a-f0-9]{64}$/.test(pair[1]),
+          )
+        )
+          throw Error("연결할 표와 도식을 확인하세요.");
+        patch.links = input.links;
+      }
+    }
+    return patch;
+  }
   if (typeof input.code === "string" && input.code.trim()) {
     if (input.code.length > 50000)
       throw Error("도식 수정은 50,000자까지 지원합니다.");

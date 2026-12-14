@@ -1,12 +1,25 @@
 # Achmage Slides Ultra 1920
 
-[Try a fictional 2032 water reuse report](https://github.com/laguna821/achmage-slides-ultra/blob/6c04f3e4624e29ae90931d361ee2c8f730936ce0/examples/haeon-2032.md). Open this Korean Markdown file in your vault and run **Open slide preview**. Follow 22 projects through 29 tables and 22 diagram blocks. All organizations, places and figures in the example are fictional.
+**4.0.0** · [Install or update](#install-or-update) · [Release notes · 한국어 안내](docs/release/4.0.0.md) · [Engine source](src/v4) · [Research](docs/research/REGISTER.md)
 
-[해온권 2032 · 가상 실증 보고서](https://github.com/laguna821/achmage-slides-ultra/blob/6c04f3e4624e29ae90931d361ee2c8f730936ce0/examples/haeon-2032.md)를 보관함에 저장하고 **Open slide preview**를 실행하세요. 가상 기관 3곳의 사업 22개를 다루며 표 29개와 Mermaid·Pele 도식 22개가 포함되어 있습니다.
+Open a Markdown note and run **Open slide preview**. Compare a table with the passage that explains it. Switch from **Adaptive** to **Dense** to bring evidence together, or **Sparse** to give a short statement the stage. Type size follows the space available. Everything runs locally.
+
+원본 마크다운을 그대로 두고 문단·목록·표를 함께 조판합니다. **슬라이드 구성**에서 혼합형·고밀도형·저밀도형을 바꿔 보세요. 미리보기에서 도식 제안과 근거를 확인할 수 있습니다. 복잡한 문장에서는 수치와 항목 연결을 발표 전에 대조하세요.
+
+Follow a branch in a Mermaid flowchart. Hover a node, tap to zoom, or focus the diagram and use ↑ and ↓. The player follows the connections in the note. Forks and merges also determine the order of the entrance animation in a presentation and in MP4.
+
+![A fictional water reuse flowchart with the selected route to cleaning highlighted](docs/demo/haeon/path.jpg)
+
+[Watch the 27-second sample](docs/demo/haeon/spectrum.mp4) · [Full 81-slide video](docs/demo/haeon/haeon-spectrum-full.mp4)
+
+
+[Try a fictional 2032 water reuse report](https://github.com/laguna821/achmage-slides-ultra/blob/main/examples/haeon-2032.md). Open this Korean Markdown file in your vault and run **Open slide preview**. Follow 22 projects through 29 tables and 22 diagram blocks. All organizations, places and figures in the example are fictional.
+
+[해온권 2032 · 가상 실증 보고서](https://github.com/laguna821/achmage-slides-ultra/blob/main/examples/haeon-2032.md)를 보관함에 저장하고 **Open slide preview**를 실행하세요. 가상 기관 3곳의 사업 22개를 다루며 표 29개와 Mermaid·Pele 도식 22개가 포함되어 있습니다.
 
 Turn an ordinary Obsidian note into a 1920 × 1080 presentation. The desktop plugin reads the note, measures its text, and lays out cards, passages, tables and diagrams. It leaves the source file untouched. You can make presentation-only edits directly in the preview.
 
-**2.0.0** · Requires Obsidian desktop 1.13.4 or later. [Release notes in English and Korean](docs/release/2.0.0.md) · [한국어 사용 안내](docs/RELEASE-2.0.0.md)
+Requires Obsidian desktop 1.13.4 or later. The sample videos above use a fictional report and show an earlier build. Page breaks and controls may differ in 4.0.
 
 ## Install or update
 
@@ -28,7 +41,7 @@ The **Design**, **Type**, **Layout** and **Playback** panes group the persistent
 
 - Headings start sections. A long passage is split at paragraph and sentence boundaries with its wording and inline markup preserved. Short subheadings stay with the following passage when they fit.
 - Ordinary bullets and numbered lists are enough for the grid. Content is measured at the selected 16–40 px base size and heading ratio. Very long rows and wide tables continue across pages, with repeated headers or identifying columns.
-- Explicit relationships can add a flowchart, timeline, category tree or part-to-whole diagram. Ambiguous prose stays prose. Disabling illustration leaves the original paragraphs intact. A compatible two-column table with 2–14 rows can receive a chart alongside its data.
+- Explicit relationships can add a flowchart, timeline, category tree or part-to-whole diagram. Inspect optional suggestions and their evidence in the preview. Pending suggestions are left out of exports. Check labels and numbers in complex sentences before presenting. Disabling illustration leaves the original paragraphs intact. Compatible tables can receive charts while retaining the original data.
 - The local Pele engine reads supported `pele` and `mermaid` fences. Very small labels can trigger enlarged detail pages. Unsupported syntax falls back to the source code. Large diagrams retain an overview and zoom even if the detail budget is reached.
 - Inline math uses KaTeX MathML. Supported local images are embedded. The plugin does not fetch remote note images, execute embedded scripts, or invoke an AI service.
 
@@ -64,13 +77,14 @@ Use Node.js 24, npm and a locally installed Chrome or Edge. Set `ACHMAGE_BROWSER
 npm ci
 npm run acceptance:all
 npm run acceptance:matrix
+npm run acceptance:release4
 npm run lint
 npm run scorecard:preflight
 npm run build
 ```
 
-The deployed files are `main.js`, `manifest.json` and `styles.css`. Preserve the `THIRD_PARTY_NOTICES.md` and the `licenses/MPL-2.0.txt` with redistributed builds. The repository keeps the 1.x engine as a regression fixture. Production previews and export use the asynchronous measured renderer in `src/v2`.
+The deployed files are `main.js`, `manifest.json` and `styles.css`. Preserve the `THIRD_PARTY_NOTICES.md` and the `licenses/MPL-2.0.txt` with redistributed builds. The repository keeps the 1.x engine as a regression fixture. The preview and export pipeline in `src/v2` uses source mapping, layout planning and graph interaction from `src/v3`. The `src/v4` modules handle language analysis, source ownership, composition and type sizing. Choose **Layout → Restore previous layout** to return to the 2.0 engine.
 
 ## License
 
-[MIT](LICENSE). See [third-party notices for 2.0.0](https://github.com/laguna821/achmage-slides-ultra/blob/9bb5f2a928620dfbc1fcbc6ca7481c3fc4eb891a/THIRD_PARTY_NOTICES.md) for the bundled libraries and fonts.
+[MIT](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md) and [offline language data licenses](docs/linguistic-notices.md).

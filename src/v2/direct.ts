@@ -1,3 +1,4 @@
+import { measureOccupancy } from "../v4/measurement";
 import type { Page } from "./layout";
 import { escape } from "./source";
 export interface Change {
@@ -6,9 +7,59 @@ export interface Change {
   scale?: number;
   accent?: boolean;
   text?: Record<string, string>;
+  /** Boundaries and inline tags within the text authenticated by the page key. */
+  runMap?: string;
 }
 export type Adjustment = Record<string, Change>;
 export type Adjustments = Record<string, Adjustment>;
+
+// Capture the addressable runs while the winning, measured DOM still exists.
+// Keep this transient data out of IndexedDB. Only the final hashes persist.
+const identities = new WeakMap<Page, string>();
+export function captureIdentity(page: Page, measured: HTMLElement) {
+  if (!page.plan) return;
+  let area = measured;
+  // Secondary evidence can change when a distant ledger changes. Exclude it
+  // from the edit address without modifying the measured DOM.
+  if (area.querySelector("[data-evidence]")) {
+    area = measured.cloneNode(true) as HTMLElement;
+    area.querySelectorAll("[data-evidence]").forEach((e) => e.remove());
+  }
+  const units = Array.from(area.children).flatMap((c) =>
+    c.matches(
+      ".tiles,.pair,.prose,.illustrated,.study,.flow-set,.clusters,.schema-map,.branch-list",
+    )
+      ? Array.from(c.children)
+      : [c],
+  );
+  const signatures = units.map((el) => [
+    el.tagName,
+    el.textContent,
+    Array.from(el.querySelectorAll("img"), (x) => x.getAttribute("src")),
+    Array.from(el.querySelectorAll("td,th,li,pre,code,strong,a"), (x) => [
+      x.tagName,
+      x.textContent,
+      // Include link destinations only in the hash input. A text-only
+      // run map cannot distinguish two links with the same caption.
+      ...(x.tagName === "A" ? [x.getAttribute("href")] : []),
+    ]),
+    el.getAttribute("data-figure"),
+  ]);
+  identities.set(
+    page,
+    JSON.stringify([page.plan.groupId, page.kind, signatures]),
+  );
+}
+export function takeIdentity(page: Page, area: string) {
+  if (!identities.has(page))
+    captureIdentity(
+      page,
+      new DOMParser().parseFromString(area, "text/html").body,
+    );
+  const identity = identities.get(page)!;
+  identities.delete(page);
+  return identity;
+}
 
 /** Validate the message before anything from the iframe is persisted. */
 export function safeAdjustment(raw: unknown): Adjustment {
@@ -16,22 +67,23 @@ export function safeAdjustment(raw: unknown): Adjustment {
     throw Error("수정 범위를 확인하세요.");
   const out: Adjustment = {};
   for (const [i, c] of Object.entries(raw as Adjustment)) {
-    if (!/^\d{1,5}$/.test(i) || typeof c !== "object" || !c)
+    if (!/^(0|[1-9]\d{0,4})$/.test(i) || typeof c !== "object" || !c)
       throw Error("대상을 찾지 못했습니다.");
-    const { x = 0, y = 0, scale = 1, accent = false, text = {} } = c;
+    const { x = 0, y = 0, scale = 1, accent = false, text = {}, runMap } = c;
     if (
       ![x, y, scale].every(Number.isFinite) ||
       Math.abs(x) > 1920 ||
       Math.abs(y) > 1080 ||
       scale < 0.5 ||
       scale > 2 ||
+      (runMap !== undefined && typeof runMap !== "string") ||
       typeof accent !== "boolean"
     )
       throw Error("편집 범위를 벗어났습니다.");
     for (const [k, t] of Object.entries(text))
-      if (!/^\d{1,6}$/.test(k) || typeof t !== "string" || !t.trim())
+      if (!/^(0|[1-9]\d{0,5})$/.test(k) || typeof t !== "string" || !t.trim())
         throw Error("표시 문구를 확인하세요.");
-    out[i] = { x, y, scale, accent, text };
+    out[i] = { x, y, scale, accent, text, runMap };
   }
   return out;
 }
@@ -41,7 +93,11 @@ export function safeAdjustment(raw: unknown): Adjustment {
 export function surface(sheet: HTMLElement) {
   const area = sheet.querySelector<HTMLElement>(".area")!;
   const blocks = Array.from(area.children).flatMap((c) => {
-    if (c.matches(".tiles,.pair,.prose,.illustrated"))
+    if (
+      c.matches(
+        ".tiles,.pair,.prose,.illustrated,.study,.flow-set,.clusters,.schema-map,.branch-list",
+      )
+    )
       return Array.from(c.children);
     return [c];
   }) as HTMLElement[];
@@ -50,19 +106,78 @@ export function surface(sheet: HTMLElement) {
       b,
       NodeFilter.SHOW_TEXT,
     );
-    const texts: { node: Text; value: string }[] = [];
+    const texts: { node: Text; value: string; start: number }[] = [];
+    let offset = 0;
     let n: Node | null;
     while ((n = walker.nextNode())) {
+      const start = offset;
+      if (!n.parentElement?.closest("[data-evidence]"))
+        offset += n.nodeValue?.length ?? 0;
       if (
         !n.nodeValue?.trim() ||
         n.parentElement?.closest("svg,math,.chart,.diagram")
       )
         continue;
-      texts.push({ node: n as Text, value: n.nodeValue });
+      texts.push({ node: n as Text, value: n.nodeValue, start });
     }
     return texts;
   });
+  // The existing semantic hash covers the concatenated unit text. Record
+  // exact UTF-16 spans and enclosing inline tags as well, so redistributing
+  // emphasis cannot change which text is replaced. No extra source text is
+  // retained in settings.
+  function runMap(index: number) {
+    return JSON.stringify(
+      runs[index].map(({ node, value, start }) => {
+        const tags: string[] = [];
+        for (
+          let el = node.parentElement;
+          el && el !== blocks[index];
+          el = el.parentElement
+        )
+          tags.push(el.tagName);
+        return [start, value.length, tags];
+      }),
+    );
+  }
+  const win = sheet.ownerDocument.defaultView!;
+  // Measure the slide's native typography independently of preview zoom.
+  // Only an explicit shrink can introduce a new violation.
+  function readable(block: HTMLElement, scale: number) {
+    if (scale >= 1) return true;
+    const floor = parseFloat(
+      win.getComputedStyle(sheet).getPropertyValue("--direct-body-floor"),
+    );
+    if (!floor) return true;
+    const walker = sheet.ownerDocument.createTreeWalker(
+      block,
+      NodeFilter.SHOW_TEXT,
+    );
+    let n: Node | null;
+    while ((n = walker.nextNode())) {
+      const el = n.parentElement;
+      if (!el || !n.nodeValue?.trim() || !el.getClientRects().length) continue;
+      const small = el.closest(
+        "table,.chart,figcaption,.table-note,.time-ref,small,svg,math,code,pre,[data-evidence]",
+      );
+      const minimum = small ? 16 : floor;
+      let factor = scale;
+      if (el instanceof win.SVGGraphicsElement) {
+        const ctm = el.getScreenCTM();
+        const zoom = sheet.getBoundingClientRect().width / 1920;
+        if (ctm && zoom) factor = Math.hypot(ctm.c, ctm.d) / zoom;
+      }
+      if (
+        parseFloat(win.getComputedStyle(el).fontSize) * factor + 0.01 <
+        minimum
+      )
+        return false;
+    }
+    return true;
+  }
+  let drawn: Adjustment = {};
   function draw(items: Adjustment) {
+    drawn = items;
     blocks.forEach((b, i) => {
       const p = items[i];
       if (p) {
@@ -86,22 +201,45 @@ export function surface(sheet: HTMLElement) {
   }
   function valid() {
     const box = area.getBoundingClientRect();
-    const rects = blocks.map((b) => b.getBoundingClientRect());
+    const rects = blocks.map((b) => {
+      const rect = b.getBoundingClientRect();
+      if (b.scrollHeight <= b.clientHeight + 1) return rect;
+      // Large display faces can extend below the CSS line box. Their visible
+      // ink must fit inside the padded poster, the safe area and every gap.
+      if (
+        !b.matches(".v4-poster > p") ||
+        win.getComputedStyle(b).overflowY !== "visible"
+      )
+        return undefined;
+      const bottom =
+        rect.bottom +
+        (b.scrollHeight - b.clientHeight) *
+          (rect.width / Math.max(1, b.offsetWidth));
+      if (bottom > b.parentElement!.getBoundingClientRect().bottom)
+        return undefined;
+      return {
+        left: rect.left,
+        right: rect.right,
+        top: rect.top,
+        width: rect.width,
+        bottom,
+      };
+    });
     if (!box.width || !box.height) return false;
     for (let i = 0; i < rects.length; i++) {
       const r = rects[i];
       if (
-        !r.width ||
+        !r?.width ||
+        !readable(blocks[i], drawn[i]?.scale ?? 1) ||
         r.left < box.left - 0.75 ||
         r.right > box.right + 0.75 ||
         r.top < box.top - 0.75 ||
         r.bottom > box.bottom + 0.75 ||
-        blocks[i].scrollWidth > blocks[i].clientWidth + 1 ||
-        blocks[i].scrollHeight > blocks[i].clientHeight + 1
+        blocks[i].scrollWidth > blocks[i].clientWidth + 1
       )
         return false;
       for (let j = 0; j < i; j++) {
-        const q = rects[j];
+        const q = rects[j]!;
         if (
           Math.min(q.right, r.right) - Math.max(q.left, r.left) > 1 &&
           Math.min(q.bottom, r.bottom) - Math.max(q.top, r.top) > 1
@@ -111,7 +249,7 @@ export function surface(sheet: HTMLElement) {
     }
     return true;
   }
-  return { blocks, runs, draw, valid };
+  return { blocks, runs, runMap, draw, valid };
 }
 
 function attach(doc: Document, create: typeof surface) {
@@ -119,7 +257,7 @@ function attach(doc: Document, create: typeof surface) {
   const tool = doc.getElementById("tweak")!;
   const grip = doc.getElementById("grip")!;
   const toast = doc.getElementById("toast")!;
-  const saved = JSON.parse(
+  let saved = JSON.parse(
     doc.getElementById("adjustments")!.textContent || "{}",
   ) as Adjustments;
   let toastTimer = 0;
@@ -167,13 +305,23 @@ function attach(doc: Document, create: typeof surface) {
   }
   function choose(target: Element) {
     const found = target.closest<HTMLElement>(".sheet");
-    if (!found) return;
+    if (
+      !found ||
+      !found.dataset.key ||
+      found.hasAttribute("data-edit-held") ||
+      doc.documentElement.dataset.preview ||
+      found.closest(".reading") ||
+      found.dataset.key?.startsWith("ambiguous-")
+    ) {
+      clear();
+      return;
+    }
     if (sheet !== found) {
       clear();
       sheet = found;
       state = surfaces.get(found) ?? create(found);
       surfaces.set(found, state);
-      items = clone(saved[found.dataset.key!] ?? {});
+      items = clone(saved[found.dataset.key] ?? {});
       undo = [];
       redo = [];
     }
@@ -189,11 +337,11 @@ function attach(doc: Document, create: typeof surface) {
     place();
   }
   function apply(next: Adjustment, remember = true) {
-    if (!sheet) return false;
+    if (!sheet || sheet.hasAttribute("data-edit-held")) return false;
     state.draw(next);
     if (!state.valid()) {
       state.draw(items);
-      status("다른 요소와 겹치거나 여백을 벗어나 변경을 취소했습니다.");
+      status("겹침, 여백 또는 최소 글자 크기를 확인하세요.");
       place();
       return false;
     }
@@ -204,8 +352,14 @@ function attach(doc: Document, create: typeof surface) {
     }
     items = next;
     saved[sheet.dataset.key!] = next;
+    sheet.dataset.directDirty = "true";
+    const { path, generation } = doc.body.dataset;
+    if (path)
+      doc.body.dataset.adjusting = String(
+        Number(doc.body.dataset.adjusting ?? 0) + 1,
+      );
     parent.postMessage(
-      { __achmage: "adjust", key: sheet.dataset.key, items },
+      { __achmage: "adjust", path, generation, key: sheet.dataset.key, items },
       "*",
     );
     place();
@@ -214,6 +368,7 @@ function attach(doc: Document, create: typeof surface) {
   function change(delta: Change) {
     const copy = clone(items);
     copy[item] = { ...copy[item], ...delta };
+    if (delta.text) copy[item].runMap = state.runMap(item);
     return apply(copy);
   }
   function back(forward: boolean) {
@@ -236,7 +391,18 @@ function attach(doc: Document, create: typeof surface) {
     const target = e.target as Element;
     const resize = target === grip;
     if (!resize) {
-      if (target.closest("a,button,dialog")) return;
+      if (target.closest("a,button,dialog,.atlas-control")) return;
+      // An interactive mark owns taps and comparisons. Drag the surround
+      // (or Alt-drag a mark) to adjust the containing layout block.
+      if (
+        !e.altKey &&
+        target.closest(
+          "[data-vm], .atlas-board tr[data-row], table[data-figure] tr[data-row], .bar[data-row]",
+        )
+      ) {
+        clear();
+        return;
+      }
       choose(target);
     }
     if (!selected || !sheet) return;
@@ -305,6 +471,10 @@ function attach(doc: Document, create: typeof surface) {
     const run = state.runs[item][index];
     if (!run) {
       status("도식은 도식 편집에서 수정할 수 있습니다.");
+      return;
+    }
+    if (run.node.parentElement?.closest("[data-evidence]")) {
+      status("연결된 값은 원자료에서 수정하세요.");
       return;
     }
     const input = doc.createElement("span");
@@ -431,9 +601,24 @@ function attach(doc: Document, create: typeof surface) {
     true,
   );
   window.addEventListener("message", (e) => {
-    const msg = e.data as { __achmage?: string; message?: string } | null;
-    if (e.source === parent && msg?.__achmage === "adjust-result")
-      status(msg.message ?? "저장했습니다.");
+    const msg = e.data as {
+      __achmage?: string;
+      path?: string;
+      generation?: string;
+      message?: string;
+    } | null;
+    const data = doc.body.dataset;
+    if (
+      e.source !== parent ||
+      msg?.__achmage !== "adjust-result" ||
+      msg.path !== data.path ||
+      msg.generation !== data.generation
+    )
+      return;
+    const pending = Number(data.adjusting ?? 0) - 1;
+    if (pending > 0) data.adjusting = String(pending);
+    else delete data.adjusting;
+    status(msg.message ?? "저장했습니다.");
   });
   stage.addEventListener("scroll", place);
   window.addEventListener("resize", place);
@@ -441,26 +626,36 @@ function attach(doc: Document, create: typeof surface) {
     clear();
     sheet = null;
   });
+  doc.addEventListener("previewpending", clear);
   doc.addEventListener("pointerdown", (e) => {
     if (!(e.target as Element).closest("#stage,#grip,#tweak")) clear();
   });
   // The initial preview already contains validated display copies. Recover the
   // base text for Reset without keeping a second copy of every page.
-  const bases = JSON.parse(
-    doc.getElementById("original-runs")?.textContent || "{}",
-  ) as Record<string, string>;
-  for (const el of Array.from(
-    stage.querySelectorAll<HTMLElement>(".sheet[data-key]"),
-  )) {
-    const key = el.dataset.key!;
-    if (!bases[key]) continue;
-    const node = new DOMParser().parseFromString(bases[key], "text/html").body
-      .firstElementChild!;
-    el.replaceChildren(...Array.from(node.childNodes));
-    const state = create(el);
-    surfaces.set(el, state);
-    state.draw(saved[key] ?? {});
+  function recover() {
+    const bases = JSON.parse(
+      doc.getElementById("original-runs")?.textContent || "{}",
+    ) as Record<string, string>;
+    for (const el of Array.from(
+      stage.querySelectorAll<HTMLElement>(".sheet[data-key]"),
+    )) {
+      const key = el.dataset.key!;
+      if (!bases[key] || surfaces.has(el)) continue;
+      const node = new DOMParser().parseFromString(bases[key], "text/html").body
+        .firstElementChild!;
+      el.replaceChildren(...Array.from(node.childNodes));
+      const state = create(el);
+      surfaces.set(el, state);
+      state.draw(saved[key] ?? {});
+    }
   }
+  recover();
+  doc.addEventListener("previewpatch", () => {
+    saved = JSON.parse(
+      doc.getElementById("adjustments")!.textContent || "{}",
+    ) as Adjustments;
+    recover();
+  });
 }
 
 export function directMarkup(
@@ -493,14 +688,16 @@ export async function adjusted(
   changes: Adjustments,
   host: Document,
   style: string,
+  signal?: AbortSignal,
 ) {
   const originals: Record<string, string> = {};
   const accepted: Adjustments = {};
   const output = pages.slice();
   const keys = new Set(pages.map((p) => p.key));
-  let held = Object.keys(changes).filter((k) => !keys.has(k)).length;
+  const pending = Object.keys(changes).filter((k) => !keys.has(k));
+  let held = pending.length;
   if (!pages.some((p) => changes[p.key]))
-    return { output, originals, accepted, held };
+    return { output, originals, accepted, held, pending };
   const frame = host.createElement("iframe");
   frame.className = "achmage-measure-plane";
   host.body.appendChild(frame);
@@ -510,6 +707,7 @@ export async function adjusted(
     css.textContent = "body{margin:0}" + style;
     doc.head.appendChild(css);
     for (const [i, p] of pages.entries()) {
+      signal?.throwIfAborted();
       if (!changes[p.key]) continue;
       const el = doc.importNode(
         new DOMParser().parseFromString(p.html, "text/html").body
@@ -518,20 +716,54 @@ export async function adjusted(
       ) as HTMLElement;
       doc.body.replaceChildren(el);
       const state = surface(el);
-      const patch = safeAdjustment(changes[p.key]);
+      let patch: Adjustment;
+      try {
+        patch = safeAdjustment(changes[p.key]);
+      } catch {
+        pending.push(p.key);
+        held++;
+        continue;
+      }
+      if (
+        Object.entries(patch).some(
+          ([index, delta]) =>
+            !state.blocks[Number(index)] ||
+            // A legacy key hashes the full markup. An older semantic key
+            // alone cannot prove which of several text runs was edited.
+            (Object.keys(delta.text ?? {}).length > 0 &&
+              (delta.runMap === undefined
+                ? !!p.plan && p.key !== p.legacyKey
+                : delta.runMap !== state.runMap(Number(index)))) ||
+            Object.keys(delta.text ?? {}).some((run) => {
+              const target = state.runs[Number(index)]?.[Number(run)];
+              return (
+                !target || target.node.parentElement?.closest("[data-evidence]")
+              );
+            }),
+        )
+      ) {
+        pending.push(p.key);
+        held++;
+        continue;
+      }
       state.draw(patch);
       void el.offsetWidth;
       await doc.fonts.ready;
       if (!state.valid()) {
+        pending.push(p.key);
         held++;
         continue;
       }
       originals[p.key] = p.html;
       accepted[p.key] = patch;
-      output[i] = { ...p, html: el.outerHTML };
+      const area = el.querySelector<HTMLElement>(".area");
+      const plan = p.plan?.resolved && area
+        ? { ...p.plan, resolved: { ...p.plan.resolved, occupancy: measureOccupancy(area) } }
+        : p.plan;
+      output[i] = { ...p, plan, html: el.outerHTML };
     }
   } finally {
     frame.remove();
   }
-  return { output, originals, accepted, held };
+  return { output, originals, accepted, held, pending };
 }

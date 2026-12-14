@@ -35,16 +35,26 @@ function run(command, args, cwd, expectedStatus = 0) {
 function copyFixture() {
   const root = mkdtempSync(join(tmpdir(), "asu-governance-"));
   cpSync(join(SOURCE_ROOT, "docs"), join(root, "docs"), { recursive: true });
-  mkdirSync(join(root, "scripts"), { recursive: true });
-  cpSync(
-    join(SOURCE_ROOT, "scripts", "governance.mjs"),
-    join(root, "scripts", "governance.mjs"),
-  );
+  // Evidence links point to implementation, tests and example manuscripts. Include the
+  // actual files, so link validation sees the same targets as the checkout.
+  const sources = run("git", ["ls-files", "-z", "--", "src", "scripts", "examples"], SOURCE_ROOT);
+  // Local review may precede staging the language runtime. Copy only the
+  // additional implementation targets referenced by the licensing notice.
+  const noticeTargets = ["src/v4/linguistic/engines.js", "src/v4/roleData.ts",
+    "scripts/train-roles.mjs", "scripts/build-language.mjs"];
+  for (const file of new Set([...sources.stdout.split("\0"), ...noticeTargets])) {
+    if (!/\.(?:ts|mjs|md)$/.test(file) && !noticeTargets.includes(file)) continue;
+    const target = join(root, file);
+    mkdirSync(dirname(target), { recursive: true });
+    cpSync(join(SOURCE_ROOT, file), target);
+  }
   for (const name of [
     ".gitignore",
     "AGENTS.md",
     "README.md",
     "CONTRIBUTING.md",
+    "THIRD_PARTY_NOTICES.md",
+    "THIRD-PARTY-MAPS.md",
     "LICENSE",
   ]) {
     cpSync(join(SOURCE_ROOT, name), join(root, name));
@@ -139,6 +149,10 @@ withFixture((root) => {
     throw new Error(`research-new did not sync ${created.id} to REGISTER.md`);
   }
   run(process.execPath, ["scripts/governance.mjs", "check"], root);
+  const original = readFileSync(created.path, "utf8");
+  writeFileSync(created.path, original + "\n[source](../../../src/absent-fixture.ts)\n");
+  const result = run(process.execPath, ["scripts/governance.mjs", "check"], root, 1);
+  expectFailure(result, "broken local link ../../../src/absent-fixture.ts");
 });
 
 withFixture((root) => {

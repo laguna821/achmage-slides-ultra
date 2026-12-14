@@ -1,0 +1,346 @@
+[
+  {
+    "file": "culture-facilities.md",
+    "kind": "comparison",
+    "quote": "마디공방의 좌석 이용률은 87.5%로 종이달방의 80%와 물결마루의 77%를 웃돌았다.",
+    "positive": true,
+    "pair": true
+  },
+  {
+    "file": "culture-facilities.md",
+    "kind": "time",
+    "quote": "7월에 주민 제안을 받았다. 8월에는 세 곳의 문을 열어 동선을 확인했고 9월부터 11월까지 시범 운영을 했다. 12월에 장부를 마감했다.",
+    "positive": true,
+    "pair": true
+  },
+  {
+    "file": "culture-facilities.md",
+    "kind": "sequence",
+    "quote": "출석 담당자는 자리표를 건네고 입구에서 반쪽을 거둔 뒤, 마칠 때 남은 반쪽의 번호와 입장 기록을 맞췄다.",
+    "positive": true,
+    "pair": true
+  },
+  {
+    "file": "culture-facilities.md",
+    "kind": "sequence",
+    "quote": "현장에 온 차례대로 낭독하고 그 순서대로 귀가해야 한다는 규칙은 없었다.",
+    "positive": false
+  },
+  {
+    "file": "culture-facilities.md",
+    "kind": "hierarchy",
+    "quote": "생활문화지원단에는 공간운영팀과 이동지원팀이 있다. 공간운영팀에는 종이달방, 마디공방, 물결마루의 현장반이 각각 딸려 있다.",
+    "positive": true,
+    "pair": true
+  },
+  {
+    "file": "culture-facilities.md",
+    "kind": "hierarchy",
+    "quote": "조사단과 동네 모임 사이에 지휘 관계가 있다는 해석은 사실과 다르다.",
+    "positive": false
+  },
+  {
+    "file": "culture-facilities.md",
+    "kind": "time",
+    "quote": "첫 네 주에는 576자리가 찼고 다음 네 주에는 648자리, 마지막 네 주에는 696자리가 찼다.",
+    "positive": true,
+    "pair": true
+  },
+  {
+    "file": "culture-facilities.md",
+    "kind": "comparison",
+    "quote": "마지막 네 주의 이용자가 첫 네 주의 이용자보다 이웃을 더 많이 사귀었을까?",
+    "positive": false
+  },
+  {
+    "file": "culture-facilities.md",
+    "kind": "hierarchy",
+    "quote": "제공한 자리는 사전 예약분과 현장 배정분으로 나뉜다. 사전 예약분은 다시 예약자가 쓴 자리와 기한에 풀린 자리로 구분한다.",
+    "positive": true,
+    "pair": true
+  },
+  {
+    "file": "culture-facilities.md",
+    "kind": "sequence",
+    "quote": "입장 시각이 지나면 담당자가 빈 예약석의 표시를 지우고, 대기표 번호를 부른 다음, 응답한 사람에게 새 자리표를 주었다.",
+    "positive": true,
+    "pair": true
+  },
+  {
+    "file": "culture-facilities.md",
+    "kind": "sequence",
+    "quote": "대기표를 받으면 곧바로 작업대에 앉을 수 있으리라는 기대가 있었다.",
+    "positive": false
+  },
+  {
+    "file": "culture-facilities.md",
+    "kind": "comparison",
+    "quote": "예약자가 기한 안에 온 비율은 마디공방에서 90%, 종이달방에서 85%, 물결마루에서 81%였다.",
+    "positive": true
+  },
+  {
+    "file": "culture-facilities.md",
+    "kind": "sequence",
+    "quote": "실제 길을 살필 때에는 정류장에서 함께 내린 뒤 방문자가 문을 고를 때까지 기다렸다가, 입구에 도착하면 걸린 시간을 물어 기록했다.",
+    "positive": true
+  },
+  {
+    "file": "culture-facilities.md",
+    "kind": "comparison",
+    "quote": "종이달방에서는 네 사람 중 한 사람이 입구를 지나쳤다. 같은 조사에서 마디공방은 세 사람, 물결마루는 두 사람이 지나쳤다.",
+    "positive": true,
+    "pair": true
+  },
+  {
+    "file": "culture-facilities.md",
+    "kind": "time",
+    "quote": "안내를 옮긴 날이 비가 오기 전이었는지 그친 뒤였는지 기록에 남지 않았다.",
+    "positive": false
+  },
+  {
+    "file": "culture-facilities.md",
+    "kind": "hierarchy",
+    "quote": "방 안의 자리는 함께 읽는 자리와 혼자 듣는 자리로 갈랐다. 함께 읽는 자리에는 높은 탁자 쪽과 낮은 탁자 쪽이 있다.",
+    "positive": true,
+    "pair": true
+  },
+  {
+    "file": "culture-facilities.md",
+    "kind": "hierarchy",
+    "quote": "높은 탁자와 낮은 탁자는 읽기 실력에 따른 상급반과 초급반을 가리키지 않는다.",
+    "positive": false
+  },
+  {
+    "file": "culture-facilities.md",
+    "kind": "time",
+    "quote": "화요일에는 저녁 여덟 시 십 분에 종이달방 차가 떠났다. 여덟 시 이십 분에는 마디공방 차가, 여덟 시 반에는 물결마루 차가 떠났다.",
+    "positive": true,
+    "pair": true
+  },
+  {
+    "file": "culture-facilities.md",
+    "kind": "comparison",
+    "quote": "귀가차가 없었다면 막차를 놓친 사람이 더 많았을지는 알 수 없다.",
+    "positive": false
+  },
+  {
+    "file": "culture-facilities.md",
+    "kind": "sequence",
+    "quote": "이후에는 현장반 한 사람이 지붕 끝까지 걸어가 남은 사람을 확인했다. 그다음 차에 오른 수를 운전자와 맞추고 돌아와 마감 일지에 적었다.",
+    "positive": true
+  },
+  {
+    "file": "culture-facilities.md",
+    "kind": "time",
+    "quote": "두 번째 차를 밤 아홉 시에 한 번 더 보내면 어떨까?",
+    "positive": false
+  },
+  {
+    "file": "culture-facilities.md",
+    "kind": "sequence",
+    "quote": "회수한 종이에서 먼저 중복 표시를 확인하고, 이어서 선택란이 비어 있는 종이를 따로 모은 뒤, 남은 대답을 공간별로 셌다.",
+    "positive": true,
+    "pair": true
+  },
+  {
+    "file": "culture-facilities.md",
+    "kind": "comparison",
+    "quote": "종이달방과 물결마루에서는 귀가편을 고른 대답이 가장 많았다. 마디공방에서는 재료 보관을 고른 대답이 가장 많았다.",
+    "positive": true,
+    "pair": true
+  },
+  {
+    "file": "culture-facilities.md",
+    "kind": "comparison",
+    "quote": "귀가편을 고른 102명이 재료 보관보다 입구 안내를 더 불편해했다고 추정할 근거는 없다.",
+    "positive": false
+  },
+  {
+    "file": "culture-facilities.md",
+    "kind": "hierarchy",
+    "quote": "보관 요청은 개인 물품과 공동 물품으로 분류했다. 개인 물품은 당일 가져가는 짐과 다음 모임까지 맡기는 짐으로 나누었다.",
+    "positive": true
+  },
+  {
+    "file": "culture-facilities.md",
+    "kind": "hierarchy",
+    "quote": "‘선반, 이름표, 덮개, 끈’이라고 한 줄에 적힌 메모에는 어느 물건이 어디에 달리는지까지 나와 있지 않다.",
+    "positive": false
+  },
+  {
+    "file": "culture-facilities.md",
+    "kind": "hierarchy",
+    "quote": "추가 운영비는 현장 운영비와 공통 지원비로 나누었다. 현장 운영비에는 저녁 인력비, 재료비, 진행비가 들어가고 공통 지원비에는 귀가차와 안내 비용이 들어간다.",
+    "positive": true,
+    "pair": true
+  },
+  {
+    "file": "culture-facilities.md",
+    "kind": "time",
+    "quote": "9월 말에 첫 근무 내역을 확인했고 10월 말에는 중간 지출을 대조했다. 11월 말에 마지막 운행표를 받고 12월 초에 잔액을 확정했다.",
+    "positive": true,
+    "pair": true
+  },
+  {
+    "file": "culture-facilities.md",
+    "kind": "comparison",
+    "quote": "실제 이용 한 자리당 지출은 마디공방이 38,619원으로 가장 많았고 물결마루가 16,061원으로 가장 적었다.",
+    "positive": true,
+    "pair": true
+  },
+  {
+    "file": "culture-facilities.md",
+    "kind": "comparison",
+    "quote": "공방의 자리당 지출이 크다는 이유만으로 공방의 운영 성과가 물결마루보다 낮다고 결론 내릴 수는 없다.",
+    "positive": false
+  },
+  {
+    "file": "culture-facilities.md",
+    "kind": "sequence",
+    "quote": "조사단이 정한 시험 절차는 참가자가 올 수 있는 시각을 먼저 받고, 그 범위에서 시작 시각을 두 가지로 정한 뒤, 귀가한 시각을 다음 모임에서 확인하는 것이다.",
+    "positive": true,
+    "pair": true
+  },
+  {
+    "file": "culture-facilities.md",
+    "kind": "time",
+    "quote": "새 시간표를 내년 3월에 시행한다는 소문은 아직 결정된 일정이 아니다.",
+    "positive": false
+  },
+  {
+    "file": "interview.md",
+    "kind": "comparison",
+    "quote": "“어른 장갑은 한 짝에 오백 원을 드리고 아이 장갑은 그 두 배인 천 원을 드려요.”",
+    "positive": true,
+    "pair": true
+  },
+  {
+    "file": "interview.md",
+    "kind": "sequence",
+    "quote": "“장갑을 뒤집어서 해진 곳을 기워요. 그러고는 도로 뒤집어 제 손을 넣어 보고, 입이 벌어지는 자리를 찾은 다음에 눈을 달아요.”",
+    "positive": true
+  },
+  {
+    "file": "interview.md",
+    "kind": "sequence",
+    "quote": "그럼 단추를 달고 나서 대본을 쓰는 게 선생님의 작업 순서인가요?",
+    "positive": false
+  },
+  {
+    "file": "interview.md",
+    "kind": "time",
+    "quote": "“스물셋에 첫 장갑을 주웠어요. 스물여섯에 그 녀석과 동네 순회를 시작했고 서른이 되던 해에 마지막 공연을 했죠.”",
+    "positive": true
+  },
+  {
+    "file": "interview.md",
+    "kind": "time",
+    "quote": "언제쯤이면 다시 무대에 오를까요?",
+    "positive": false
+  },
+  {
+    "file": "interview.md",
+    "kind": "hierarchy",
+    "quote": "“인형 상자는 극단 식구들 것과 동네 손님들 것으로 나뉘어요. 극단 식구들 상자에는 주인공 칸과 단역 칸이 따로 있어요.”",
+    "positive": true
+  },
+  {
+    "file": "interview.md",
+    "kind": "comparison",
+    "quote": "두 손을 다 쓰면 한 손만 쓸 때보다 관객이 꼭 두 배로 웃을까요?",
+    "positive": false
+  },
+  {
+    "file": "essay.md",
+    "kind": "time",
+    "quote": "구슬이 처음 거기 들어간 게 내가 학교에 가기 전이었는지 입학한 뒤였는지는 잘 모르겠다.",
+    "positive": false
+  },
+  {
+    "file": "essay.md",
+    "kind": "sequence",
+    "quote": "외할머니는 마른 소금을 절구에 옮겨 담아 가볍게 찧고, 고운 체에 한 번 거른 뒤, 작은 종이에 한 숟갈씩 싸 놓았다.",
+    "positive": true
+  },
+  {
+    "file": "essay.md",
+    "kind": "comparison",
+    "quote": "외삼촌의 소금 봉지는 내 손바닥보다 컸고 내게 주는 봉지는 새끼손가락 하나로 가릴 만큼 작았다.",
+    "positive": true
+  },
+  {
+    "file": "essay.md",
+    "kind": "hierarchy",
+    "quote": "동전 두 닢, 소금 몇 알, 짧은 실오라기.",
+    "positive": false
+  },
+  {
+    "file": "essay.md",
+    "kind": "time",
+    "quote": "그해 오월에 집을 비웠다. 칠월에는 뜯어 놓은 방석에 새 솜을 채웠고 늦은 구월에야 어머니께 가져다드렸다.",
+    "positive": true
+  },
+  {
+    "file": "essay.md",
+    "kind": "comparison",
+    "quote": "절구보다 우리 발바닥에 흙이 더 많이 묻어서였을까?",
+    "positive": false
+  },
+  {
+    "file": "troubleshooting.md",
+    "kind": "time",
+    "quote": "오전 9시 5분에 첫 문의를 받았다. 9시 20분에 시험용 사본에서 같은 증상을 확인했고 9시 45분에 임시 작업 방법을 배포했다.",
+    "positive": true,
+    "pair": true
+  },
+  {
+    "file": "troubleshooting.md",
+    "kind": "sequence",
+    "quote": "종이를 교체한 다음 편집기를 다시 열면 두 번째 이름이 돌아올까?",
+    "positive": false
+  },
+  {
+    "file": "troubleshooting.md",
+    "kind": "hierarchy",
+    "quote": "인쇄 설정은 용지 설정과 배치 설정으로 구분된다. 배치 설정 안에는 칸 간격과 같은 이름 묶기가 있다.",
+    "positive": true,
+    "pair": true
+  },
+  {
+    "file": "troubleshooting.md",
+    "kind": "sequence",
+    "quote": "원고 두 건을 함께 선택한 뒤 배치 설정을 열고, 같은 이름 묶기를 해제한 다음, 미리보기에서 오른쪽 칸을 확인한다.",
+    "positive": true,
+    "pair": true
+  },
+  {
+    "file": "troubleshooting.md",
+    "kind": "comparison",
+    "quote": "묶기를 켜 둔 상태에서는 첫 줄이 같으면 한 칸만 채워졌고 첫 줄이 다르면 두 칸이 모두 채워졌다.",
+    "positive": true
+  },
+  {
+    "file": "troubleshooting.md",
+    "kind": "comparison",
+    "quote": "첫 줄 끝에 빈칸을 하나 더 넣는 편이 설정을 바꾸는 것보다 확실하다는 소문은 검증되지 않았다.",
+    "positive": false
+  },
+  {
+    "file": "troubleshooting.md",
+    "kind": "sequence",
+    "quote": "완성한 꼬리표는 봉투별로 잘라 한 쌍씩 포개고, 주문서의 번호를 대조한 뒤, 속지만 봉투 안으로 넣는다.",
+    "positive": true
+  },
+  {
+    "file": "troubleshooting.md",
+    "kind": "time",
+    "quote": "언제부터 기존 원고에 묶기 설정이 남아 있었는지는 파악하지 못했다.",
+    "positive": false
+  },
+  {
+    "file": "troubleshooting.md",
+    "kind": "hierarchy",
+    "quote": "인쇄대 위에 놓인 묶음은 겉장, 속지, 주문서, 여분 용지다.",
+    "positive": false
+  }
+]

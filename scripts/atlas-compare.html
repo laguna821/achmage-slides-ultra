@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="ko">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  />
+  <title>같은 원문, 세 가지 밀도 · Achmage Slides Ultra</title>
+  <style>
+    @font-face {
+      font-family: Pretendard;
+      src: url(../pretendard.woff2) format("woff2");
+      font-display: swap;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      font:
+        16px/1.5 Pretendard,
+        sans-serif;
+      background: #f4f7fc;
+      color: #142849;
+      letter-spacing: -0.02em;
+      margin: 0;
+    }
+    a {
+      color: #214cdc;
+      text-decoration: none;
+      font-weight: 630;
+    }
+    a:hover {
+      text-decoration: underline;
+    }
+    nav {
+      padding: 1rem 3vw;
+      background: #0e2140;
+      color: white;
+    }
+    nav a {
+      color: #d1ddff;
+    }
+    main {
+      width: 94%;
+      margin: 1.6rem auto;
+      max-width: 1950px;
+    }
+    nav,
+    .row,
+    header,
+    section,
+    footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 1rem;
+    }
+    h1,
+    h2,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: clamp(1.6rem, 3vw, 2.4rem);
+      letter-spacing: -0.055em;
+    }
+    h2 {
+      font-size: 1.25rem;
+    }
+    h2 small {
+      font-weight: 500;
+      color: #546581;
+      margin-left: 0.48rem;
+      font-size: 0.9rem;
+    }
+    p {
+      color: #50627d;
+      word-break: keep-all;
+    }
+    button,
+    select {
+      font: inherit;
+      color: inherit;
+      letter-spacing: inherit;
+      background: #fff;
+      appearance: none;
+      border: 1px solid #dbe2ec;
+      border-radius: 10px;
+      padding: 0.62rem 1.03rem;
+      cursor: pointer;
+    }
+    select {
+      padding-right: 2.2rem;
+      background-image: url("data:image/svg+xml,%3Csvg width='15' height='10' viewBox='0 0 15 10' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M1 1L7.5 8L14 1' fill='none' stroke='%23142849' stroke-width='2'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 0.85rem center;
+    }
+    button {
+      font-weight: 610;
+    }
+    button:hover {
+      background: #e5ebfa;
+    }
+    button[aria-pressed="true"] {
+      color: white;
+      background: #214cdc;
+      border-color: #214cdc;
+    }
+    #controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+    }
+    .row {
+      margin: 1.3rem 0 1.8rem;
+      padding: 1rem;
+      border-radius: 16px;
+      background: #e8eef8;
+    }
+    #spread {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 1.3rem;
+    }
+    section {
+      gap: 0.65rem;
+    }
+    iframe {
+      width: 100%;
+      aspect-ratio: 16/9;
+      border: 0;
+      border-radius: 14px;
+      box-shadow: 0 6px 18px #2130490f;
+      background: white;
+    }
+    section a {
+      font-size: 0.95rem;
+    }
+    footer {
+      margin-top: 1.7rem;
+      padding-top: 1rem;
+      border-top: 1px solid #dbe2ec;
+    }
+    @media (max-width: 1040px) {
+      #spread {
+        grid-template-columns: 1fr;
+      }
+      main {
+        max-width: 860px;
+      }
+      .row {
+        margin: 1rem 0 1.3rem;
+        gap: 0.7rem;
+      }
+    }
+    @media (max-width: 550px) {
+      main {
+        margin-top: 1.1rem;
+      }
+      nav {
+        font-size: 0.92rem;
+      }
+      .row {
+        padding: 0.7rem;
+      }
+      .row select {
+        flex: 1;
+        min-width: 0;
+        font-size: 0.95rem;
+      }
+      #controls {
+        width: 100%;
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+      button {
+        padding: 0.5rem 0.2rem;
+        font-size: 0.94rem;
+      }
+      .section {
+        gap: 0.35rem;
+      }
+      h2 {
+        font-size: 1.15rem;
+      }
+    }
+  </style>
+  <nav>
+    <strong>Achmage Slides Ultra　3.0</strong
+    ><a href="index.html">도식 실험실</a>
+  </nav>
+  <main>
+    <header>
+      <div>
+        <h1>같은 원문, 세 가지 밀도</h1>
+        <p>가상 해온권 보고서의 같은 문단을 두 가지 설정으로 나란히 봅니다.</p>
+      </div>
+      <a href="../haeon-2032.md" download>Markdown 원문 저장</a>
+    </header>
+    <div class="row">
+      <div style="display: flex; gap: 0.5rem; max-width: 100%">
+        <select id="sect" aria-label="사업 내용">
+          <option value="7">옥상 저류판</option>
+          <option value="6">선착장 집수면</option>
+          <option value="9">골목 침투띠</option>
+          <option value="10">갈대수로 복원</option>
+          <option value="14">세척수 회수</option>
+        </select>
+        <select id="theme" aria-label="테마">
+          <option value="spectrum">Spectrum</option>
+          <option value="bloom">Bloom</option>
+          <option value="signature">Signature</option>
+          <option value="hallym">Hallym</option>
+        </select>
+      </div>
+      <div id="controls">
+        <button data-pair="adaptive dense">혼합 · 고밀도</button
+        ><button data-pair="dense sparse">고 · 저밀도</button
+        ><button data-pair="adaptive sparse">혼합 · 저밀도</button>
+      </div>
+    </div>
+    <div id="spread">
+      <section>
+        <h2></h2>
+        <a target="_blank" rel="noopener">크게 열기</a
+        ><iframe title="첫 번째 밀도" allowfullscreen></iframe>
+      </section>
+      <section>
+        <h2></h2>
+        <a target="_blank" rel="noopener">크게 열기</a
+        ><iframe title="두 번째 밀도" allowfullscreen></iframe>
+      </section>
+    </div>
+    <footer>
+      <p id="info"></p>
+      <a href="index.html#board-panel-3">카드와 도식 조합 보기</a>
+    </footer>
+  </main>
+  <script>
+    const sel = document.querySelector("#sect"),
+      theme = document.querySelector("#theme"),
+      buttons = [...document.querySelectorAll("button")];
+    let pair = buttons[0].dataset.pair;
+    const names = { adaptive: "혼합형", dense: "고밀도형", sparse: "저밀도형" };
+    const sizes = __SIZES__;
+    const notes = {
+      6: "순서가 있는 세 단계를 가로로 배열합니다.",
+      7: "판단 지점이 있는 절차입니다. 혼합형은 설명과 판단을 나누고, 고밀도형은 수치와 판단 절차를 함께 담습니다.",
+      9: "두 지점에서 합쳐지는 흐름과 침수 시간을 비교합니다.",
+      10: "갈라지는 두 경로와 수로의 관측값을 함께 읽습니다.",
+      14: "본문과 원표에 회수율 29%와 53%가 함께 나옵니다. 혼합형도 고밀도형과 같은 배치를 선택합니다.",
+    };
+    function update() {
+      for (const b of buttons)
+        b.setAttribute("aria-pressed", String(b.dataset.pair === pair));
+      document.querySelectorAll("section").forEach((s, i) => {
+        const mode = pair.split(" ")[i];
+        const url =
+          "../" + theme.value + "-" + mode + ".html?section=" + sel.value;
+        const label = s.querySelector("h2");
+        label.textContent = names[mode];
+        const sub = document.createElement("small");
+        sub.textContent = "보고서 전체 " + sizes[mode] + "장";
+        label.appendChild(sub);
+        s.querySelector("a").href = url;
+        s.querySelector("iframe").src = url;
+      });
+      document.querySelector("#info").textContent = notes[sel.value];
+    }
+    for (const b of buttons)
+      b.onclick = () => {
+        pair = b.dataset.pair;
+        update();
+      };
+    sel.onchange = theme.onchange = update;
+    update();
+  </script>
+</html>

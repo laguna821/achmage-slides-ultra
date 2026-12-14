@@ -1,9 +1,9 @@
+import { getMeasureContext } from "../vendor/pretext/measurement";
 import {
   clearCache,
   layout,
   measureLineStats,
   measureNaturalWidth,
-  prepare,
   prepareWithSegments,
   type PrepareOptions,
 } from "../vendor/pretext/layout";
@@ -70,6 +70,24 @@ export class PretextMeasurementEngine {
     this.locale = options.locale ?? "auto";
   }
 
+  /** An unwrapped advance for ranking regions only. Let the same Pretext
+   * canvas shape a whole run when there are no controls, combining marks,
+   * direction changes or emoji corrections. Never used to certify line fit. */
+  intrinsicWidth(value: string, font: string): number {
+    const text = normalizeInputText(value, "normal");
+    if (!text) return 0;
+    if (text.length <= 4096 &&
+        /^[\p{Script=Hangul}\p{Script=Han}\x20-\x7e·、。，！？]+$/u.test(text)) {
+      const ctx = getMeasureContext();
+      ctx.font = font;
+      return ctx.measureText(text).width;
+    }
+    return measureNaturalWidth(prepareWithSegments(text, font, {
+      wordBreak: "normal",
+      whiteSpace: "normal",
+    }));
+  }
+
   measureText(input: MeasureTextInput): TextMeasurement {
     const options: PrepareOptions = {
       whiteSpace: input.whiteSpace ?? "normal",
@@ -80,6 +98,7 @@ export class PretextMeasurementEngine {
     const lineHeight = Math.max(1, input.lineHeight);
     const cacheKey = measurementCacheKey({
       kind: "text",
+      language: input.language,
       text,
       font: input.font,
       whiteSpace: options.whiteSpace ?? "normal",
@@ -92,9 +111,10 @@ export class PretextMeasurementEngine {
     if (cached) return { ...cached, cacheHit: true };
 
     try {
-      const prepared = prepare(text, input.font, options);
+      // The segmented handle implements the full layout contract. Sharing it
+      // keeps segmentation, canvas advances and bidi preparation on one pass.
       const preparedWithSegments = prepareWithSegments(text, input.font, options);
-      const result = layout(prepared, maxWidth, lineHeight);
+      const result = layout(preparedWithSegments, maxWidth, lineHeight);
       const stats = measureLineStats(preparedWithSegments, maxWidth);
       const naturalWidth = measureNaturalWidth(preparedWithSegments);
       const measurement: TextMeasurement = {
@@ -269,6 +289,7 @@ function normalizeInputText(
 
 export function measurementCacheKey(input: {
   kind: "text" | "rich";
+  language?: LanguageProfile;
   text: string;
   font: string;
   whiteSpace: string;
@@ -277,16 +298,17 @@ export function measurementCacheKey(input: {
   maxWidth: number;
   lineHeight: number;
 }): string {
-  return [
+  return JSON.stringify([
     input.kind,
+    input.language,
     input.text,
     input.font,
     input.whiteSpace,
     input.wordBreak,
     input.locale,
-    Math.round(input.maxWidth * 10) / 10,
-    Math.round(input.lineHeight * 10) / 10,
-  ].join("\u001f");
+    input.maxWidth,
+    input.lineHeight,
+  ]);
 }
 
 function densityFor(

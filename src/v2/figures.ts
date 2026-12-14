@@ -1,9 +1,13 @@
-import { render } from "pele";
+import { normalizeSankey, bindPele } from "../v3/peleMarks";
+import { parse, render } from "pele";
+import { bindRoutes } from "../v3/routes";
 import { escape, plain } from "./source";
 
 export interface Picture {
   html: string;
   detail: boolean;
+  /** View box scaled to a readable 16px at the least legible label. */
+  minimum: {width:number; height:number};
 }
 export function diagrams(
   source: string,
@@ -15,7 +19,9 @@ export function diagrams(
 ): Picture[] {
   // Set time explicitly. A diagram with relative dates must not shift at midnight.
   const px = Math.max(18, Math.round(size * 0.85));
-  const result = render(source, {
+  const normalized = normalizeSankey(source);
+  const model = parse(normalized.source, { limit: 100000, maxEdges: 900 });
+  const result = render(model, {
     idPrefix: id + "-",
     fontFamily: font,
     fontSize: px,
@@ -50,6 +56,8 @@ export function diagrams(
         return [];
     }
   }
+  bindRoutes(root, model);
+  bindPele(root, model, normalized.labels);
   const [x, y, w, h] = (root.getAttribute("viewBox") ?? "")
     .split(/[ ,]+/)
     .map(Number);
@@ -97,6 +105,7 @@ export function diagrams(
         svg +
         "</figure>",
       detail: index > 0,
+      minimum:{width:16*box[2]/minSize,height:16*box[3]/minSize},
     });
   }
   add([x, y, w, h]);
@@ -153,7 +162,7 @@ export function chart(
     return "";
   const values = rows.map((r) =>
     plain(r[1] ?? "").match(
-      /^([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*(%|원|개|명|건|회|초|분|시간|억|만원|억원|kg|km|ms|px|GB|MB|점|배|달러)?$/,
+      /^([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*(%|원|개|명|건|회|초|분|시간|억|만원|백만원|억원|톤|kg|km|ms|px|GB|MB|점|배|달러)?$/,
     ),
   );
   if (values.some((v) => !v || v[2] !== values[0]?.[2])) return "";

@@ -1,11 +1,25 @@
+import { hasBundle, attachBundle } from "../v4/liveFonts";
 import { choosePreset, PRESETS, setScene } from "../settingsDefaults";
 import { safeAdjustment } from "../v2/direct";
+import {
+  htmlDestination,
+  incompleteMarkdown,
+  matchesNote,
+} from "../v4/exportSource";
 import { validateEdit, type EditorEntry } from "../v2/edits";
+import {
+  locatePage,
+  patchPlayer,
+  player,
+  type PlayerState,
+  type PreviewWindow,
+} from "../v2/player";
 import {
   ItemView,
   WorkspaceLeaf,
   TFile,
-  debounce,
+  type Editor,
+  type MarkdownView,
   SliderComponent,
 } from "obsidian";
 import type AchmageSlides from "../main";
@@ -31,17 +45,22 @@ interface IframeHotkeyMessage {
   repeat?: boolean;
 }
 
+type EditKind = "layout" | "figure" | "adjust";
+
 export class SlidePreviewView extends ItemView {
   private plugin: AchmageSlides;
   private iframe: HTMLIFrameElement | null = null;
   private currentFile: TFile | null = null;
   private statusEl: HTMLElement | null = null;
+  private exportHtmlButton: HTMLButtonElement | null = null;
   private exportMp4Button: HTMLButtonElement | null = null;
-  // PR3 hot-reload preservation — last-known navigation state inside the
-  // iframe. Captured before each srcdoc swap and replayed via render() opts so
-  // the user stays on the slide they were presenting when settings change.
-  private lastViewedGroup = 0;
-  private lastViewedFrame = 0;
+  private refreshTimer?: number;
+  private editor?: Editor;
+  private mounted?: { path: string; state: PlayerState; doc: Document };
+  private editable = false;
+  private awaitingSave?: { source: string; summary: string };
+  private exportSource?: string;
+  private exportToken = 0;
   // PR3 follow-up — listener that bridges keydown events from the iframe
   // (which holds keyboard focus during slide presentation) back to Obsidian's
   // global keymap. Stored so onClose() can remove it.
@@ -58,41 +77,153 @@ export class SlidePreviewView extends ItemView {
   private renderToken = 0;
   private controller?: AbortController;
   private renderedPath = "";
+  private displayedGeneration = "";
+  private writing = false;
+  private editQueue = Promise.resolve();
   private editorEntries: EditorEntry[] = [];
   private pageKeys: string[] = [];
+  private groups = new Set<string>();
+
+  private reply(kind: EditKind, ok: boolean, message: string) {
+    this.iframe?.contentWindow?.postMessage(
+      {
+        __achmage: kind + "-result",
+        path: this.renderedPath,
+        generation: this.displayedGeneration,
+        ok,
+        message,
+      },
+      "*",
+    );
+  }
+
+  private async persistEdit(kind: EditKind, rollback: () => void) {
+    const mounted = this.mounted;
+    const source = this.exportSource;
+    const token = this.renderToken;
+    this.exportToken++;
+    this.writing = true;
+    this.mark("unsaved");
+    let error = "";
+    try {
+      await this.plugin.persistDisplay();
+    } catch (cause) {
+      rollback();
+      error = "저장 실패 · " + String(cause);
+    } finally {
+      this.writing = false;
+    }
+    if (
+      this.mounted !== mounted ||
+      this.currentFile?.path !== this.renderedPath
+    )
+      return;
+    this.reply(kind, !error, error || "이 장에 저장했습니다.");
+    if (error) this.setStatus(error);
+    if (kind === "adjust" ? !!error : !error) {
+      // A failed direct change is already visible in the iframe. Restore
+      // validated originals. Layout and figure changes render on success.
+      await this.renderCurrentFile();
+    } else if (
+      source !== undefined &&
+      token === this.renderToken &&
+      matchesNote(this.app, this.currentFile, this.renderedPath, source)
+    ) {
+      this.mark("ready", source);
+    }
+  }
+
+  private async saveLayout(key: string, raw: unknown) {
+    const file = this.currentFile;
+    if (
+      !this.editable ||
+      !file ||
+      this.renderedPath !== file.path ||
+      !this.groups.has(key)
+    )
+      return;
+    const settings = this.plugin.settings;
+    const before = settings.groupPreferences;
+    const all = { ...before },
+      note = { ...all[file.path] };
+    if (raw === null) delete note[key];
+    else {
+      if (typeof raw !== "object") return;
+      const p = raw as Record<string, unknown>;
+      const density = p.density;
+      if (
+        density !== undefined &&
+        density !== "adaptive" &&
+        density !== "sparse" &&
+        density !== "dense"
+      )
+        return;
+      const offered = new Set(
+        this.mounted?.state.pages.flatMap((page) =>
+          page.plan?.groupId === key
+            ? (page.plan.proposals ?? []).map((item) => item.key)
+            : [],
+        ),
+      );
+      const approved = Array.isArray(p.approved)
+        ? [
+            ...new Set(
+              p.approved.filter(
+                (id): id is string => typeof id === "string" && offered.has(id),
+              ),
+            ),
+          ]
+        : note[key]?.approved;
+      note[key] = {
+        ...(approved?.length ? { approved } : {}),
+        density,
+        pinned: p.pinned === true,
+        alternate: p.alternate === true,
+        hideAuto: p.hideAuto === true,
+      };
+    }
+    all[file.path] = note;
+    settings.groupPreferences = all;
+    await this.persistEdit("layout", () => {
+      if (settings.groupPreferences === all) settings.groupPreferences = before;
+    });
+  }
   private async saveAdjustment(key: string, raw: unknown) {
     const file = this.currentFile;
     if (
+      !this.editable ||
       !file ||
       this.renderedPath !== file.path ||
       !this.pageKeys.includes(key)
     )
       return;
-    let message = "이 장에 저장했습니다.";
     try {
       const patch = safeAdjustment(raw);
-      const all = { ...this.plugin.settings.slideEdits };
+      const settings = this.plugin.settings;
+      const before = settings.slideEdits;
+      const all = { ...before };
       const note = { ...all[file.path] };
       if (Object.keys(patch).length) note[key] = patch;
       else delete note[key];
       if (Object.keys(note).length) all[file.path] = note;
       else delete all[file.path];
-      this.plugin.settings.slideEdits = all;
-      await this.plugin.persistDisplay();
+      settings.slideEdits = all;
+      await this.persistEdit("adjust", () => {
+        if (settings.slideEdits === all) settings.slideEdits = before;
+      });
     } catch (err) {
-      message = "저장 실패 · " + String(err);
+      this.reply("adjust", false, "저장 실패 · " + String(err));
+      await this.renderCurrentFile();
     }
-    this.iframe?.contentWindow?.postMessage(
-      { __achmage: "adjust-result", message },
-      "*",
-    );
   }
   private async saveFigure(key: string, raw: unknown) {
     const file = this.currentFile;
     const entry = this.editorEntries.find((e) => e.key === key);
-    if (!file || !entry || this.renderedPath !== file.path) return;
+    if (!this.editable || !file || !entry || this.renderedPath !== file.path)
+      return;
     try {
       const s = this.plugin.settings;
+      const before = s.figureEdits;
       const edits = { ...s.figureEdits };
       const note = { ...edits[file.path] };
       if (raw === null) delete note[key];
@@ -100,16 +231,14 @@ export class SlidePreviewView extends ItemView {
       if (Object.keys(note).length) edits[file.path] = note;
       else delete edits[file.path];
       s.figureEdits = edits;
-      await this.plugin.persistDisplay();
-      await this.renderCurrentFile();
+      await this.persistEdit("figure", () => {
+        if (s.figureEdits === edits) s.figureEdits = before;
+      });
     } catch (err) {
-      this.iframe?.contentWindow?.postMessage(
-        {
-          __achmage: "figure-error",
-          message:
-            err instanceof Error ? err.message : "도식을 저장하지 못했습니다.",
-        },
-        "*",
+      this.reply(
+        "figure",
+        false,
+        err instanceof Error ? err.message : "도식을 저장하지 못했습니다.",
       );
     }
   }
@@ -136,6 +265,7 @@ export class SlidePreviewView extends ItemView {
   private updateTools?: () => void;
   private foldTimeout?: number;
   syncDisplay(): void {
+    this.exportToken++;
     this.updateTools?.();
     const s = this.plugin.settings;
     if (!s) return;
@@ -330,6 +460,8 @@ export class SlidePreviewView extends ItemView {
     const exportBtn = formats.createEl("button", {
       text: ko ? "HTML 문서" : "Export HTML",
     });
+    this.exportHtmlButton = exportBtn;
+    exportBtn.disabled = true;
     exportBtn.addEventListener("click", () => {
       share.open = false;
       void this.exportHTML();
@@ -353,7 +485,12 @@ export class SlidePreviewView extends ItemView {
     this.exportMp4Button.addEventListener("click", () => {
       const file = this.currentFile;
       share.open = false;
-      if (file) this.plugin.openVideoExport(file);
+      if (
+        file &&
+        this.exportSource !== undefined &&
+        matchesNote(this.app, file, this.renderedPath, this.exportSource)
+      )
+        this.plugin.openVideoExport(file);
     });
 
     // UX patch — quick typography control (TYPE NNpt button + popover with
@@ -366,6 +503,7 @@ export class SlidePreviewView extends ItemView {
       cls: "achmage-status",
       text: "",
     });
+    this.statusEl.setAttribute("role", "status");
 
     // Create iframe for slide rendering (style isolation)
     this.iframe = container.createEl("iframe", {
@@ -393,20 +531,22 @@ export class SlidePreviewView extends ItemView {
       }),
     );
 
-    // Listen for file modifications (debounced)
+    // Invalidate immediately, including unsaved editor input. Other notes must
+    // never cancel the trailing refresh of this note.
     this.registerEvent(
-      this.app.vault.on(
-        "modify",
-        debounce(
-          (file: TFile) => {
-            if (file === this.currentFile) {
-              void this.renderCurrentFile();
-            }
-          },
-          500,
-          true,
-        ),
-      ),
+      this.app.workspace.on("editor-change", (editor, info) => {
+        if (!info.file || info.file.path !== this.currentFile?.path) return;
+        this.editor = editor;
+        this.scheduleRefresh();
+      }),
+    );
+    this.registerEvent(
+      this.app.vault.on("modify", (file) => {
+        if (file.path !== this.currentFile?.path) return;
+        if (this.awaitingSave && this.currentFile)
+          void this.checkSave(this.currentFile);
+        else this.scheduleRefresh();
+      }),
     );
 
     // PR3 follow-up — install the iframe→parent hotkey bridge so user-bound
@@ -422,13 +562,23 @@ export class SlidePreviewView extends ItemView {
 
   async onClose(): Promise<void> {
     window.clearTimeout(this.foldTimeout);
+    window.clearTimeout(this.refreshTimer);
     this.controller?.abort();
     this.renderToken++;
+    this.exportToken++;
     if (this.hotkeyBridgeListener) {
       window.removeEventListener("message", this.hotkeyBridgeListener);
       this.hotkeyBridgeListener = null;
     }
     this.exportMp4Button = null;
+    this.exportHtmlButton = null;
+    this.mounted = undefined;
+    this.awaitingSave = undefined;
+    this.exportSource = undefined;
+    this.editor = undefined;
+    this.currentFile = null;
+    this.statusEl = null;
+    this.iframe = null;
   }
 
   /**
@@ -453,6 +603,9 @@ export class SlidePreviewView extends ItemView {
         key?: string;
         patch?: unknown;
         auto?: boolean;
+        path?: string;
+        generation?: string;
+        items?: unknown;
       } | null;
       if (
         change?.__achmage === "controls" &&
@@ -461,15 +614,33 @@ export class SlidePreviewView extends ItemView {
         this.setAuto(change.auto);
         return;
       }
-      if (change?.__achmage === "adjust" && typeof change.key === "string") {
-        void this.saveAdjustment(
-          change.key,
-          (event.data as { items: unknown }).items,
-        );
-        return;
-      }
-      if (change?.__achmage === "figure" && typeof change.key === "string") {
-        void this.saveFigure(change.key, change.patch);
+      if (
+        change &&
+        typeof change.key === "string" &&
+        (change.__achmage === "layout" ||
+          change.__achmage === "adjust" ||
+          change.__achmage === "figure")
+      ) {
+        const { key, path, generation } = change;
+        this.editQueue = this.editQueue
+          .then(async () => {
+            // The WindowProxy survives iframe navigation. Check the actual
+            // displayed revision again as each serialized save starts.
+            if (
+              !this.editable ||
+              !path ||
+              path !== this.currentFile?.path ||
+              path !== this.renderedPath ||
+              generation !== this.displayedGeneration
+            )
+              return;
+            if (change.__achmage === "layout")
+              await this.saveLayout(key, change.patch);
+            else if (change.__achmage === "adjust")
+              await this.saveAdjustment(key, change.items);
+            else await this.saveFigure(key, change.patch);
+          })
+          .catch((error) => this.setStatus("저장 실패 · " + String(error)));
         return;
       }
       const data = event.data as IframeHotkeyMessage | null;
@@ -603,106 +774,419 @@ export class SlidePreviewView extends ItemView {
   }
 
   private onActiveFileChange(): void {
-    const activeFile = this.app.workspace.getActiveFile();
-    if (activeFile && activeFile.extension === "md") {
-      this.currentFile = activeFile;
-      if (this.exportMp4Button) this.exportMp4Button.disabled = false;
-      if (this.iframe) {
-        this.iframe.title = `Slides: ${activeFile.basename}`;
+    const file = this.app.workspace.getActiveFile();
+    if (!file || file.extension !== "md") return;
+    if (this.currentFile === file && this.renderedPath === file.path) return;
+    if (this.currentFile !== file) this.editor = undefined;
+    this.currentFile = file;
+    if (this.iframe) this.iframe.title = `Slides: ${file.basename}`;
+    void this.renderCurrentFile();
+  }
+
+  private mark(
+    phase: "pending" | "provisional" | "unsaved" | "ready" | "failed",
+    source?: string,
+  ) {
+    this.editable = phase === "ready" || phase === "unsaved";
+    this.exportSource = phase === "ready" ? source : undefined;
+    if (this.exportHtmlButton)
+      this.exportHtmlButton.disabled = this.exportSource === undefined;
+    if (this.exportMp4Button)
+      this.exportMp4Button.disabled = this.exportSource === undefined;
+    const doc = this.iframe?.contentDocument;
+    if (doc) {
+      for (const id of ["compose-layout", "edit", "pin"]) {
+        const button = doc.getElementById(id) as HTMLButtonElement | null;
+        if (button) button.disabled = !this.editable;
       }
-      void this.renderCurrentFile();
+      if (this.editable) delete doc.documentElement.dataset.preview;
+      else {
+        doc.documentElement.dataset.preview = phase;
+        doc.dispatchEvent(new Event("previewpending"));
+      }
     }
+    this.iframe?.setAttribute("aria-busy", String(phase === "pending"));
+  }
+
+  private invalidate() {
+    this.controller?.abort();
+    window.clearTimeout(this.refreshTimer);
+    this.awaitingSave = undefined;
+    this.exportToken++;
+    this.mark("pending");
+    this.setStatus("갱신 중 · 내보내기 대기");
+    return ++this.renderToken;
+  }
+
+  private async checkSave(file: TFile) {
+    const token = this.renderToken;
+    try {
+      const source = await this.app.vault.read(file);
+      if (token !== this.renderToken) return;
+      // Obsidian sends a modify event after saving the text we already
+      // measured. Confirm that exact source without disturbing the player.
+      if (
+        this.awaitingSave &&
+        this.sameSource(source, this.awaitingSave.source) &&
+        matchesNote(this.app, file, this.renderedPath, source)
+      ) {
+        this.setStatus(this.awaitingSave.summary);
+        this.editor = undefined;
+        this.awaitingSave = undefined;
+        this.mark("ready", source);
+        return;
+      }
+    } catch {
+      // A normal render will report any persistent vault error.
+    }
+    if (token === this.renderToken) this.scheduleRefresh();
+  }
+
+  private sameSource(a: string, b: string) {
+    return a === b || a.replace(/\r\n?/g, "\n") === b.replace(/\r\n?/g, "\n");
+  }
+
+  private openEditor(file: TFile, stored: string) {
+    // A pane can re-use an Editor for another note between the event and
+    // the scheduled refresh. Verify the association before reading any text.
+    const editors = (this.app.workspace.getLeavesOfType?.("markdown") ?? [])
+      .map((leaf) => leaf.view as MarkdownView)
+      .filter((view) => view.file === file && view.editor)
+      .map((view) => view.editor);
+    const latest = this.editor;
+    this.editor = undefined;
+    if (latest && editors.includes(latest)) return latest;
+    return editors.find(
+      (editor) => !this.sameSource(editor.getValue(), stored),
+    );
+  }
+
+  private deferForEditing() {
+    if (
+      !this.editable ||
+      this.mounted?.path !== this.currentFile?.path ||
+      (!this.writing &&
+        !this.mounted?.doc.querySelector(
+          ".typing,#stage.dragging,#editbox[open],#layout-panel[open],body[data-adjusting]",
+        ))
+    )
+      return false;
+    // Keep unsent text, drag state and editor fields alive until the user
+    // commits or cancels. A later source change supersedes this same timer.
+    this.controller?.abort();
+    this.renderToken++;
+    this.exportToken++;
+    this.awaitingSave = undefined;
+    this.mark("unsaved");
+    this.setStatus("직접 편집 중 · 원문 갱신 대기");
+    window.clearTimeout(this.refreshTimer);
+    this.refreshTimer = window.setTimeout(
+      () => void this.renderCurrentFile(),
+      100,
+    );
+    return true;
+  }
+
+  private scheduleRefresh() {
+    if (this.deferForEditing()) return;
+    this.invalidate();
+    this.refreshTimer = window.setTimeout(
+      () => void this.renderCurrentFile(),
+      40,
+    );
+  }
+
+  /** A load belongs to one render. Never patch a previous iframe document
+   * while its replacement is still parsing. */
+  private async mount(
+    state: PlayerState,
+    path: string,
+    current: number,
+    signal: AbortSignal,
+  ) {
+    const iframe = this.iframe!;
+    const generation = this.renderToken;
+    const reuse = !!state.faceLength && hasBundle(iframe.ownerDocument);
+    const group = state.pages[current].group;
+    const frame = current - state.pages.findIndex((p) => p.group === group);
+    this.mounted = undefined;
+    iframe.inert = true;
+    await new Promise<void>((resolve, reject) => {
+      // Bind the exact fonts before installPlayer reads the stage. The load
+      // path remains a fallback for hosts without same-origin frame events.
+      let prepared: Document | undefined;
+      const prepare = () => {
+        const doc = iframe.contentDocument;
+        if (
+          prepared === doc ||
+          signal.aborted ||
+          generation !== this.renderToken ||
+          doc?.body?.dataset.generation !== String(generation) ||
+          !doc.getElementById("stage")
+        )
+          return;
+        if (state.background)
+          doc.documentElement.style.setProperty(
+            "--preview-plate",
+            state.background,
+          );
+        if (reuse && !attachBundle(iframe.ownerDocument, doc)) {
+          const style = doc.createElement("style");
+          style.textContent = state.css.slice(0, state.faceLength);
+          doc.head.appendChild(style);
+        }
+        prepared = doc;
+      };
+      const finish = (error?: Error) => {
+        iframe.removeEventListener("achmage-prepare-stage", prepare);
+        window.clearTimeout(timeout);
+        iframe.removeEventListener("load", loaded);
+        signal.removeEventListener("abort", cancelled);
+        if (error) reject(error);
+        else resolve();
+      };
+      const loaded = () => {
+        const doc = iframe.contentDocument;
+        if (
+          signal.aborted ||
+          doc?.body?.dataset.generation !== String(generation) ||
+          !doc.getElementById("stage")
+        )
+          return;
+        if (!doc.getElementById("count")?.textContent) {
+          finish(new Error("Preview player did not initialize"));
+          return;
+        }
+        prepare();
+        this.mounted = { path, state, doc };
+        this.mark("pending");
+        // The settled prefix supports navigation, reading and zoom. Its
+        // edit controls and both export paths remain locked until complete.
+        iframe.inert = false;
+        finish();
+      };
+      const cancelled = () => finish();
+      const timeout = window.setTimeout(
+        () => finish(new Error("Preview load timeout")),
+        8000,
+      );
+      iframe.addEventListener("achmage-prepare-stage", prepare);
+      iframe.addEventListener("load", loaded);
+      signal.addEventListener("abort", cancelled, { once: true });
+      // srcdoc parses the control document first. The exact same local
+      // image is installed before interaction without changing standalone HTML.
+      const css = reuse ? state.css.slice(state.faceLength) : state.css;
+      const initial = {
+        ...state,
+        css: state.background
+          ? css.replace(state.background, "var(--preview-plate,none)")
+          : css,
+      };
+      iframe.srcdoc = player(initial, group, frame, generation);
+    });
   }
 
   private async renderCurrentFile(): Promise<void> {
     if (!this.currentFile || !this.iframe) return;
-
-    const token = ++this.renderToken;
-    this.controller?.abort();
+    if (this.deferForEditing()) return;
+    const iframe = this.iframe;
+    const file = this.currentFile;
+    const path = file.path;
+    const token = this.invalidate();
     this.controller = new AbortController();
     const signal = this.controller.signal;
+    let prefixTimer: number | undefined;
+    const stale = () =>
+      signal.aborted || token !== this.renderToken || file.path !== path;
     try {
-      this.setStatus("Rendering...");
-
-      // PR3 — capture the iframe's current navigation state before we swap
-      // srcdoc, so we can restore the same slide after re-render. The IIFE
-      // exposes the indices via Object.defineProperty getters (see
-      // slideRenderer's buildPresentationHTML INIT block). Sandbox is
-      // allow-scripts + allow-same-origin so contentWindow access works for
-      // srcdoc; the try/catch is defensive in case a future tightening of the
-      // sandbox attribute makes the access throw.
-      try {
-        const win = this.iframe.contentWindow as unknown as {
-          achmageGroupIndex?: number;
-          achmageFrameIndex?: number;
-        } | null;
-        if (win && typeof win.achmageGroupIndex === "number") {
-          this.lastViewedGroup = win.achmageGroupIndex;
-          this.lastViewedFrame =
-            typeof win.achmageFrameIndex === "number"
-              ? win.achmageFrameIndex
-              : 0;
-        }
-      } catch {
-        // Cross-origin or detached — fall back to last-known values.
-      }
-
-      const iframe = this.iframe;
-      const file = this.currentFile;
-      const same = this.renderedPath === file.path;
-      const markdown = await this.app.vault.read(file);
-      if (signal.aborted) return;
+      const stored = await this.app.vault.read(file);
+      if (stale()) return;
+      const editor = this.openEditor(file, stored);
+      const buffer = editor?.getValue() ?? stored;
+      const markdown = this.sameSource(buffer, stored) ? stored : buffer;
+      const unsaved =
+        markdown !== stored || !matchesNote(this.app, file, path, stored);
+      this.editor = unsaved ? editor : undefined;
+      let opening: Promise<void> | undefined;
       const deck = await this.plugin.renderer.renderMeasured(
         markdown,
         this.app.vault,
         {
-          restoreGroup: same ? this.lastViewedGroup : 0,
-          restoreFrame: same ? this.lastViewedFrame : 0,
           title: file.basename,
-          sourcePath: file.path,
+          titleOrigin: "file",
+          sourcePath: path,
           host: iframe.ownerDocument,
           signal,
           editable: true,
+          livePreview: true,
+          onFirstSection:
+            this.mounted?.path === path
+              ? undefined
+              : (state) => {
+                  if (stale()) return;
+                  this.setStatus("화면 갱신 중 · 내보내기 대기");
+                  // Avoid mounting and immediately discarding a second DOM
+                  // for short notes. A slow group can still unveil the immutable
+                  // prefix. Long notes get a head start on the first frame.
+                  const show = () => {
+                    if(stale())return;
+                    opening = this.mount(state, path, 0, signal).then(() => {
+                      if (!stale()) this.setStatus("첫 섹션 준비 완료 · 나머지 갱신 중");
+                    }, () => undefined);
+                  };
+                  if (markdown.length >= 8192) show();
+                  else prefixTimer = window.setTimeout(show, 160);
+                },
         },
       );
-      if (token !== this.renderToken) return;
-      this.renderedPath = file.path;
+      window.clearTimeout(prefixTimer);
+      if (opening) await opening;
+      if (stale()) return;
+      const next = deck.preview;
+      if (next) {
+        const prev =
+          this.mounted?.path === path &&
+          this.mounted.doc === iframe.contentDocument
+            ? this.mounted.state
+            : undefined;
+        let current = 0,
+          patched = false;
+        if (prev) {
+          try {
+            const win = iframe.contentWindow as PreviewWindow;
+            current = locatePage(
+              prev,
+              next,
+              win.achmageGroupIndex ?? 0,
+              win.achmageFrameIndex ?? 0,
+            );
+            patched = patchPlayer(win, prev, next, current);
+          } catch {
+            // Detached or incompatible document. Restore the same source anchor.
+          }
+        }
+        if (patched)
+          this.mounted = { path, state: next, doc: iframe.contentDocument! };
+        else await this.mount(next, path, current, signal);
+        if (stale()) return;
+      } else {
+        // Preserve the renderer contract for older integrations.
+        this.mounted = undefined;
+        iframe.srcdoc = deck.html;
+      }
+      this.renderedPath = path;
+      this.displayedGeneration = String(token);
+      const doc = iframe.contentDocument;
+      const held = new Set(deck.heldKeys);
+      if (doc?.body && next) {
+        doc.body.dataset.path = path;
+        doc.body.dataset.generation = this.displayedGeneration;
+        for (const sheet of Array.from(
+          doc.querySelectorAll<HTMLElement>("#stage .sheet[data-key]"),
+        )) {
+          sheet.toggleAttribute("data-edit-held", held.has(sheet.dataset.key!));
+        }
+      }
       this.editorEntries = deck.editorEntries ?? [];
-      this.pageKeys = deck.pageKeys ?? [];
-      iframe.srcdoc = deck.html;
+      this.pageKeys = (deck.pageKeys ?? []).filter(
+        (key, i) =>
+          !held.has(key) &&
+          !deck.plans?.[i]?.locked &&
+          !deck.plans?.[i]?.provisional,
+      );
+      this.groups = new Set(
+        deck.plans?.flatMap((p) =>
+          p && !p.locked && !p.provisional ? [p.groupId] : [],
+        ),
+      );
+      iframe.inert = false;
+      this.syncDisplay();
+      const provisional =
+        deck.plans?.some((p) => p?.provisional) || incompleteMarkdown(markdown);
+      const waiting = unsaved || !matchesNote(this.app, file, path, markdown);
+      this.mark(
+        provisional ? "provisional" : waiting ? "unsaved" : "ready",
+        markdown,
+      );
       const stats = deck.layoutStats;
-      this.setStatus(
+      const summary =
         deck.slideCount +
-          " slides" +
-          (stats?.storage === "hit"
-            ? " · cached"
-            : stats?.storage === "partial"
-              ? " · " + stats.reused + " sections reused"
-              : "") +
-          (stats?.held ? " · " + stats.held + "개 편집 보류" : ""),
+        " slides" +
+        (stats?.storage === "hit"
+          ? " · cached"
+          : stats?.storage === "partial"
+            ? " · " + stats.reused + " sections reused"
+            : "") +
+        (stats?.held ? " · " + stats.held + "개 편집 보류" : "");
+      if (waiting && !provisional)
+        this.awaitingSave = { source: markdown, summary };
+      this.setStatus(
+        provisional
+          ? "입력 중인 표 또는 코드 · 임시 미리보기 · " + summary
+          : waiting
+            ? "원문 저장 대기 · " + summary
+            : summary,
       );
     } catch (error) {
-      if (token !== this.renderToken) return;
+      window.clearTimeout(prefixTimer);
+      if (stale()) return;
+      this.mark("failed");
+      iframe.inert = false;
       console.error("Achmage Slides render error:", error);
       this.setStatus(`Error: ${error}`);
     }
   }
 
   private async exportHTML(): Promise<void> {
-    if (!this.currentFile) return;
-
+    const file = this.currentFile;
+    const source = this.exportSource;
+    const path = this.renderedPath;
+    const exportPath = htmlDestination(path);
+    if (
+      !file ||
+      source === undefined ||
+      !exportPath ||
+      exportPath === path ||
+      incompleteMarkdown(source) ||
+      !matchesNote(this.app, file, path, source)
+    )
+      return;
+    const token = ++this.exportToken;
+    const current = () =>
+      token === this.exportToken &&
+      file === this.currentFile &&
+      matchesNote(this.app, file, path, source) &&
+      source === this.exportSource;
     try {
-      const file = this.currentFile;
-      const markdown = await this.app.vault.read(file);
+      if ((await this.app.vault.read(file)) !== source || !current()) return;
       const deck = await this.plugin.renderer.renderMeasured(
-        markdown,
+        source,
         this.app.vault,
-        { title: file.basename, sourcePath: file.path },
+        {
+          title: file.basename,
+          titleOrigin: "file",
+          sourcePath: path,
+          signal: this.controller?.signal,
+        },
       );
-      const exportPath = file.path.replace(/\.md$/, ".slides.html");
+      if (!current()) return;
+      if (
+        deck.plans?.some((p) => p?.provisional) ||
+        (await this.app.vault.read(file)) !== source
+      ) {
+        if (current()) this.scheduleRefresh();
+        return;
+      }
+      if (
+        !current() ||
+        htmlDestination(file.path) !== exportPath ||
+        exportPath === file.path
+      )
+        return;
       await this.app.vault.adapter.write(exportPath, deck.html);
-      this.setStatus(`Exported: ${exportPath}`);
+      if (current()) this.setStatus(`Exported: ${exportPath}`);
     } catch (error) {
+      if (!current()) return;
       console.error("Achmage Slides export error:", error);
       this.setStatus(`Export error: ${error}`);
     }
@@ -713,7 +1197,7 @@ export class SlidePreviewView extends ItemView {
       this.statusEl.textContent = text;
       this.statusEl.parentElement?.classList.toggle(
         "needs-attention",
-        /error|편집 보류/i.test(text),
+        /error|실패|편집 보류|입력 중|저장 대기|갱신 중|갱신 대기/i.test(text),
       );
     }
   }

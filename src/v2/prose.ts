@@ -1,6 +1,6 @@
 import { plain } from "./source";
 
-interface Unit {
+export interface Unit {
   para: number;
   html: string;
   text: string;
@@ -23,7 +23,7 @@ const sentenceEnd = /[.!?…。！？]+[”’"')」』\]]*(?:\s+|$)/gu;
 
 /** Use UTF-16 offsets for DOM ranges, graphemes only for the final emergency split.
  * Never cut a link, inline formula or code span at punctuation inside the token. */
-function phrases(
+export function phrases(
   html: string,
   para: number,
   measure: (s: string) => number,
@@ -171,10 +171,11 @@ export function prosePages(
   measure: (html: string) => number,
   base: number,
   width: number,
+  density = 1,
 ) {
   // Aim for roughly four to six spoken lines. Reducing type must not turn a slide
   // into a page of dense text. Larger sizes reduce the number of words per slide.
-  const target = Math.min(base * 106, width * 2.15);
+  const target = Math.min(base * 106, width * 2.15) * density;
   const units = paragraphs.flatMap((html, i) =>
     phrases(html, i, measure, target),
   );

@@ -68,6 +68,7 @@ export function installInteractions(
     if (e.matches(".headline,.area>h3,.preface>h3")) mark(e.nextElementSibling);
     if (e.matches(".hero")) mark(e.closest(".sheet")?.querySelector(".scene"));
     if (!e.matches(".diagram")) return;
+    if (e.querySelector("svg[data-network]")) return;
     const g = node.closest(
       ".pele-node,.pele-branch,.pele-legend-item,.pele-slice,.pele-edge",
     );
@@ -79,13 +80,7 @@ export function installInteractions(
     if (!id) return;
     for (const peer of Array.from(e.querySelectorAll("[data-id]"))) {
       const key = peer.getAttribute("data-id")!;
-      if (
-        key === id ||
-        (peer.matches(".pele-edge") &&
-          (key.startsWith("L_" + id + "_") ||
-            key.slice(0, key.lastIndexOf("_")).endsWith("_" + id)))
-      )
-        mark(peer);
+      if (key === id) mark(peer);
     }
   }
   function at(node: Element, x?: number, y?: number) {
