@@ -1,70 +1,15 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { openFixtureBrowser } from "./fixture-browser.mjs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
 
-class Cdp {
-  static async connect(url) {
-    const cdp = new Cdp(url);
-    await cdp.ready;
-    return cdp;
-  }
-
-  constructor(url) {
-    this.nextId = 1;
-    this.pending = new Map();
-    this.socket = new WebSocket(url);
-    this.ready = new Promise((resolve, reject) => {
-      this.socket.addEventListener("open", resolve, { once: true });
-      this.socket.addEventListener("error", reject, { once: true });
-    });
-    this.socket.addEventListener("message", (event) => {
-      const message = JSON.parse(event.data);
-      if (!message.id) return;
-      const pending = this.pending.get(message.id);
-      if (!pending) return;
-      this.pending.delete(message.id);
-      if (message.error) pending.reject(new Error(message.error.message));
-      else pending.resolve(message.result);
-    });
-  }
-
-  send(method, params = {}) {
-    const id = this.nextId++;
-    return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
-      this.socket.send(JSON.stringify({ id, method, params }));
-    });
-  }
-
-  close() {
-    this.socket.close();
-  }
-}
-
 const projectRoot = path.resolve(import.meta.dirname, "..");
 const tempDir = await mkdtemp(path.join(os.tmpdir(), "asu-slider-acceptance-"));
 const fixtureBundle = path.join(tempDir, "sliderAcceptance.js");
 const fixturePage = path.join(tempDir, "sliderAcceptance.html");
-const chromePath = [
-  process.env.ACHMAGE_BROWSER,
-  "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-  "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
-  "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
-  "/usr/bin/google-chrome",
-  "/usr/bin/chromium",
-  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-].find((candidate) => candidate && existsSync(candidate));
-
-if (!chromePath) {
-  throw new Error("No Chromium browser found. Set ACHMAGE_BROWSER to Chrome or Edge.");
-}
-
 const obsidianRuntimeStub = () => ({
   name: "obsidian-slider-runtime-stub",
   setup(builder) {
@@ -228,8 +173,7 @@ const obsidianRuntimeStub = () => ({
   },
 });
 
-let chrome;
-let cdp;
+let fixture;
 try {
   await build({
     entryPoints: [path.join(projectRoot, "src", "tests", "sliderAcceptance.ts")],
@@ -248,22 +192,8 @@ try {
   );
   assert.ok((await readFile(fixtureBundle, "utf8")).includes("sliderAcceptanceFixture"));
 
-  const debugPort = await getFreePort();
-  const chromeUserData = path.join(tempDir, "chrome-profile");
-  chrome = spawn(chromePath, [
-    "--headless=new",
-    `--remote-debugging-port=${debugPort}`,
-    `--user-data-dir=${chromeUserData}`,
-    "--disable-gpu",
-    "--no-first-run",
-    "--no-default-browser-check",
-  ], { stdio: "ignore" });
-
-  await waitForChrome(debugPort);
-  const target = await fetch(`http://127.0.0.1:${debugPort}/json/new?about:blank`, {
-    method: "PUT",
-  }).then((response) => response.json());
-  cdp = await Cdp.connect(target.webSocketDebuggerUrl);
+  fixture = await openFixtureBrowser("slider");
+  const { cdp } = fixture;
   await cdp.send("Page.enable");
   await cdp.send("Runtime.enable");
   await cdp.send("Page.navigate", { url: pathToFileURL(fixturePage).href });
@@ -281,9 +211,11 @@ try {
     `${outcome.result.settingsSaves} settings saves, ${outcome.result.previewSaves} preview saves)`
   );
 } finally {
-  cdp?.close();
-  chrome?.kill();
-  await removeTempDir(tempDir);
+  try {
+    await fixture?.close();
+  } finally {
+    await removeTempDir(tempDir);
+  }
 }
 
 async function waitForOutcome(cdp) {
@@ -301,38 +233,6 @@ async function waitForOutcome(cdp) {
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
   throw new Error("Timed out waiting for slider acceptance fixture");
-}
-
-async function waitForChrome(port) {
-  const deadline = Date.now() + 10_000;
-  while (Date.now() < deadline) {
-    try {
-      const response = await fetch(`http://127.0.0.1:${port}/json/version`);
-      if (response.ok) return;
-    } catch {
-      // Chrome has not opened its remote-debugging socket yet.
-    }
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-  throw new Error("Timed out waiting for Chromium remote debugging");
-}
-
-async function getFreePort() {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.unref();
-    server.on("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      if (!address || typeof address === "string") {
-        server.close();
-        reject(new Error("Unable to allocate Chromium debug port"));
-        return;
-      }
-      const port = address.port;
-      server.close((error) => error ? reject(error) : resolve(port));
-    });
-  });
 }
 
 async function removeTempDir(directory) {

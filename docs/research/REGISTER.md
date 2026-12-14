@@ -67,6 +67,7 @@
 | R-060 | `local-anonymous-validation` | 독립 정답과 비공개 실사용 검증 | complete | 2026-12-14 | 2027-03-14 | [open](reports/R-060.md) |
 | R-061 | `release-four-readiness` | 4.0 통합 및 공개 적격성 | complete | 2026-12-14 | 2027-03-14 | [open](reports/R-061.md) |
 | R-062 | `release-four-install-contract` | 4.0.0 정식판 배포 경로 및 로컬 재검증 | complete | 2026-12-14 | 2027-03-14 | [open](reports/R-062.md) |
+| R-063 | `browser-fixture-pipe` | 슬라이더와 탐색 검사의 브라우저 기동 경계 | complete | 2026-12-14 | 2027-03-14 | [open](reports/R-063.md) |
 <!-- research-register:end -->
 
 자동 생성 구간은 직접 수정하지 않는다. 보고서 frontmatter를 수정한 뒤 `npm run research:sync`를 실행한다.
