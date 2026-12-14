@@ -1,6 +1,6 @@
 # Achmage Slides Ultra 1920
 
-**4.0.0** · [Install or update](#install-or-update) · [Release notes · 한국어 안내](docs/release/4.0.0.md) · [Engine source](src/v4) · [Research](docs/research/REGISTER.md)
+**4.0.1** · [Install or update](#install-or-update) · [Release notes · 한국어 안내](docs/release/4.0.1.md) · [Engine source](src/v4) · [Research](docs/research/REGISTER.md)
 
 Open a Markdown note and run **Open slide preview**. Compare a table with the passage that explains it. Switch from **Adaptive** to **Dense** to bring evidence together, or **Sparse** to give a short statement the stage. Type size follows the space available. Everything runs locally.
 
@@ -67,7 +67,7 @@ An optional per-vault IndexedDB cache contains rendered content, including text.
 ## Exports
 
 - **HTML** writes a standalone `.slides.html` next to the note. An existing export with that name is replaced. The offline presentation includes navigation, search, reading, zoom and applied edits. Authoring controls stay in Obsidian.
-- **MP4** uses the host H.264 encoder for silent 1920 × 1080 video at 30 fps. Turn on **Automatic component motion** for timed reveals in any of the four presets. The default keeps the page transitions without the extra reveals. Encoder availability depends on the desktop installation. The export does not capture the pointer or notes from other tabs.
+- **MP4** uses the host H.264 encoder for silent 1920 × 1080 video at 30 fps. Turn on **Automatic component motion** for timed reveals in any of the four presets. The default keeps the page transitions without the extra reveals. Encoder availability depends on the desktop installation. The export does not capture the pointer or notes from other tabs. Obsidian saves the verified video next to your note, adding a numeric suffix if the filename is taken. The movie is buffered in memory and the final save can temporarily need a second copy. Split long presentations if memory is limited.
 
 ## Development
 

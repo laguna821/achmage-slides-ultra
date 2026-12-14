@@ -3,7 +3,7 @@ import { closeLanguage } from "./v4/language";
 import { forgetWords } from "./v4/graph";
 import { registerBundle } from "./v4/liveFonts";
 import { htmlDestination, incompleteMarkdown, matchesNote } from "./v4/exportSource";
-import { FileSystemAdapter, FuzzySuggestModal, Notice, Plugin, TFile } from "obsidian";
+import { FileSystemAdapter, FuzzySuggestModal, Notice, Plugin, TFile, type TAbstractFile, TFolder } from "obsidian";
 import {
   type AchmageSettings,
   DEFAULT_SETTINGS,
@@ -25,7 +25,7 @@ export default class AchmageSlides extends Plugin {
 
   async onload(): Promise<void> {
     await loadVisuals(this);
-    this.register(attachMediaEvents(this.app.vault));
+    this.register(attachMediaEvents(this.app.vault, this.app.metadataCache));
     this.register(() => { closeLanguage(); forgetWords(); });
     await this.injectBundledFonts();
     await this.loadSettings();
@@ -165,21 +165,27 @@ export default class AchmageSlides extends Plugin {
       this.settings.tier3Backgrounds = true;
       void this.saveSettings().then(after);
     };
-    const picker = new (class extends FuzzySuggestModal<TFile> {
-      getItems() {
-        return this.app.vault
-          .getFiles()
-          .filter((f) => /^(webp|png|jpg|jpeg|gif|svg)$/i.test(f.extension));
-      }
-      getItemText(file: TFile) {
-        return file.path;
-      }
-      onChooseItem(file: TFile) {
-        select(file);
-      }
-    })(this.app);
-    picker.setPlaceholder("볼트에서 배경 이미지 찾기");
-    picker.open();
+    // Browse one requested folder at a time without listing the whole vault.
+    const browse = (folder: TFolder) => {
+      const picker = new (class extends FuzzySuggestModal<TAbstractFile> {
+        getItems() {
+          const entries = folder.children.filter(f =>
+            !(f instanceof TFile) || /^(webp|png|jpg|jpeg|gif|svg)$/i.test(f.extension));
+          return folder.parent ? [folder.parent, ...entries] : entries;
+        }
+        getItemText(item: TAbstractFile) {
+          if (item === folder.parent) return "../ " + item.path;
+          return item instanceof TFile ? item.path : item.name + "/";
+        }
+        onChooseItem(item: TAbstractFile) {
+          if (item instanceof TFile) select(item);
+          else if (item instanceof TFolder) browse(item);
+        }
+      })(this.app);
+      picker.setPlaceholder("배경 이미지 · " + folder.path);
+      picker.open();
+    };
+    browse(this.app.vault.getRoot());
   }
 
   async saveDisplaySettings(): Promise<void> {

@@ -18,11 +18,17 @@ import {
 } from "../video/videoEncoder";
 import {
   VideoOutputCommitError,
-  createVideoOutputTransaction,
+  createVideoOutputTransaction as openTransaction,
   videoOutputCandidates,
   type VideoOutputFileOps,
   type VideoOutputTransaction,
 } from "../video/videoOutputPath";
+
+async function createVideoOutputTransaction(
+  path: string, options: { randomId?: () => string; fileOps?: VideoOutputFileOps } = {}
+): Promise<VideoOutputTransaction> {
+  return openTransaction(path, { ...options, fileOps: options.fileOps ?? await createDefaultLikeOps() });
+}
 
 let assertions = 0;
 

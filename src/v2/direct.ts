@@ -1,3 +1,4 @@
+import { makeElement } from "./dom";
 import { measureOccupancy } from "../v4/measurement";
 import type { Page } from "./layout";
 import { escape } from "./source";
@@ -143,6 +144,9 @@ export function surface(sheet: HTMLElement) {
   const win = sheet.ownerDocument.defaultView!;
   // Measure the slide's native typography independently of preview zoom.
   // Only an explicit shrink can introduce a new violation.
+  function vector(el: Element): el is SVGGraphicsElement {
+    return el.namespaceURI === "http://www.w3.org/2000/svg" && "getScreenCTM" in el && typeof el.getScreenCTM === "function";
+  }
   function readable(block: HTMLElement, scale: number) {
     if (scale >= 1) return true;
     const floor = parseFloat(
@@ -162,7 +166,7 @@ export function surface(sheet: HTMLElement) {
       );
       const minimum = small ? 16 : floor;
       let factor = scale;
-      if (el instanceof win.SVGGraphicsElement) {
+      if (vector(el)) {
         const ctm = el.getScreenCTM();
         const zoom = sheet.getBoundingClientRect().width / 1920;
         if (ctm && zoom) factor = Math.hypot(ctm.c, ctm.d) / zoom;
@@ -252,7 +256,7 @@ export function surface(sheet: HTMLElement) {
   return { blocks, runs, runMap, draw, valid };
 }
 
-function attach(doc: Document, create: typeof surface) {
+function attach(doc: Document, create: typeof surface, createNode: typeof makeElement) {
   const stage = doc.getElementById("stage")!;
   const tool = doc.getElementById("tweak")!;
   const grip = doc.getElementById("grip")!;
@@ -477,7 +481,7 @@ function attach(doc: Document, create: typeof surface) {
       status("연결된 값은 원자료에서 수정하세요.");
       return;
     }
-    const input = doc.createElement("span");
+    const input = createNode(doc, "span");
     input.contentEditable = "plaintext-only";
     input.className = "typing";
     const prior = run.node.data;
@@ -526,9 +530,9 @@ function attach(doc: Document, create: typeof surface) {
   stage.addEventListener("dblclick", (e) => {
     const el = e.target as Element;
     if (el.closest(".chart,.diagram,a,svg,math") || !selected) return;
-    const pos = doc.caretRangeFromPoint(e.clientX, e.clientY);
+    const pos = doc.caretPositionFromPoint?.(e.clientX, e.clientY);
     const runs = state.runs[item];
-    const found = runs.findIndex((r) => r.node === pos?.startContainer);
+    const found = runs.findIndex((r) => r.node === pos?.offsetNode);
     type(
       found >= 0
         ? found
@@ -680,7 +684,7 @@ export const directStyle = `
 #toast{position:fixed;bottom:104px;left:50%;transform:translateX(-50%);z-index:7;color:white;background:#11223e;border-radius:18px;padding:10px 20px}
 `;
 export function directScript() {
-  return "(" + attach.toString() + ")(document," + surface.toString() + ");";
+  return "(" + attach.toString() + ")(document," + surface.toString() + "," + makeElement.toString() + ");";
 }
 
 export async function adjusted(
@@ -698,12 +702,12 @@ export async function adjusted(
   let held = pending.length;
   if (!pages.some((p) => changes[p.key]))
     return { output, originals, accepted, held, pending };
-  const frame = host.createElement("iframe");
+  const frame = makeElement(host, "iframe");
   frame.className = "achmage-measure-plane";
   host.body.appendChild(frame);
   try {
     const doc = frame.contentDocument!;
-    const css = doc.createElement("style");
+    const css = makeElement(doc, "style");
     css.textContent = "body{margin:0}" + style;
     doc.head.appendChild(css);
     for (const [i, p] of pages.entries()) {

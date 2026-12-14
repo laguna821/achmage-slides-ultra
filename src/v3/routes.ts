@@ -1,3 +1,4 @@
+import type { makeElement } from "../v2/dom";
 import type { parse } from "pele";
 
 // Version 2 keyed slide edits on the serialized area. Strip only our
@@ -92,9 +93,9 @@ export function bindRoutes(svg: Element, model: ReturnType<typeof parse>) {
 
 // Serialized into the offline player. The live interaction has no dependency
 // on the parser, a template index, a React runtime, or external data.
-export function installRoutes(doc: Document, stop: () => void) {
+export function installRoutes(doc: Document, stop: () => void, createNode: typeof makeElement) {
   const selector = ".diagram[data-detail='0'] svg[data-network]";
-  const label = doc.createElement("div");
+  const label = createNode(doc, "div");
   label.id = "route-hint";
   label.setAttribute("role", "status");
   label.setAttribute("aria-live", "polite");
@@ -172,7 +173,8 @@ export function installRoutes(doc: Document, stop: () => void) {
         edge.hasAttribute("stroke-dasharray")
       )
         continue;
-      const ray = doc.createElementNS("http://www.w3.org/2000/svg", "path");
+      const ray = path.cloneNode(false) as SVGPathElement;
+      for (const name of ray.getAttributeNames()) ray.removeAttribute(name);
       for (const attr of ["d", "transform"])
         if (path.hasAttribute(attr))
           ray.setAttribute(attr, path.getAttribute(attr)!);

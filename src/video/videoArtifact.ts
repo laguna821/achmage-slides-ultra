@@ -188,16 +188,6 @@ interface AssetUrlParts {
   readonly fragment: string;
 }
 
-interface VaultResourceIndex {
-  readonly byPath: ReadonlyMap<string, TFile>;
-  readonly byResourceUrl: ReadonlyMap<string, TFile>;
-}
-
-const EMPTY_VAULT_RESOURCE_INDEX: VaultResourceIndex = {
-  byPath: new Map(),
-  byResourceUrl: new Map(),
-};
-
 /**
  * Reject authored active content before the audit iframe receives `srcdoc`.
  * Marp intentionally preserves raw HTML, so this check must run on every
@@ -714,8 +704,7 @@ function parsePhysicalSvgRoot(
 
 async function resolveDefaultResource(
   request: VideoResourceRequestV1,
-  options: NormalizeVideoDeckArtifactOptionsV1,
-  vaultIndex: VaultResourceIndex
+  options: NormalizeVideoDeckArtifactOptionsV1
 ): Promise<VideoResolvedResourceV1> {
   const url = request.url.trim();
   if (/^data:/i.test(url)) return parseDataUri(url);
@@ -756,7 +745,7 @@ async function resolveDefaultResource(
     throw new Error("File URLs outside the vault are not supported.");
   }
 
-  const file = findVaultFile(vaultIndex, url, options.sourcePath);
+  const file = findDirectVaultFile(options.vault, url, options.sourcePath);
   if (!file) throw new Error("The asset was not found in the current vault.");
   assertVaultFileSize(file);
   const bytes = await options.vault.readBinary(file);
@@ -767,28 +756,7 @@ async function resolveDefaultResource(
 function createDefaultResourceResolver(
   options: NormalizeVideoDeckArtifactOptionsV1
 ): (request: VideoResourceRequestV1) => Promise<VideoResolvedResourceV1> {
-  let index: VaultResourceIndex | undefined;
-  return async (request) => {
-    const url = request.url.trim();
-    if (!/^(?:data:|https?:|blob:|file:)/i.test(url)) {
-      const direct = findDirectVaultFile(options.vault, url, options.sourcePath);
-      if (direct) {
-        assertVaultFileSize(direct);
-        const bytes = await options.vault.readBinary(direct);
-        throwIfAborted(request.signal);
-        return {
-          bytes: new Uint8Array(bytes),
-          mimeType: mimeFromVaultPath(direct.path),
-        };
-      }
-      index ??= buildVaultResourceIndex(options.vault);
-    }
-    return resolveDefaultResource(
-      request,
-      options,
-      index ?? EMPTY_VAULT_RESOURCE_INDEX
-    );
-  };
+  return request => resolveDefaultResource(request, options);
 }
 
 async function readBoundedResponseBytes(
@@ -828,69 +796,28 @@ async function readBoundedResponseBytes(
   return bytes;
 }
 
-function buildVaultResourceIndex(vault: Vault): VaultResourceIndex {
-  const byPath = new Map<string, TFile>();
-  const byResourceUrl = new Map<string, TFile>();
-  for (const file of vault.getFiles()) {
-    byPath.set(normalizePath(file.path), file);
-    byResourceUrl.set(comparableResourceUrl(vault.getResourcePath(file)), file);
+function findDirectVaultFile(vault: Vault, rawUrl: string, sourcePath?: string): TFile | null {
+  const app = /^app:/i.test(rawUrl);
+  const decoded = safelyDecodeUri(app ? new URL(rawUrl).pathname : rawUrl).replace(/\\/g, "/");
+  const parts = decoded.split("/").filter(Boolean);
+  if (!parts.length || parts.includes("..") || parts.includes(".") || parts.includes("\0")) return null;
+  if (app) {
+    // The host may prepend the absolute vault path. Only accept an exact
+    // host-generated resource URL, never a file with a matching basename.
+    const expected = comparableResourceUrl(rawUrl);
+    for (let i = 0; i < parts.length && i < 128; i++) {
+      const file = vault.getFileByPath(normalizePath(parts.slice(i).join("/")));
+      if (file && comparableResourceUrl(vault.getResourcePath(file)) === expected) return file;
+    }
+    return null;
   }
-  return { byPath, byResourceUrl };
-}
-
-function findDirectVaultFile(
-  vault: Vault,
-  rawUrl: string,
-  sourcePath?: string
-): TFile | null {
-  if (/^app:/i.test(rawUrl)) return null;
-  const getAbstractFileByPath: unknown = Reflect.get(vault, "getAbstractFileByPath");
-  if (typeof getAbstractFileByPath !== "function") return null;
-
-  const decoded = safelyDecodeUri(rawUrl).replace(/^\/+/, "");
-  const candidates = [decoded];
+  const path = parts.join("/");
   if (sourcePath && !decoded.startsWith("/")) {
-    const slash = sourcePath.lastIndexOf("/");
-    if (slash >= 0) candidates.unshift(`${sourcePath.slice(0, slash + 1)}${decoded}`);
-  }
-  for (const candidate of candidates) {
-    const path = normalizePath(candidate.replace(/\\/g, "/"));
-    const file: unknown = Reflect.apply(getAbstractFileByPath, vault, [path]);
-    if (isTFileLike(file)) return file;
-  }
-  return null;
-}
-
-function isTFileLike(value: unknown): value is TFile {
-  return typeof value === "object" && value !== null &&
-    typeof Reflect.get(value, "path") === "string" &&
-    typeof Reflect.get(value, "extension") === "string";
-}
-
-function findVaultFile(
-  index: VaultResourceIndex,
-  rawUrl: string,
-  sourcePath?: string
-): TFile | null {
-  const comparable = comparableResourceUrl(rawUrl);
-  if (/^app:/i.test(rawUrl)) {
-    return index.byResourceUrl.get(comparable) ?? null;
-  }
-
-  const decoded = safelyDecodeUri(rawUrl).replace(/^\/+/, "");
-  const candidates = [decoded];
-  if (sourcePath && !decoded.startsWith("/")) {
-    const slash = sourcePath.lastIndexOf("/");
-    if (slash >= 0) candidates.unshift(`${sourcePath.slice(0, slash + 1)}${decoded}`);
-  }
-  const normalizedCandidates = new Set(
-    candidates.map((candidate) => normalizePath(candidate.replace(/\\/g, "/")))
-  );
-  for (const candidate of normalizedCandidates) {
-    const file = index.byPath.get(candidate);
+    const relative = sourcePath.slice(0, sourcePath.lastIndexOf("/") + 1) + path;
+    const file = vault.getFileByPath(normalizePath(relative));
     if (file) return file;
   }
-  return null;
+  return vault.getFileByPath(normalizePath(path));
 }
 
 function comparableResourceUrl(url: string): string {

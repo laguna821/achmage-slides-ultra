@@ -1,11 +1,4 @@
 import { createHash, randomUUID } from "node:crypto";
-import {
-  link,
-  lstat,
-  open,
-  unlink,
-  type FileHandle,
-} from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join } from "node:path";
 
 const PARTIAL_CREATE_ATTEMPTS = 20;
@@ -47,31 +40,6 @@ export interface VideoOutputFileOps {
   link(existingPath: string, newPath: string): Promise<void>;
   unlink(path: string): Promise<void>;
 }
-
-function adaptNodeHandle(handle: FileHandle): VideoPartialFileHandle {
-  return {
-    stat: () => handle.stat({ bigint: true }),
-    write: async (buffer, offset, length, position) => {
-      const result = await handle.write(buffer, offset, length, position);
-      return { bytesWritten: result.bytesWritten };
-    },
-    read: async (buffer, offset, length, position) => {
-      const result = await handle.read(buffer, offset, length, position);
-      return { bytesRead: result.bytesRead };
-    },
-    sync: () => handle.sync(),
-    close: () => handle.close(),
-  };
-}
-
-const defaultFileOps: VideoOutputFileOps = {
-  async openExclusive(path): Promise<VideoPartialFileHandle> {
-    return adaptNodeHandle(await open(path, "wx+"));
-  },
-  lstat: path => lstat(path, { bigint: true }),
-  link,
-  unlink,
-};
 
 interface FileIdentity {
   readonly dev: bigint;
@@ -136,8 +104,8 @@ export class VideoOutputCommitError extends Error {
 }
 
 export interface CreateVideoOutputTransactionOptions {
-  /** Test seam. Product callers use the default retained Node `wx+` handle. */
-  readonly fileOps?: VideoOutputFileOps;
+  /** Retained handle reference implementation, injected by the encoder regression suite. */
+  readonly fileOps: VideoOutputFileOps;
   /** Test seam for deterministic partial names. */
   readonly randomId?: () => string;
 }
@@ -209,7 +177,7 @@ function truncateStemToComponentBudget(
   return result;
 }
 
-function boundedVideoOutputFilename(stem: string, suffix: number): string {
+export function boundedVideoOutputFilename(stem: string, suffix: number): string {
   const tail = suffix === 1 ? ".slides.mp4" : `.slides-${suffix}.mp4`;
   const preferred = `${stem}${tail}`;
   if (fitsFilenameComponent(preferred)) return preferred;
@@ -311,9 +279,9 @@ function safeFileSize(stat: FileStatLike): number {
 
 export async function createVideoOutputTransaction(
   noteAbsolutePath: string,
-  options: CreateVideoOutputTransactionOptions = {}
+  options: CreateVideoOutputTransactionOptions
 ): Promise<VideoOutputTransaction> {
-  const fileOps = options.fileOps ?? defaultFileOps;
+  const fileOps = options.fileOps;
   const randomId = options.randomId ?? randomUUID;
   const { partialPath, handle, identity } = await createUniquePartial(
     noteAbsolutePath,

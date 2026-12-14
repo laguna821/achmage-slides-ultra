@@ -47,6 +47,78 @@ function brotli(bytes) {
   return packed.toString("base64");
 }
 
+// Model data only. Store 13-bit groups as pairs of printable ASCII digits.
+// The length prefix distinguishes the final pad bits. No JavaScript, Wasm or
+// other executable input can use this codec.
+function dictionary(bytes) {
+  const chars = Array.from({ length: 94 }, (_, i) => String.fromCharCode(i + 33))
+    .filter((c) => !['"', "'", "\\"].includes(c));
+  const result = [];
+  let value = 0, bits = 0;
+  for (const b of bytes) {
+    value |= b << bits;
+    bits += 8;
+    if (bits >= 13) {
+      result.push(chars[(value & 8191) % 91], chars[Math.floor((value & 8191) / 91)]);
+      bits -= 13;
+      value >>>= 13;
+    }
+  }
+  if (bits) result.push(chars[value % 91], chars[Math.floor(value / 91)]);
+  return "dict91:" + bytes.length + ":" + result.join("");
+}
+
+// wink stores four uint32 fields per record in Base64. Transpose bytes so
+// Brotli sees adjacent values of the same significance. All 7 JSON objects
+// and the original lexicon order survive the round trip.
+function englishBytes(source, words) {
+  const model = JSON.parse(source);
+  model.wordNet = words;
+  const core = model["eng-core-web-model.json"];
+  const lex = Buffer.from(core.lexicon, "base64");
+  assert.equal(lex.length % 16, 0);
+  const data = Buffer.alloc(4 + lex.length);
+  data.writeUInt32LE(lex.length);
+  let position = 4;
+  for (let i = 0; i < 16; i++)
+    for (let j = i; j < lex.length; j += 16) data[position++] = lex[j];
+  core.lexicon = "";
+  return Buffer.concat([data, Buffer.from(JSON.stringify(model))]);
+}
+
+// Only the three WordNet lookup tables in the hash-pinned dependency. Accept
+// literal declarations and assignments, never evaluate or encode executable JS.
+function packWordTables(source) {
+  const digests = {
+    adjective: "28b489111156d1cda81f3bb1f70dc1e7b1441d8a3593cf249b1c0fc81b9f54f7",
+    noun: "733f21cedabd0dee13d2150433d4ce96f72374b3bee1d7e82d7b071e6652c0ea",
+    verb: "aecfbee80793bfadc33c216944f4ce18082b29f9ad6ccc83b6779e379b69ea82",
+  };
+  const words = {};
+  const contents = source.replace(
+    /(wn-(adjective|verb|noun)-exceptions\.js"\(exports, module\) \{)([\s\S]*?)module.exports = exceptions;/g,
+    (_, heading, kind, declarations) => {
+      const symbols = new Map(), entries = Object.create(null);
+      const rest = declarations.replace(/var exceptions = \/\* @__PURE__ \*\/ Object\.create\(null\);\s*/, "")
+        .replace(/var ([\w$]+) = "([^"\\]*)";\s*/g, (_, key, value) => {
+          symbols.set(key, value);
+          return "";
+        })
+        .replace(/exceptions\.([\w$]+) = ([\w$]+)[,;]\s*/g, (_, key, ref) => {
+          assert.ok(symbols.has(ref));
+          entries[key] = symbols.get(ref);
+          return "";
+        });
+      assert.equal(rest.trim(), "");
+      const json = Buffer.from(JSON.stringify(entries));
+      assert.equal(createHash("sha256").update(json).digest("hex"), digests[kind]);
+      words[kind] = entries;
+      return heading + ' module.exports = Object.assign(Object.create(null), englishModels.wordNet.' + kind + ');';
+    });
+  assert.deepEqual(Object.keys(words), Object.keys(digests));
+  return { words, contents };
+}
+
 // Only the two pinned data modules are transformed. No script is encoded or
 // evaluated. The source gzip payloads remain reproducible by build-language.
 export function desktopAssets({ sha256 }) {
@@ -60,13 +132,18 @@ export function desktopAssets({ sha256 }) {
       build.onResolve({ filter: /\/assets\/(?:visuals|offline)$/ }, ({ path }) => ({
         path: resolve(path.endsWith("/visuals") ? "src/assets/runtime.ts" : "src/assets/desktop.ts"),
       }));
+      const words = packWordTables(read("build/linguistic/engines.js"));
+      build.onLoad({ filter: /[\\/]build[\\/]linguistic[\\/]engines\.js$/ }, () => ({
+        contents: words.contents,
+      }));
       build.onLoad({ filter: /[\\/]v4[\\/]languageData\.ts$/ }, ({ path }) => {
         const rows = [...read(path).matchAll(/^  (wasm|ko|en): "([A-Za-z0-9+/=]+)",$/gm)];
         assert.deepEqual(rows.map((m) => m[1]), ["wasm", "ko", "en"]);
         const models = {};
         for (const [, id, encoded] of rows) {
           const bytes = gunzipSync(Buffer.from(encoded, "base64"));
-          models[id] = id === "ko" ? bytes.toString("base64") : brotli(bytes);
+          models[id] = id === "ko" ? dictionary(bytes) : id === "en"
+            ? dictionary(Buffer.from(brotli(englishBytes(bytes, words.words)), "base64")) : brotli(bytes);
         }
         return { contents: "export const languageData = " + JSON.stringify(models) };
       });

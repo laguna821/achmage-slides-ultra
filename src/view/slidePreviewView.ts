@@ -1,3 +1,4 @@
+import { makeElement } from "../v2/dom";
 import { hasBundle, attachBundle } from "../v4/liveFonts";
 import { choosePreset, PRESETS, setScene } from "../settingsDefaults";
 import { safeAdjustment } from "../v2/direct";
@@ -36,7 +37,6 @@ interface IframeHotkeyMessage {
   __achmage: "hotkey";
   key: string;
   code: string;
-  keyCode?: number;
   which?: number;
   ctrlKey: boolean;
   altKey: boolean;
@@ -264,6 +264,7 @@ export class SlidePreviewView extends ItemView {
 
   private updateTools?: () => void;
   private foldTimeout?: number;
+  private toolbarObserver?: MutationObserver;
   syncDisplay(): void {
     this.exportToken++;
     this.updateTools?.();
@@ -292,6 +293,14 @@ export class SlidePreviewView extends ItemView {
     container: HTMLElement,
     hotspot: HTMLElement,
   ) {
+    const menuState = () => toolbar.classList.toggle("asu-menu-active", Boolean(
+      toolbar.querySelector("details[open], .achmage-typo-popover:not([hidden])"),
+    ));
+    const observer = new MutationObserver(menuState);
+    observer.observe(toolbar, { subtree: true, attributes: true, attributeFilter: ["open", "hidden"] });
+    this.toolbarObserver?.disconnect();
+    this.toolbarObserver = observer;
+    menuState();
     const reveal = () => {
       window.clearTimeout(this.foldTimeout);
       container.classList.add("tools-open");
@@ -561,6 +570,8 @@ export class SlidePreviewView extends ItemView {
   }
 
   async onClose(): Promise<void> {
+    this.toolbarObserver?.disconnect();
+    this.toolbarObserver = undefined;
     window.clearTimeout(this.foldTimeout);
     window.clearTimeout(this.refreshTimer);
     this.controller?.abort();
@@ -931,7 +942,7 @@ export class SlidePreviewView extends ItemView {
             state.background,
           );
         if (reuse && !attachBundle(iframe.ownerDocument, doc)) {
-          const style = doc.createElement("style");
+          const style = makeElement(doc, "style");
           style.textContent = state.css.slice(0, state.faceLength);
           doc.head.appendChild(style);
         }

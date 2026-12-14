@@ -89,9 +89,9 @@ export function getEngineProfile(): EngineProfile {
   // lexical navigator access safe in the headless (Node) test harness.
   const nav = navigator
   const ua = nav.userAgent
-  const vendor = nav.vendor
   const isSafari =
-    vendor === 'Apple Computer, Inc.' &&
+    ua.includes('AppleWebKit/') &&
+    ua.includes('Version/') &&
     ua.includes('Safari/') &&
     !ua.includes('Chrome/') &&
     !ua.includes('Chromium/') &&

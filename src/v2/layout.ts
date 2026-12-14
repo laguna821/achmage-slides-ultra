@@ -1,3 +1,4 @@
+import { makeElement } from "./dom";
 import { attachBundle } from "../v4/liveFonts";
 import { narrative } from "../v4/narrative";
 import { captureIdentity } from "./direct";
@@ -248,14 +249,14 @@ export async function paginate(
   progress?: (pages: Page[], group: number) => void | Promise<void>,
   joinAnalysis?: ()=>Promise<void>,
 ): Promise<Page[]> {
-  const probe = host.createElement("iframe");
+  const probe = makeElement(host, "iframe");
   probe.className = "achmage-measure-plane";
   probe.setAttribute("aria-hidden", "true");
   host.body.appendChild(probe);
   try {
     const doc = probe.contentDocument!;
     doc.documentElement.lang = "ko";
-    const css = doc.createElement("style");
+    const css = makeElement(doc, "style");
     const shared = attachBundle(host, doc);
     // The backdrop is an absolutely positioned paint layer. Keep all
     // selectors and layout styles, but skip decoding it on the probe plane.
@@ -717,7 +718,7 @@ export async function paginate(
             range.setEnd(...points[cursor + length]);
             // Expand through the common ancestor so a continuation retains pre, code,
             // blockquote, emphasis, and nested list formatting.
-            const target = doc.createElement("div");
+            const target = makeElement(doc, "div");
             let part: Node = range.cloneContents();
             let ancestor: Node | null = range.commonAncestorContainer;
             if (ancestor.nodeType === 3) ancestor = ancestor.parentNode;

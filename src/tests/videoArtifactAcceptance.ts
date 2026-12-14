@@ -199,7 +199,7 @@ function makeDraft(): VideoDeckArtifactDraftV1 {
       svg: physicalSvg(
         entry.color,
         physicalIndex === 0
-          ? '<image href="app://vault/local.svg" width="1" height="1" opacity="0"/>'
+          ? '<image href="app://vault/assets/local.svg" width="1" height="1" opacity="0"/>'
           : ""
       ),
     })),
@@ -222,10 +222,10 @@ async function run(): Promise<void> {
     stat: { size: localBytes.byteLength },
   };
   const vault = {
-    getFiles: () => [localFile, hashFile],
+    getFileByPath: (path: string) => [localFile, hashFile].find(file => file.path === path) ?? null,
     getResourcePath: (file: typeof localFile) => file === hashFile
       ? "app://vault/hash%23image.svg?cache=1"
-      : "app://vault/local.svg?cache=1",
+      : "app://vault/assets/local.svg?cache=1",
     readBinary: async () => localBytes.buffer.slice(0),
   } as unknown as Vault;
   const progress: VideoArtifactProgressV1[] = [];
@@ -236,7 +236,7 @@ async function run(): Promise<void> {
     sourcePath: "notes/deck.md",
     onProgress: (value) => progress.push(value),
     resolveResource: async (request): Promise<VideoResolvedResourceV1> => {
-      if (request.url === "app://vault/local.svg") return { bytes: localBytes, mimeType: "image/svg+xml" };
+      if (request.url === "app://vault/assets/local.svg") return { bytes: localBytes, mimeType: "image/svg+xml" };
       if (request.url === "https://assets.test/background.svg?v=1") {
         return { bytes: remote, mimeType: "image/svg+xml" };
       }
@@ -291,7 +291,7 @@ async function run(): Promise<void> {
       title: "Default resolver",
       svg: physicalSvg(
         "#333333",
-        `<image href="app://vault/local.svg" width="1" height="1"/><image href="assets/local.svg" width="1" height="1"/><image href="assets/hash%23image.svg#symbol" width="1" height="1"/><image href="${blobUrl}" width="1" height="1"/><image href="${inlineUrl}" width="1" height="1"/>`
+        `<image href="app://vault/assets/local.svg" width="1" height="1"/><image href="assets/local.svg" width="1" height="1"/><image href="assets/hash%23image.svg#symbol" width="1" height="1"/><image href="${blobUrl}" width="1" height="1"/><image href="${inlineUrl}" width="1" height="1"/>`
       ),
     }],
   };
@@ -607,7 +607,7 @@ async function run(): Promise<void> {
     stat: { size: 24 * 1024 * 1024 + 1 },
   };
   const oversizedVault = {
-    getFiles: () => [oversizedVaultFile],
+    getFileByPath: (path: string) => path === oversizedVaultFile.path ? oversizedVaultFile : null,
     getResourcePath: () => "app://vault/preflight-too-large.png",
     readBinary: async () => {
       oversizedVaultReads += 1;

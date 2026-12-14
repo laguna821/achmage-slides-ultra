@@ -1,6 +1,6 @@
 # Offline language analysis
 
-The P-026 review build embeds the analyzers and data in the plugin bundle. A normal build uses checked-in files. It needs no language package installation, model download or extra runtime files. Use the public API in `src/v4/language.ts` only in the editor or renderer. Exported slides need no language runtime.
+The plugin embeds the analyzers and data. After npm ci, the build generates worker factories from pinned packages and verifies their hash. It extracts three WordNet exception dictionaries into the compressed English model. The offline acceptance test compares all 5,644 entries with the package and reconstructs the original seven model objects. The plugin never needs a separate model download. Use the public API in `src/v4/language.ts` only in the editor or renderer. Exported slides need no language runtime.
 
 ## Upstream sources and terms
 
@@ -13,7 +13,7 @@ The P-026 review build embeds the analyzers and data in the plugin bundle. A nor
 
 Garu's imported word list includes Eunjeon [mecab-ko-dic](https://bitbucket.org/eunjeon/mecab-ko-dic), revision `f0e76b67ca2eeca45732c909b587d797f2cc70a7`, by Yongwoon Lee, Yungho Yu and contributors, under Apache-2.0. It also includes words from the National Institute of Korean Language (국립국어원) [한국어기초사전](https://krdict.korean.go.kr/) and [우리말샘](https://opendict.korean.go.kr/) and its credited contributors. These portions and Garu's selection and normalization are available under [CC BY-SA 2.0 KR](https://creativecommons.org/licenses/by-sa/2.0/kr/). Garu's notice describes the upstream normalization, deduplication, training provenance and dictionary compilation.
 
-The leading legal comment in [the generated engines](../src/v4/linguistic/engines.js) contains the Garu notice, MeCab author and contributor lists, Apache-2.0 and CC BY-SA 2.0 KR texts, and both MIT notices. The production bundler retains that comment in `main.js`. Keep it with redistributed copies. The application's MIT license does not replace these terms.
+The leading legal comment in [the source adapter](../src/v4/linguistic/engines.js) contains the Garu notice, MeCab author and contributor lists, Apache-2.0 and CC BY-SA 2.0 KR texts, and both MIT notices. The production bundler retains that comment in `main.js`. Keep it with redistributed copies. The application's MIT license does not replace these terms.
 
 ## Universal Dependencies annotations for role ranking
 
@@ -63,8 +63,11 @@ Use `node scripts/build-language.mjs --write` only to regenerate the assets from
 | winkNLP source archive | `f1ee9c2425b201ea439a08e7e17984af56b3ef73bb096c6b25103065cf2b502a` |
 | wink English model archive | `ad723befe8f7dcc8f738bbefb48e47dbdabb6c5d6f919fb50fc4143127d96c75` |
 | Seven English model JSON objects, sorted by filename and serialized together | `0a418543bf96c403af7df8ec5770aac27d21c3b1cab41d6273ad1f8b5bc09dce` |
-| `src/v4/linguistic/engines.js` | `333387f0c97fa94e073c3b5f291337dd083e077b8a9794c03ba32e9be430cb10` |
+| `src/v4/linguistic/engines.js` | `4355d71d1a6889777fe80c3ad72fcc4e479dd289b8fa3a426ac027c206bf4069 |
+| Worker factories from lockfile | 9d40e148d562544b43d03dc795892772ec61d082c20ee8d3c04e5a8d7520a5da` |
 | `src/v4/languageData.ts` | `b52bb36562f3407521fcdbf240eee7a31234472fae6154f9f65a48c235ee24ac` |
+
+The build compiles worker factories offline from garu-ko 0.15.8, wink-nlp 2.4.0 and wink-eng-lite-web-model 1.8.1 in the lockfile. The generated functions have the same SHA-256 as the functions shipped in the 4.0.0 source. The desktop dictionary codec stores 13 bits per two printable digits. The English lexicon is transposed in 16-byte records before compression. The independent acceptance test reconstructs all seven original JSON objects and compares their bytes. Wasm remains Brotli plus Base64.
 
 ## Runtime boundaries
 

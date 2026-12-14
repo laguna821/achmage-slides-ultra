@@ -1,3 +1,4 @@
+import { makeElement } from "./dom";
 import { plain } from "./source";
 
 export interface Unit {
@@ -134,7 +135,7 @@ export function phrases(
         const value = t.nodeValue ?? "";
         let at = 0;
         for (const m of value.matchAll(timeReference)) {
-          const span = doc.createElement("span");
+          const span = makeElement(doc, "span");
           span.className = "time-ref";
           span.textContent = m[0];
           t.before(doc.createTextNode(value.slice(at, m.index)), span);

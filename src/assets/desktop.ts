@@ -7,7 +7,10 @@ export function expandModel(id: string, bytes: Uint8Array<ArrayBuffer>) {
   return new Promise<Uint8Array<ArrayBuffer>>((resolve, reject) => {
     brotliDecompress(bytes, (error, output) => {
       if (error) reject(error);
-      else resolve(new Uint8Array(output));
+      else {
+        try { resolve(id === "en" ? restoreEnglish(output) : new Uint8Array(output)); }
+        catch (cause) { reject(cause instanceof Error ? cause : new Error("Invalid English data")); }
+      }
     });
   });
 }
@@ -15,4 +18,43 @@ export function expandModel(id: string, bytes: Uint8Array<ArrayBuffer>) {
 // The small role table is decoded once, on the first synchronous rank call.
 export function expandRoles(bytes: Int8Array<ArrayBuffer>) {
   return new Int8Array(brotliDecompressSync(new Uint8Array(bytes.buffer)));
+}
+
+export function unpackDictionary(encoded: string): Uint8Array<ArrayBuffer> {
+  const start = encoded.indexOf(":", 7) + 1;
+  const size = Number(encoded.slice(7, start - 1));
+  if (!Number.isSafeInteger(size) || size < 1 || size > 4000000 ||
+      encoded.length - start !== Math.ceil(size * 8 / 13) * 2) throw new Error("Invalid dictionary size");
+  const digits = new Int16Array(128).fill(-1);
+  let n = 0;
+  for (let i = 33; i < 127; i++) if (i !== 34 && i !== 39 && i !== 92) digits[i] = n++;
+  const output = new Uint8Array(size);
+  let value = 0, bits = 0, index = 0;
+  for (let i = start; i < encoded.length; i += 2) {
+    const a = digits[encoded.charCodeAt(i)], b = digits[encoded.charCodeAt(i + 1)];
+    const pair = a + b * 91;
+    if (!(a >= 0 && b >= 0 && pair < 8192)) throw new Error("Corrupt dictionary");
+    value |= pair << bits;
+    bits += 13;
+    while (bits >= 8 && index < size) {
+      output[index++] = value & 255;
+      value >>>= 8;
+      bits -= 8;
+    }
+  }
+  return output;
+}
+
+function restoreEnglish(bytes: Uint8Array) {
+  const size = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(0, true);
+  if (!size || size % 16 || size + 4 >= bytes.byteLength) throw new Error("Invalid lexicon size");
+  const lex = new Uint8Array(size);
+  let at = 4;
+  for (let i = 0; i < 16; i++) for (let j = i; j < size; j += 16) lex[j] = bytes[at++];
+  const json = new TextDecoder().decode(bytes.subarray(at));
+  let binary = "";
+  for (let i = 0; i < size; i += 8192) binary += String.fromCharCode(...lex.subarray(i, i + 8192));
+  const marker = '"lexicon":""';
+  if (json.split(marker).length !== 2) throw new Error("Missing lexicon");
+  return new TextEncoder().encode(json.replace(marker, '"lexicon":"' + btoa(binary) + '"'));
 }

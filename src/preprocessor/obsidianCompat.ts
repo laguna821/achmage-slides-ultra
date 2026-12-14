@@ -1,4 +1,5 @@
-import type { Vault, TFile } from "obsidian";
+import type { Vault } from "obsidian";
+import { filesFor } from "../v4/media";
 
 /**
  * Convert Obsidian-specific markdown syntax to standard markdown
@@ -50,9 +51,7 @@ function convertImageEmbeds(markdown: string, vault: Vault): string {
   return markdown.replace(
     /!\[\[([^\]|]+?\.(png|jpg|jpeg|gif|svg|webp|bmp))(?:\|(\d+(?:x\d+)?))?\]\]/gi,
     (_match: string, filename: string, _ext: string, size?: string) => {
-      const file = vault
-        .getFiles()
-        .find((f: TFile) => f.name === filename || f.path.endsWith(filename));
+      const file = filesFor(vault, "")(filename);
       if (file) {
         const resourcePath = vault.getResourcePath(file);
         if (size) {

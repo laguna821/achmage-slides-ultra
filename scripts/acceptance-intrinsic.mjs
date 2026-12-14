@@ -70,7 +70,7 @@ try {
       }));
       const vault = {
         getName: () => "synthetic",
-        getFiles: () => files,
+        getFileByPath: (p) => files.find(f=>f.path === p) ?? null,
         readBinary: async ({ width, height }) => new TextEncoder().encode(
           '<svg xmlns="http://www.w3.org/2000/svg" width="' + width + '" height="' +
           height + '"><rect width="100%" height="100%" fill="blue"/></svg>',
