@@ -69,6 +69,7 @@ export class FigureBook {
       original.family,
       context,
       source,
+      ...(original.assertion ? [original.assertion] : []),
     ]);
     const ordinal = this.occurrences.get(content) ?? 0;
     this.occurrences.set(content, ordinal + 1);
@@ -77,7 +78,8 @@ export class FigureBook {
     let key = Array.from(new Uint8Array(hash), (v) =>
       v.toString(16).padStart(2, "0"),
     ).join("");
-    if (this.anchor && !this.saved[key] && Object.keys(this.saved).length) {
+    // Old ambiguous edits belong in recovery, never on a different assertion.
+    if (this.anchor && !original.assertion && !this.saved[key] && Object.keys(this.saved).length) {
       const old =
         JSON.stringify([this.group, original.family, context, source]) +
         "#" +

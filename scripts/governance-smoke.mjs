@@ -38,8 +38,12 @@ function copyFixture() {
   // Evidence links point to implementation, tests and example manuscripts. Include the
   // actual files, so link validation sees the same targets as the checkout.
   const sources = run("git", ["ls-files", "-z", "--", "src", "scripts", "examples"], SOURCE_ROOT);
-  for (const file of sources.stdout.split("\0")) {
-    if (!/\.(?:ts|mjs|md)$/.test(file)) continue;
+  // Local review may precede staging the language runtime. Copy only the
+  // additional implementation targets referenced by the licensing notice.
+  const noticeTargets = ["src/v4/linguistic/engines.js", "src/v4/roleData.ts",
+    "scripts/train-roles.mjs", "scripts/build-language.mjs"];
+  for (const file of new Set([...sources.stdout.split("\0"), ...noticeTargets])) {
+    if (!/\.(?:ts|mjs|md)$/.test(file) && !noticeTargets.includes(file)) continue;
     const target = join(root, file);
     mkdirSync(dirname(target), { recursive: true });
     cpSync(join(SOURCE_ROOT, file), target);
@@ -49,6 +53,8 @@ function copyFixture() {
     "AGENTS.md",
     "README.md",
     "CONTRIBUTING.md",
+    "THIRD_PARTY_NOTICES.md",
+    "THIRD-PARTY-MAPS.md",
     "LICENSE",
   ]) {
     cpSync(join(SOURCE_ROOT, name), join(root, name));

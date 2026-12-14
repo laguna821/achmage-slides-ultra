@@ -5,9 +5,50 @@ export function typeCss(s: AchmageSettings) {
   if (s.layoutEngine === "v2") return "";
   const minimum = bodyMinimum(s.baseFontSize);
   const guards = `
+.sheet .area>.v4-source{display:grid;gap:16px;align-content:start;font-size:var(--body-size);line-height:1.43;min-width:0;grid-template-columns:repeat(2,minmax(0,1fr))}
+.sheet .area .v4-cell{background:var(--card);border:1px solid var(--border);border-radius:18px;padding:.79em 1em;min-width:0;overflow-wrap:anywhere;letter-spacing:-.014em}
+.sheet .area .v4-cell p,.sheet .area .v4-cell :is(ol,ul,li){font-size:inherit;line-height:inherit;margin:0}
+.sheet .area .v4-cell :is(ol,ul){padding-inline-start:1.6em;list-style:revert}
+.sheet .area .v4-cell li+li{margin-top:.26em}
+.sheet .area .v4-cell li::marker{font-weight:740;color:var(--accent)}
+.sheet .area .v4-cell:first-child:not(.v4-tab){border-inline-start:6px solid var(--accent);font-weight:600;color:var(--key)}
+.sheet .area .v4-cell.wide{grid-column:1/-1}
+.sheet .area .v4-cell.v4-tab{padding:0;border:none;background:transparent}
+.sheet .area .v4-tab table{font-size:var(--cell-size);width:100%;table-layout:fixed;line-height:1.26}
+.sheet .area .v4-tab :is(th,td){padding:.41em .65em;overflow-wrap:anywhere}
+.sheet .area .v4-tab .num{white-space:nowrap;text-align:right}
+.sheet.energy .area .v4-cell:not(.v4-tab){border-radius:40px 40px 40px 12px;background:linear-gradient(126deg,var(--card),color-mix(in srgb,var(--wave) 8%,var(--paper)))}
+.sheet.hallym .area .v4-cell{border-radius:0;border-top:4px solid var(--accent)}
+@media screen and (max-width:1024px){
+#stage.reading .sheet .area>.v4-source{display:flex;flex-direction:column;font-size:18px;gap:12px}
+#stage.reading .sheet .area .v4-cell{overflow-x:auto;flex:none}
+#stage.reading .sheet .area .v4-tab table{font-size:17px;min-width:max-content}
+}
+.sheet .v4-evidence-list>[role=listitem]{display:block;padding-inline-start:1.6em;position:relative}
+.sheet .v4-evidence-list>[role=listitem]::before{content:"•";position:absolute;inset-inline-start:0}
+.sheet .v4-evidence-list>[role=listitem][data-index]::before{content:attr(data-index) "."}
+.sheet .area img.asu-media{cursor:zoom-in}
+.sheet .area img.asu-media[width]{width:min(var(--embed-width,100%),100%)}
+.sheet .area .v4-screen{display:flex;flex-direction:column;align-items:stretch;justify-content:center;gap:18px;margin:0;min-width:0;max-width:100%}
+.sheet .area .v4-screen.beside{flex-direction:row;align-items:center;gap:32px}
+.sheet .area .v4-screen>.v4-shot{margin:0;min-width:0;max-width:100%;padding:0;background:none}
+.sheet .area .v4-screen.beside>.v4-shot{flex:1}
+.sheet .area .v4-shot>p{margin:0}
+.sheet .area :is(.v4-screen,.v4-media-text) img.asu-media{width:min(var(--fit-w),100%);height:var(--fit-h);object-fit:contain}
+.sheet .area .v4-media-text img.asu-media{margin:12px auto}
+.sheet .area .v4-screen>.v4-caption{padding:10px 24px;align-self:center;border-inline-start:5px solid var(--accent);line-height:1.44}
+.sheet .area .v4-screen.beside>.v4-caption{flex:0 0 32%;min-width:0}
+@media screen and (max-width:1024px){
+#stage.reading .sheet .area .v4-screen{flex-direction:column;gap:14px}
+#stage.reading .sheet .area .v4-screen>*{width:100%;flex:none}
+}
+.sheet .area .v4-screen-crop{margin:auto;max-width:100%;background-repeat:no-repeat}
+.sheet .area .v4-screen-crop+small{display:block;text-align:center;font-size:max(16px,.7em);line-height:1.5}
 .sheet{--body-min:${minimum}px;text-rendering:geometricPrecision}
 .sheet .area :is(code,pre){font-size:max(16px,.9em)}
-.sheet .area pre code{font-size:1em}
+.sheet .area pre code{font-size:1em;white-space:break-spaces}
+.sheet .area .katex{display:inline-block;max-width:100%;padding-block:.45em}
+.sheet .area .katex:has(>math[display=block]){display:block}
 .sheet .v4-quantity{white-space:nowrap;word-break:keep-all;font-variant-numeric:tabular-nums}
 .sheet .area table{color:var(--ink)}
 .sheet .area table:not(.comfortable,.spacious){font-size:max(16px,.93em)}
@@ -23,6 +64,7 @@ export function typeCss(s: AchmageSettings) {
 .sheet .area>.v4-board.strip{grid-template-columns:minmax(0,5fr) minmax(0,7fr);grid-template-rows:minmax(0,1fr) auto;grid-template-areas:"copy media" "data data"}
 .sheet .area>.v4-board.side{grid-template-areas:"copy data" "media data";grid-template-columns:minmax(0,6fr) minmax(0,5fr)}
 .sheet .area>.v4-board.offset{grid-template-areas:"copy data" "copy media";grid-template-columns:minmax(0,4fr) minmax(0,6fr)}
+.sheet .area>.v4-board.offset:not(.with-chart){grid-template-columns:minmax(0,var(--story-track)) minmax(0,var(--table-track));grid-template-rows:auto minmax(0,1fr)}
 .sheet .area>.v4-board.shelf{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr) auto;grid-template-areas:"copy" "media" "data"}
 .sheet .area>.v4-board.parallel,.sheet .area>.v4-board.portrait{grid-template-columns:minmax(0,5fr) minmax(0,7fr);grid-template-rows:minmax(0,1fr);grid-template-areas:"copy media"}
 .sheet .area>.v4-board.portrait{grid-template-columns:minmax(0,7fr) minmax(0,5fr)}
@@ -54,11 +96,15 @@ export function typeCss(s: AchmageSettings) {
 .sheet .v4-data{grid-area:data;display:flex;align-items:center;justify-content:center;flex-direction:column}
 .sheet .area .v4-board table{font-size:max(16px,.89em);line-height:1.26}
 .sheet .v4-board :is(th,td){padding:.41em .65em;overflow-wrap:anywhere}
+.sheet .v4-board th.num{text-align:right}
+.sheet .v4-board td.num{white-space:nowrap}
 .sheet .v4-board th:first-child{border-top-left-radius:12px}
 .sheet .v4-board th:last-child{border-top-right-radius:12px}
 .sheet .v4-media{grid-area:media;display:flex;flex-direction:column;justify-content:center;align-items:stretch;padding:18px 24px;gap:.48em;background:color-mix(in srgb,var(--key) 6%,var(--card));border:1px solid var(--border);border-radius:24px}
 .sheet .v4-plot{position:relative;flex:1 1 auto;min-height:164px;min-width:0;display:grid;align-items:center;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
 .sheet .v4-media .v4-plot>.diagram{width:100%;height:100%!important;min-height:156px;background:none}
+.sheet .v4-plot.v4-bars{container-type:size}
+.sheet .v4-bars>.chart{font-size:clamp(1em,min(4.5cqw,calc(100cqh / (2.5 + 2.25 * var(--bars)))),1.4em)}
 .sheet .v4-notes{font-weight:570;line-height:1.39;color:var(--key);text-wrap:balance}
 .sheet .v4-aux{grid-area:aux;display:flex;align-items:stretch;justify-content:center;flex-direction:column}
 .sheet .v4-aux>.viz{height:100%}
@@ -68,7 +114,8 @@ export function typeCss(s: AchmageSettings) {
 @media screen and (max-width:1024px){
 #stage.reading .sheet .area .v4-board{display:flex;flex:none;height:auto;min-height:max-content;flex-direction:column;font-size:18px;gap:16px}
 #stage.reading .sheet .area .v4-board>*{display:block;flex:none;min-height:0;width:100%;height:auto;overflow-x:auto}
-#stage.reading .sheet .area .v4-plot{display:block;overflow-x:auto;flex:none;height:auto;min-height:0}
+#stage.reading .sheet .area .v4-plot{display:block;overflow-x:auto;flex:none;height:auto;min-height:0;container-type:normal}
+#stage.reading .sheet .area .v4-bars>.chart{font-size:1em}
 #stage.reading .sheet .area .diagram{overflow-x:auto;max-width:100%;height:auto!important;overscroll-behavior-inline:contain}
 #stage.reading .sheet .area .v4-plot>.diagram{min-height:140px}
 #stage.reading .sheet .area :is(.diagram,.viz)>svg{display:block;width:max(100%,var(--read-plot,100%));height:auto!important;max-width:none;max-height:none}

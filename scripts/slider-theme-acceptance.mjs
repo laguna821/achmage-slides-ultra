@@ -358,9 +358,6 @@ function resolvePlaywrightCore() {
   const candidates = [];
   if (process.env.PLAYWRIGHT_CORE_PATH) candidates.push(process.env.PLAYWRIGHT_CORE_PATH);
   candidates.push("playwright-core");
-  candidates.push(
-    "C:/Users/82109/AppData/Local/npm-cache/_npx/e41f203b7505f1fb/node_modules/playwright-core",
-  );
   const npmNpxRoot = path.join(
     process.env.LOCALAPPDATA ?? "",
     "npm-cache",

@@ -1,5 +1,7 @@
+import { readingPlan, type ReadingPlan } from "../v4/reading";
+import { expressions, type Expression } from "../v4/representation";
 import { plain, type Block, type Group } from "../v2/source";
-import { diagramFrom, inferDiagram, type DiagramSpec } from "../v2/atlas";
+import { inferDiagram, type DiagramSpec } from "../v2/atlas";
 import type { Preference } from "./semantic";
 import type { Observation } from "./composition";
 type Money = { n: number; u: string };
@@ -34,6 +36,9 @@ export interface CrossEvidence {
   conflict?: boolean;
 }
 export interface Representation {
+  proposals?: import("../v4/proposals").Proposal[];
+  options?: Expression[];
+  reading?: ReadingPlan;
   mode: "text" | "visual" | "paired";
   reason: string;
   spec?: DiagramSpec;
@@ -324,12 +329,18 @@ export function representation(
   pref: Preference,
   diagrams: boolean,
   charts: boolean,
+  table: Extract<Block, { kind: "table" }> | null =
+    next?.kind === "table" ? next : null,
 ): Representation {
   const text = (reason: string): Representation => ({ mode: "text", reason });
   if (explicit(b)) return { mode: "visual", reason: "원문에서 지정한 도식" };
   if (b.kind === "list" && b.branches && !pref.alternate)
     return { mode: "visual", reason: "상위 항목과 하위 목록의 소속 관계" };
   if (pref.hideAuto) return text("자동 시각화 숨김");
+  if(b.kind==="list" && diagrams && b.node?.proposals?.length && !pref.pinned && !pref.alternate)
+    return {...text("원문 목록 · 직접 선택 대기"),
+      proposals:b.node.proposals.filter(({fact})=>charts ||
+        !["bar","pie"].includes(fact.option!.spec.family)).map(o=>o.view)};
   if (b.kind === "table") {
     if (!charts || !b.rows.length) return text("원표 유지");
     if (b.head.some((x) => uncertain.test(plain(x))))
@@ -346,67 +357,80 @@ export function representation(
   if (
     b.kind !== "flow" ||
     !diagrams ||
-    /<(?:blockquote|img|math)\b/.test(b.html)
+    /<(?:img|math)\b/.test(b.html) ||
+    (/<blockquote\b/.test(b.html) && !b.semantics?.graph?.callout)
   )
     return text("원문 유지");
   const value = plain(b.html);
   const facts = b.semantics?.relations;
-  const evidence = facts?.find(
-    (r) =>
-      r.status === "confirmed" && r.spec && (charts || r.spec.family !== "bar"),
+  const offered = b.node?.proposals?.filter(({ fact }) =>
+    charts || !["bar", "pie"].includes(fact.option!.spec.family),
   );
-  // Refuse uncertain intervals without discarding an independently confirmed
-  // sentence elsewhere in the paragraph. Legacy callers only supply HTML.
-  const consent = facts?.find(
-    (r) =>
-      r.status === "suggested" &&
-      r.option?.key &&
-      pref.approved?.includes(r.option.key),
+  const proposals = offered?.map((p) => p.view);
+  const reading = readingPlan(
+    offered
+      ? [...(facts ?? []).filter((f) => !f.option?.key), ...offered.map((p) => p.fact)]
+      : facts ?? [],
+    table ?? undefined,
+    pref.approved,
   );
-  const spec =
-    diagramFrom(evidence) ??
-    diagramFrom(consent?.option) ??
-    (facts === undefined &&
-    !uncertain.test(value) &&
-    !/<(?:a|code)\b/.test(b.html)
-      ? inferDiagram(value)
-      : undefined);
-  if (!spec || (spec.family === "bar" && !charts)) {
-    const candidate = facts?.find((r) => r.status === "suggested");
-    return candidate
-      ? {
-          mode: "text",
-          reason: "제안만 표시 · " + candidate.rule,
-          evidence: candidate,
-        }
-      : text(
-          facts?.length || uncertain.test(value)
-            ? "조건·추정·질문은 문장 유지"
-            : "명시적 관계 없음",
-        );
-  }
-  if (
-    spec.family === "bar" &&
-    next?.kind === "table" &&
-    next.node?.observation?.axis
-  ) {
-    // The actual row owns its chart. Keep a prose comparison eligible for
-    // composition instead of creating a second figure from the same values.
-    const axis = next.node.observation.axis;
+  const options = expressions(reading, charts).filter(({ spec, approved }) => {
+    if (approved) return true;
+    if (reading.units.some((u) => u.approved)) return false;
     if (
+      next?.kind === "code" &&
+      explicit(next) &&
+      spec.family === "flowchart" &&
+      depicts(spec.labels, next.text)
+    )
+      return false;
+    const axis = table?.node?.observation?.axis;
+    if (spec.family !== "bar" || !table || !axis) return true;
+    return !(
       echoed(axis, [value]) ||
       (!!spec.values?.length &&
         spec.values.every((raw, j) => {
           const i = axis.indices[j];
           return (
             i !== undefined &&
-            compact(next.head[i]) === compact(spec.labels[j]) &&
-            plain(next.rows[0][i]).replace(/\s+/g, "") ===
+            compact(table.head[i]) === compact(spec.labels[j]) &&
+            plain(table.rows[0][i]).replace(/\s+/g, "") ===
               raw.replace(/\s+/g, "")
           );
         }))
-    )
-      return text("다음 원표의 동일한 수치와 함께 표시");
+    );
+  });
+  if (options.length) {
+    const best = options[0];
+    return {
+      mode: "paired",
+      spec: best.spec,
+      reason: best.reason,
+      evidence: best.fact,
+      proposals,
+      options,
+      reading,
+    };
+  }
+  if (reading.units.length)
+    return {
+      ...text("다음 원표 또는 원본 도식의 설명 · 중복 생성 생략"),
+      proposals,
+      reading,
+    };
+  const spec =
+    facts === undefined &&
+    !uncertain.test(value) &&
+    !/<(?:a|code)\b/.test(b.html)
+      ? inferDiagram(value)
+      : undefined;
+  if (!spec || (spec.family === "bar" && !charts)) {
+    return {
+      ...text(facts?.length || uncertain.test(value)
+        ? "조건·추정·질문은 문장 유지"
+        : "명시적 관계 없음"),
+      proposals,
+    };
   }
   if (
     next?.kind === "code" &&
@@ -415,14 +439,7 @@ export function representation(
     depicts(spec.labels, next.text)
   )
     return text("다음 원본 도식의 설명 · 중복 생성 생략");
-  return {
-    mode: "paired",
-    reason: consent
-      ? "직접 선택한 제안 · " + consent.rule
-      : (evidence?.rule ?? "명시된 관계와 원문 병치"),
-    spec,
-    evidence: evidence ?? consent,
-  };
+  return { mode: "paired", reason: "명시된 관계와 원문 병치", spec };
 }
 export function echoed(
   axis: NonNullable<Observation["axis"]>,

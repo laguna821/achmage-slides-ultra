@@ -1,13 +1,25 @@
+import { namedTerms, parallelFrame } from "./frames";
+import { quantities } from "./quantity";
+import { hierarchy, list, type Branch } from "./ownership";
+import { observations } from "./context";
+import { sharedObservations } from "./relations";
 import { alignedColumn, type TableWitness } from "./tableEvidence";
 import {
   assertion,
+  instructions,
+  calendarModifier,
   literalContrast,
   narratedSteps,
   spokenBounds,
 } from "./discourse";
-import { dated, startsWithDate, timeline } from "./chronology";
+import { dated, dateFields, followingDate, timeline } from "./chronology";
 import { parallelMeasures } from "./parallelMeasures";
-import { inferDiagram, validLabel, type DiagramSpec } from "../v2/atlas";
+import {
+  projectFact,
+  inferDiagram,
+  validLabel,
+  type DiagramSpec,
+} from "../v2/atlas";
 
 interface Range {
   /** UTF-16, end exclusive. Offsets always refer to the original input. */
@@ -26,11 +38,12 @@ export interface SemanticSpan extends Range {
   column?: number;
   inline: InlineSpan[];
 }
-interface Branch {
-  parent: string;
-  children: string[];
-}
 export interface RelationEvidence {
+  /** A failed token partition may be superseded only by a complete
+   * independently aligned reading of exactly the same source. */
+  segmentation?: "incomplete-quantity" | "incomplete-date";
+  through?: number;
+  support?: Pick<Range, "start" | "end">[];
   witness?: TableWitness;
   kind: "sequence" | "comparison" | "time" | "hierarchy";
   start: number;
@@ -38,11 +51,33 @@ export interface RelationEvidence {
   labels: string[];
   rule: string;
   status: "confirmed" | "suggested" | "rejected";
-  spec?: DiagramSpec;
+  observations?: string[];
+  measure?: string;
+  partition?: boolean;
+  condition?: number;
   /** Never an automatic spec. Requires a unique source and explicit selection. */
   option?: { spec: DiagramSpec; branches?: Branch[]; key?: string };
   /** Explicit subdivisions of an existing node, never flattened into siblings. */
   branches?: Branch[];
+}
+
+/** Retain the validated interpretation for an explicit choice only. */
+export function suggest(fact: RelationEvidence, reason: string) {
+  if (fact.status !== "confirmed") return;
+  const spec = projectFact(fact);
+  if (!spec) {
+    fact.status = "rejected";
+    return;
+  }
+  fact.status = "suggested";
+  fact.rule += " · " + reason;
+  fact.option = { spec, branches: fact.branches };
+}
+
+export function reject(fact: RelationEvidence) {
+  fact.status = "rejected";
+  delete fact.segmentation;
+  delete fact.option;
 }
 
 // Only lift display text from simple inline markup. Code, math, embedded media,
@@ -61,7 +96,7 @@ function project(span: SemanticSpan) {
     .trim();
 }
 
-export function spans(text: string): SemanticSpan[] {
+export function spans(text: string, nested=false): SemanticSpan[] {
   const result: SemanticSpan[] = [];
   let fence = "",
     row = -1;
@@ -79,7 +114,7 @@ export function spans(text: string): SemanticSpan[] {
       fence = block;
       continue;
     }
-    if (/^\s*>|^(?: {4}|\t)/.test(source)) continue;
+    if (/^\s*>/.test(source)||!nested&&/^(?: {4}|\t)/.test(source)) continue;
     const tokens: InlineSpan[] = [];
     for (const m of source.matchAll(inlinePattern)) {
       const start = base + m.index;
@@ -178,7 +213,7 @@ const negative =
 const cause =
   /(?:^|\s)인과(?:관계|성|[:：\s]|$)|원인|유발|초래|때문에|영향을|결과로|\b(?:causes?|caused|causal|because|leads? to|results? in|due to|implies)\b/iu;
 const question =
-  /[?？]|질문|사실인지|까\s*싶|(?:까(?:요)?|나요|[인는은]가요?|할지|을지|일지|지요|냐고|냐|맞죠|맞나|인가)[.。!！\s]*$|(?:인지|는지|[갈될릴질할일]지)\s*(?:묻|궁금|확인|조사|연구|판단|검토|논의|알|모르)/u;
+  /[?？]|질문|사실인지|까\s*싶|(?:까(?:요)?|나요|[인는은]가요?|할지|을지|일지|지요|냐고|냐|맞죠|맞나|인가)[.。!！\s]*$|(?:인지|는지|[갈될릴질할일]지)\s*(?:묻|궁금|확인(?!한다)|조사|연구|판단|검토|논의|알|모르)/u;
 const hypothesis =
   /예시|예에서|예[:：]|예(?:일|이다|로\s*든)|예를\s*들|가령|가설|예컨대|만약|만일|가정(?:하|할|해|이|한|에|상|[:：]|\s+아래)|전제|조건|경우에|비유|또는|혹은|선택지/u;
 const tentative =
@@ -194,8 +229,18 @@ function doubtful(raw: string) {
     uncertainEnglish.test(s)
   );
 }
-const conditional = /(?:하|되|라|다|이|으)면/u;
+const conditional = /(?:하|되|라|다|이|으)면(?=[,，.。!?\s]|$)/u;
 
+export function protectedScope(raw:string) {
+ if(/\b(?:exclude[ds]?|excluding|except|neither|nor|cannot)\b|n['’]t\b/iu.test(raw))return "negative";
+ if(negative.test(assertion(raw)))return "negative";
+ if(cause.test(raw))return "cause";
+ // Test scope on the proposition after removing the comparison operator.
+ // Its connective ending introduces the axis, not a hypothetical value.
+ const proposition=raw.replace(/비교하면/gu,"");
+ if(doubtful(proposition)||conditional.test(proposition))return "qualified";
+ return undefined;
+}
 const heading =
   /^[^,，:：→]{0,36}?(?:절차|순서|단계|과정|흐름|공정|프로세스|\b(?:workflows?|steps?|order|sequence|process|stages?))\s*(?:(?:은|는|is\b|are\b)\s*[:：]?|[:：—–-])\s*/iu;
 const arrow = /(?:→|⇒|->|➜|⟶)/u;
@@ -210,20 +255,17 @@ const transition = new RegExp(
 const last =
   /(?:^|\s)(?:마지막|맨\s*(?:나중|끝)|끝으로|최종적으로|finally|lastly)/iu;
 const sequenceSuffix =
-  /(?:의)?\s+순(?:서)?(?:이?다|입니다|(?:으?로|대로)(?:\s+[가-힣]{1,14}(?:다|요))?)?$/u;
+  /(?:의)?\s+순(?:서)?(?:를\s*(?:따른다|지킨다)|이?다|입니다|(?:으?로|대로)(?:\s+[가-힣]{1,14}(?:다|요))?)?$/u;
 const numbered =
   /^(?:(\d+)\s*단계(?:는|\s*[:：])?|step\s+(\d+)\s*[:：])\s+(.+)$/iu;
 interface Proposal {
+  segmentation?: RelationEvidence["segmentation"];
   spec: DiagramSpec;
   rule: string;
   invalid?: string;
   branches?: Branch[];
   consumesNext?: boolean;
-}
-function list(s: string) {
-  return s
-    .split(/[,，·、]\s*(?:and\s+)?|(?<=\s)(?:and|및)(?=\s)/iu)
-    .map((v) => v.trim());
+  observedBranches?: boolean;
 }
 function flow(labels: string[], rule: string): Proposal {
   return { spec: { family: "flowchart", direction: "LR", labels }, rule };
@@ -241,6 +283,13 @@ function linkedActions(body: string): Proposal | undefined {
     (m) => !m[1] || (m[1].charCodeAt(0) - 0xac00) % 28 === 4,
   );
   if (!link) return;
+  // An embedded adnominal phrase can mention time without asserting
+  // multiple successive actions in the enclosing sentence.
+  if (
+    /(?:있다|없다|이다|이었다|였다|남는다|보인다)$/u.test(body) &&
+    !/^(?:먼저|우선)/u.test(body)
+  )
+    return;
   const legacy = inferDiagram(body);
   if (legacy?.condition !== undefined)
     return { spec: legacy, rule: "명시된 분기와 후속 행동" };
@@ -351,7 +400,9 @@ function steps(s: string): Proposal | undefined {
     // A heading alone cannot turn a series of measured observations into steps.
     if (series === body && Array.from(names.matchAll(unitValue)).length >= 2)
       return;
-    const item = flow(list(names), "명시된 진행 순서");
+    const sequence = list(names);
+    // A connective belongs to the edge, not the next event's label.
+    const item = flow(sequence.map((name,i)=>i ? name.replace(next,"") : name), "명시된 진행 순서");
     if (
       /등(?:의|을|이)?\s|[을를]\s*(?:가리|뜻|의미|포함|비교|선택|설명|열거)|(?:나뉜다|구분된다|열거한다)$/u.test(
         names,
@@ -360,150 +411,6 @@ function steps(s: string): Proposal | undefined {
       item.invalid = "항목 설명 또는 나열";
     return item;
   }
-}
-
-function members(s: string) {
-  const items = list(s);
-  // With commas already present, 과 at the end of a word may be part of
-  // a noun. Only treat 와/과 as a binary conjunction in an undelimited pair.
-  if (items.length !== 1) return items;
-  // The same syllable occurs inside 성과, 결과, 학과, etc. Compare
-  // every grammatically possible boundary. Only the common head of parallel
-  // noun phrases may resolve more than one plausible conjunction.
-  const pairs: string[][] = [];
-  for (const m of s.matchAll(/[와과]\s+/gu)) {
-    if (!m.index || !particle(s[m.index - 1], m[0][0])) continue;
-    const children = [s.slice(0, m.index), s.slice(m.index + m[0].length)];
-    if (children.every(Boolean)) pairs.push(children);
-  }
-  if (pairs.length === 1) return pairs[0];
-  const parallel = pairs.filter(
-    ([a, b]) => a.split(/\s+/u).at(-1) === b.split(/\s+/u).at(-1),
-  );
-  return parallel.length === 1 ? parallel[0] : items;
-}
-function particle(tail: string, marker: string) {
-  if (!/[가-힣]/u.test(tail)) return true;
-  const final = (tail.charCodeAt(0) - 0xac00) % 28 !== 0;
-  return final === /^[을은과]$/u.test(marker);
-}
-function partition(s: string, parents?: string[]): Branch | undefined {
-  const en =
-    /^(.{1,32}?)\s+(?:consists? of|(?:is|are) (?:split|divided|grouped) into|(?:is|are) composed of)\s+(.+)$/iu.exec(
-      s,
-    );
-  if (en) return { parent: en[1], children: list(en[2]) };
-  const predicate =
-    /으?로\s*(나뉜다|나뉘었다|나눴다|나눈다|나누었다|나누어진다|갈랐다|구분된다|구분한다|분류된다|분류한다|분류했다|구분했다|구성했다|세분한다|구성된다|이루어진다|나뉩니다|구분됩니다|구성됩니다|나뉘어요|나뉘었어요|구분했어요|나눴어요|나누었어요|분류했어요|나눠요|구분해요|분류해요|나누었습니다|구성했어요)$/u.exec(
-      s,
-    );
-  if (!predicate) return;
-  const prefix = s.slice(0, predicate.index);
-  const passive = /되|됩|나뉘|나뉜|나뉩|어진/u.test(predicate[1]);
-  // Test case markers before the first coordinated phrase. An object
-  // inside a relative clause is a child modifier, not the group name.
-  const options: Array<Branch & { score: number }> = [];
-  for (const mark of prefix.matchAll(/[을를은는]\s+/gu)) {
-    const i = mark.index;
-    if (!i || i > 48 || !particle(prefix[i - 1], mark[0][0])) continue;
-    const object = /[을를]/u.test(mark[0]);
-    if (object && passive) continue;
-    const before = prefix.slice(0, i);
-    if (/[,，·]|[와과]\s/u.test(before)) break;
-    const parent = object ? before.replace(/^.{1,25}?[은는]\s+/u, "") : before;
-    const body = prefix.slice(i + mark[0].length).replace(/^다시\s+/u, "");
-    const children = members(body);
-    if (
-      children.length < 2 ||
-      !validLabel(parent) ||
-      (parents && !parents.includes(parent))
-    )
-      continue;
-    const complement = /[을를]\s/u;
-    const parallel = children.every((c) => complement.test(c));
-    // An active verb with a genuine object licenses "직원은 자료를 …".
-    // Prefer balanced operands over taking an object from one child.
-    let score = object ? 2 : 1;
-    if (parallel) score += 5;
-    if (children.some((c) => complement.test(c)) && !parallel) score -= 2;
-    if (
-      children.every(
-        (c) => c.split(/\s+/u).length === children[0].split(/\s+/u).length,
-      )
-    )
-      score += 2;
-    if (
-      children.every(
-        (c) => c.split(/\s+/u).at(-1) === children[0].split(/\s+/u).at(-1),
-      )
-    )
-      score += 2;
-    if (/[은는]\s/u.test(children[0]) && !/[은는]\s/u.test(children[1]))
-      score -= 1;
-    options.push({ parent, children, score });
-  }
-  options.sort((a, b) => b.score - a.score);
-  if (options[0] && options[0].score !== options[1]?.score) {
-    const { parent, children } = options[0];
-    return { parent, children };
-  }
-}
-function included(s: string): Branch | undefined {
-  const entry =
-    /^(.{1,32}?)(?:\s+(?:아래|산하|하위|안))?에(?:는)?\s+(.+?)(?:이|가|을|를)\s*(?:있고|있다|있어요|있습니다|속한다|들어간다|들어가고|속하고|포함되고|포함된다|둔다|(?:각각\s+)?딸려\s*있다)?$/u.exec(
-      s,
-    );
-  if (entry) return { parent: entry[1], children: members(entry[2]) };
-}
-
-function subdivisions(root: Branch, s: string): Branch[] | undefined {
-  const direct = partition(s, root.children);
-  const groups = direct
-    ? [direct]
-    : /(?:있다|있어요|있습니다|속한다|들어간다|포함된다|둔다)$/u.test(s)
-      ? s
-          .split(
-            /(?<=들어가고|속하고|있고|포함되고)\s+|[,，]\s*(?=[^,，]{1,24}?에(?:는)?\s+)(?![^,，]{1,24}?(?:들어가고|속하고|있고|포함되고)\s)/u,
-          )
-          .map(included)
-      : [];
-  const result: Branch[] = [];
-  for (const group of groups) {
-    if (!group || group.children.length < 2 || group.children.length > 7)
-      return;
-    const parent = root.children.find(
-      (c) => c.toLowerCase() === group.parent.toLowerCase(),
-    );
-    if (!parent || result.some((r) => r.parent === parent)) return;
-    const names = new Set([root.parent, ...root.children]);
-    for (const child of group.children) {
-      if (!validLabel(child) || names.has(child)) return;
-      names.add(child);
-    }
-    result.push({ parent, children: group.children });
-  }
-  if (result.length) return result;
-}
-function hierarchy(s: string, following?: string): Proposal | undefined {
-  const halves = s.split(/(?<=있고)\s+(?=.{1,32}?에(?:는)?\s+)/u);
-  const root = partition(halves[0]) ?? included(halves[0]);
-  if (!root || root.children.length < 2) return;
-  const detail = halves[1] ?? following;
-  const branches = detail ? subdivisions(root, detail) : undefined;
-  // Mere co-location (e.g. objects in a room) has no membership semantics.
-  if (
-    !branches &&
-    !partition(s) &&
-    !/\s(?:산하|하위)에|(?:속한다|포함된다)$/u.test(s)
-  )
-    return;
-  const labels = [root.parent, ...root.children];
-  return {
-    spec: { family: "mindmap", labels },
-    rule: branches ? "상위 항목과 명시된 세부 분류" : "대상과 하위 분류",
-    branches,
-    consumesNext: !!branches && halves.length === 1,
-  };
 }
 
 const shares =
@@ -553,7 +460,8 @@ function measures(s: string): Proposal | undefined {
     )
   )
     return;
-  if (units.size !== 1) invalid = "단위 불일치";
+  const incomplete = !pie && units.size<=1 && labels.length<parts.length;
+  if (units.size > 1) invalid = "단위 불일치";
   const periods = labels.map((v) => v.match(/\d+(?:년|월|분기)/u)?.[0]);
   if (
     new Set(periods).size > 1 &&
@@ -575,6 +483,7 @@ function measures(s: string): Proposal | undefined {
     spec: { family: pie ? "pie" : "bar", labels, values },
     rule: pie ? "전체 100%의 구성비" : "같은 단위의 명시적 비교",
     invalid,
+    segmentation: incomplete && new Set(periods).size<=1 ? "incomplete-quantity" : undefined,
   };
 }
 
@@ -727,45 +636,24 @@ function change(s: string): Proposal | undefined {
   return contrast(clauses, rule, invalid);
 }
 
-const countWords = [
-  "영",
-  "한",
-  "두",
-  "세",
-  "네",
-  "다섯",
-  "여섯",
-  "일곱",
-  "여덟",
-  "아홉",
-  "열",
-];
-const count = (raw: string) =>
-  /^\d/.test(raw) ? decimal(raw) : countWords.indexOf(raw);
-const partOf =
-  "(\\d+(?:,\\d{3})*|" +
-  countWords.join("|") +
-  ")\\s*(번|명|건|개|대|회|권|장|차례|곳)";
-const fraction = new RegExp(
-  "(?<!\\d)" + partOf + "\\s*(?:중에서|중|가운데)\\s*" + partOf,
-  "gu",
-);
 function ratios(s: string): Proposal | undefined {
-  const [a, b, more] = s.matchAll(fraction);
-  if (!a || !b || more) return;
-  const start = a.index + a[0].length;
+  if (!/(?:중|가운데)/u.test(s)) return;
+  const [a, b, c, d, extra] = quantities(s);
+  if (!a || !b || !c || !d || extra) return;
+  const part = /^\s*(?:중에서|중|가운데)\s*$/u;
+  if (!part.test(s.slice(a.end, b.at)) || !part.test(s.slice(c.end, d.at)))
+    return;
   const conjunct = /(?:[가-힣][고며][,，]?|[,，])\s+/u.exec(
-    s.slice(start, b.index),
+    s.slice(b.end, c.at),
   );
   if (!conjunct) return;
-  const split = start + conjunct.index + conjunct[0].length;
-  const valid = [a, b].every(
-    (m) =>
-      m[2] === a[2] &&
-      m[4] === a[2] &&
-      count(m[1]) > 0 &&
-      count(m[3]) <= count(m[1]),
-  );
+  const split = b.end + conjunct.index + conjunct[0].length;
+  const valid =
+    [b, c, d].every((x) => x.unit === a.unit) &&
+    a.rank > 0 &&
+    c.rank > 0 &&
+    b.rank <= a.rank &&
+    d.rank <= c.rank;
   return contrast(
     [
       s
@@ -800,7 +688,10 @@ function compare(s: string): Proposal | undefined {
   const pair: Proposal | undefined =
     ratios(s) ?? change(s) ?? measures(s) ?? parallelMeasures(s);
   if (pair) {
-    if (compoundUnit(s)) pair.invalid = "복합 단위 검증 불가";
+    if (compoundUnit(s)) {
+      pair.invalid = "복합 단위 검증 불가";
+      delete pair.segmentation;
+    }
     return pair;
   }
   // A contrast word must have both operands. Unparsed quantities cannot
@@ -821,8 +712,7 @@ function candidate(
   // An impossible interval cannot become a plausible sequence just
   // because the same verbs are also separated by a connective.
   const explicit =
-    (datedEvents?.orderConflict ? undefined : steps(s)) ??
-    hierarchy(s, following);
+    (datedEvents?.orderConflict ? undefined : steps(s)) ?? hierarchy([s]);
   if (explicit) return explicit;
   if (datedEvents && !datedEvents.invalid) return datedEvents;
   const numeric = compare(s);
@@ -882,7 +772,20 @@ function assess(
     evidence.rule += " · 부정 또는 인과";
   else if (kind === "comparison" && /[−–—±﹣－＋]\s*\d|[+-]\s+\d/u.test(raw))
     evidence.rule += " · 원문 부호 보존 불가";
-  else if (invalid) evidence.rule += " · " + invalid;
+  else if (invalid) {
+    evidence.rule += " · " + invalid;
+    if(!protectedScope(raw)){
+      if(proposal.segmentation)evidence.segmentation=proposal.segmentation;
+      if(kind==="time"){
+        const fields=dateFields(raw);
+        const lostAnchor=fields.some((d,i)=>spec.values?.[i]!==d.raw);
+        const splitOperand=labels.some(label=>/(?:^|\s)\S+[은는]$/u.test(label));
+        if(fields.length>=2&&(lostAnchor||splitOperand)&&fields.every((d,i)=>
+          d.valid&&d.axis===fields[0].axis&&(!i||d.order>fields[i-1].order)))
+          evidence.segmentation="incomplete-date";
+      }
+    }
+  }
   else if (
     labels.length < min ||
     labels.length > max ||
@@ -896,7 +799,8 @@ function assess(
       spec.condition === undefined &&
       arrow.test(raw) &&
       /[이가을를은는]\s+\S{1,24}면\s/u.test(raw.split(arrow)[0])) ||
-    (spec.condition === undefined &&
+    (!proposal.observedBranches &&
+      spec.condition === undefined &&
       conditional.test(
         kind === "comparison" ? raw.replace(/비교하면/gu, "") : raw,
       ))
@@ -906,7 +810,10 @@ function assess(
     evidence.option = { spec, branches: proposal.branches };
   } else {
     evidence.status = "confirmed";
-    evidence.spec = spec;
+    if (spec.values) evidence.observations = spec.values;
+    if (spec.measure) evidence.measure = spec.measure;
+    if (spec.condition !== undefined) evidence.condition = spec.condition;
+    if (spec.family === "pie") evidence.partition = true;
     if (proposal.branches) evidence.branches = proposal.branches;
   }
   return evidence;
@@ -945,9 +852,39 @@ export function relations(
     let value = project(unit);
     if (starts.has(unit.start)) value = value.slice(1);
     if (ends.has(unit.end)) value = value.slice(0, -1);
-    return value;
+    return namedTerms(value);
+  };
+  // Scope a complete source interval exactly once, irrespective of which
+  // parser recognised it or how many sentences it consumed.
+  const qualify = (claim: Proposal, first: number, last: number): Proposal => {
+    const unit = units[first];
+    const before = units[first - 1],
+      after = units[last + 1];
+    const inScope = (a: SemanticSpan, b: SemanticSpan) =>
+      a.kind === "sentence" &&
+      b.kind === "sentence" &&
+      !starts.has(b.start) &&
+      !ends.has(a.end) &&
+      /^[ \t]*(?:\r\n?|\n)?[ \t]*$/.test(text.slice(a.end, b.start));
+    const lead = before && inScope(before, unit) ? visible(before) : "";
+    const tail = after && inScope(units[last], after) ? visible(after) : "";
+    // Bare pronouns cannot by themselves override an authored arrow.
+    // An explicit referent (such as "this sequence") always scopes it.
+    const explicit = arrow.test(text.slice(unit.start, units[last].end));
+    const governed =
+      /(?:가정하자|가정해\s*보자|예를\s*들어|가령|예컨대|예시|가설)(?:[.。:：,，])?$/u.test(
+        lead,
+      ) ||
+      /^(?:이|그|위|앞|해당|이들)\s*(?:수치|숫자|비교|단계|과정|내용|관계|결과|분류|구분|사례|값|설명|기록|순서|문장|것)[^\n.。]{0,45}(?:가정|가설|예시|예로|추정|아니|틀렸|사실이\s*아)/u.test(
+        explicit && /^(?:이|그)것[은이]/u.test(tail) ? "" : tail,
+      );
+
+    return governed
+      ? { ...claim, invalid: "인접 문장에서 한정한 주장" }
+      : claim;
   };
   for (let i = 0; i < units.length; i++) {
+    const firstIndex = i;
     const unit = units[i];
     if (
       unit.kind === "cell" &&
@@ -962,6 +899,10 @@ export function relations(
             ...r,
             start: r.start + unit.start,
             end: r.end + unit.start,
+            support: r.support?.map(({ start, end }) => ({
+              start: start + unit.start,
+              end: end + unit.start,
+            })),
           });
         continue;
       }
@@ -1011,13 +952,99 @@ export function relations(
       i++;
     }
     let s = content(raw);
+    // Resolve locally scoped claims before a single sentence can consume
+    // their shared predicate. Never cross a quotation, list item or paragraph.
+    if (
+      unit.kind === "sentence" &&
+      units[i] === unit &&
+      s.length <= 480 &&
+      (units[i + 1] || s.includes("면 ") || s.includes(",")) &&
+      !/[\uFFFC“”‘’「」"]|^(?:[-+*#]|\d+[.)])\s/u.test(raw) &&
+      !doubtful(raw) &&
+      !negative.test(assertion(raw)) &&
+      !cause.test(raw)
+    ) {
+      const group = [s];
+      for (let j = i + 1; j < Math.min(units.length, i + 7); j++) {
+        const prev = units[j - 1],
+          curr = units[j];
+        if (
+          curr.kind !== "sentence" ||
+          curr.text.length > 480 ||
+          ends.has(prev.end) ||
+          starts.has(curr.start) ||
+          !/^[ \t]*(?:\r\n?|\n)?[ \t]*$/.test(text.slice(prev.end, curr.start))
+        )
+          break;
+        const following = visible(curr);
+        if (
+          /[\uFFFC“”‘’「」"]|^(?:[-+*#]|\d+[.)])\s/u.test(following) ||
+          negative.test(assertion(following)) ||
+          doubtful(following) ||
+          cause.test(following)
+        )
+          break;
+        group.push(content(following));
+      }
+      const paired = sharedObservations(group);
+      const claims = [
+        instructions(group),
+        observations(group),
+        group.length > 1 ? hierarchy(group) : undefined,
+        parallelFrame(group),
+        paired
+          ? {
+              used: paired.used,
+              rule: "동일한 관측 서술과 단위",
+              spec: {
+                family: "bar" as const,
+                labels: paired.labels,
+                values: paired.values,
+                measure: paired.measure,
+              },
+            }
+          : undefined,
+      ];
+      let consumed = 0;
+      // Several analyzers can recover the same operation on a prefix of
+      // the same run. A longer bound interval subsumes the shorter reading.
+      const collected = new Map<string, RelationEvidence>();
+      for (const claim of claims) {
+        if (!claim || !(claim.used > 1 || claim.spec.family === "bar"))
+          continue;
+        const last = i + claim.used - 1;
+        const asserted = units.slice(i, last + 1);
+        const evidence = assess(
+          qualify(claim, firstIndex, last),
+          asserted.map(visible).join(" "),
+          unit.start,
+          units[last].end,
+        );
+        evidence.support = asserted.map(({ start, end }) => ({ start, end }));
+        const other = collected.get(evidence.kind);
+        if (
+          !other ||
+          evidence.end > other.end ||
+          (evidence.end === other.end &&
+            (evidence.observations?.length ?? 0) >
+              (other.observations?.length ?? 0))
+        )
+          collected.set(evidence.kind, evidence);
+        consumed = Math.max(consumed, claim.used);
+      }
+      if (consumed) {
+        results.push(...collected.values());
+        i += consumed - 1;
+        continue;
+      }
+    }
     const order = first.test(s.replace(heading, ""));
     const time = dated.test(s);
     const number = numbered.test(s);
     if (
       (order || time || number) &&
       unit.kind !== "cell" &&
-      !(time && (negative.test(raw) || doubtful(raw)))
+      !(time && (negative.test(assertion(raw)) || doubtful(raw)))
     ) {
       while (
         i + 1 < units.length &&
@@ -1027,13 +1054,17 @@ export function relations(
         const gap = text.slice(units[i].end, units[i + 1].start);
         if (!/^[ \t]*(?:\r\n?|\n)?[ \t]*$/.test(gap)) break;
         const other = visible(units[i + 1]);
-        const following = content(other);
-        if (
-          !(order ? next : number ? numbered : startsWithDate).test(following)
-        )
-          break;
+        const clause = content(other);
+        if (order && calendarModifier.test(clause)) break;
+        const following =
+          order || number
+            ? (order ? next : numbered).test(clause)
+              ? clause
+              : undefined
+            : followingDate(clause);
+        if (!following) break;
         if (ends.has(units[i].end) || starts.has(units[i + 1].start)) break;
-        if (time && (doubtful(other) || negative.test(other))) break;
+        if (time && (doubtful(other) || negative.test(assertion(other)))) break;
         s += ", " + following;
         raw += " " + other;
         i++;
@@ -1063,9 +1094,35 @@ export function relations(
       i++;
     }
     if (proposal)
-      results.push(assess(proposal, qualifier + raw, unit.start, units[i].end));
+      results.push(
+        assess(
+          qualify(proposal, firstIndex, i),
+          qualifier + raw,
+          unit.start,
+          units[i].end,
+        ),
+      );
   }
-  return results;
+  return results.map(inspectable);
+}
+
+// Existing console and extension clients can still request .spec. Serialization,
+// spreading and structuredClone transmit only the evidence, never the view.
+export function inspectable(fact: RelationEvidence) {
+  if (fact.status === "confirmed" && !Object.hasOwn(fact, "spec"))
+    Object.defineProperty(fact, "spec", {
+      get() {
+        const projected = projectFact(this as RelationEvidence);
+        // The extension-facing getter has always returned bare year keys.
+        // Keep units and calendar precision on the serializable observations
+        // used by the player, editor and source comparison.
+        if (projected?.family === "timeline" && projected.values)
+          return { ...projected, values: projected.values.map(v =>
+            v.replace(/^(\d{4})년$/u, "$1")) };
+        return projected;
+      },
+    });
+  return fact;
 }
 
 export function tableRelation(
@@ -1085,5 +1142,6 @@ export function tableRelation(
     span.start,
     span.end,
   );
-  if (proof.status === "confirmed") return { ...proof, witness: match.witness };
+  if (proof.status === "confirmed")
+    return inspectable({ ...proof, witness: match.witness });
 }

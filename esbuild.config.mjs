@@ -1,9 +1,11 @@
 import esbuild from "esbuild";
 import process from "process";
 import { builtinModules } from "node:module";
-import { mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { desktopAssets, presentationStyles } from "./scripts/build-assets.mjs";
 
 const prod = process.argv[2] === "production";
+const visuals = prod ? presentationStyles() : undefined;
 const outfile = "main.js";
 const thirdPartyBanner =
   "/*! Third-party: Mediabunny 1.52.3 (MPL-2.0). Source and notices: https://github.com/laguna821/achmage-slides-ultra/blob/2.0.0/THIRD_PARTY_NOTICES.md */";
@@ -19,12 +21,18 @@ function publishBundledStage(source) {
   const staged = `build/main-${process.pid}.tmp`;
   mkdirSync("build", { recursive: true });
   writeFileSync(staged, next);
+  if (readFileSync("styles.css", "utf8") !== visuals.css) {
+    const styles = `build/styles-${process.pid}.tmp`;
+    writeFileSync(styles, visuals.css);
+    renameSync(styles, "styles.css");
+  }
   renameSync(staged, outfile);
 }
 
 const context = await esbuild.context({
   entryPoints: ["src/main.ts"],
   bundle: true,
+  plugins: prod ? [desktopAssets(visuals)] : [],
   loader: { ".webp": "dataurl" },
   external: [
     "obsidian",

@@ -51,6 +51,22 @@
 | R-044 | `evidence-first-visuals` | 문법과 독립적인 의미 관계와 원문 보존 | complete | 2026-12-14 | 2027-03-14 | [open](reports/R-044.md) |
 | R-045 | `semantic-type-pagination` | 의미 역할에 따른 글자 크기와 페이지 경계 공동 결정 | complete | 2026-12-14 | 2027-03-14 | [open](reports/R-045.md) |
 | R-046 | `observed-preview-latency` | 미리보기 응답성과 검토 빌드의 승격 조건 | complete | 2026-12-14 | 2027-03-14 | [open](reports/R-046.md) |
+| R-047 | `clause-evidence-graph` | 다문장 관측과 계층의 근거 결합 | complete | 2026-12-14 | 2027-03-14 | [open](reports/R-047.md) |
+| R-048 | `preview-measurement-scheduling` | 첫 화면과 실측 작업의 실행 순서 | complete | 2026-12-14 | 2027-03-14 | [open](reports/R-048.md) |
+| R-049 | `effective-occupancy` | 복합 장표의 트랙별 실점유와 압축 유지 | complete | 2026-12-14 | 2027-03-14 | [open](reports/R-049.md) |
+| R-050 | `design-decision-boundaries` | 패턴 목록에서 조립 전후의 설계 결정으로 | complete | 2026-12-14 | 2027-03-14 | [open](reports/R-050.md) |
+| R-051 | `reading-objective-frontier` | 독해 목적·표현 후보·폭별 공간과 페이지 경계 | complete | 2026-12-14 | 2027-03-14 | [open](reports/R-051.md) |
+| R-052 | `source-syntax-binding` | 문서 구조와 언어 역할을 시각 표현 전에 결합 | complete | 2026-12-14 | 2027-03-14 | [open](reports/R-052.md) |
+| R-053 | `private-corpus-and-context` | 원문 비공개 실사용 조판과 선택형 의미 제안 | complete | 2026-12-14 | 2027-03-14 | [open](reports/R-053.md) |
+| R-054 | `evidence-ledger` | 원문에서 표시까지의 단계별 진단 | complete | 2026-12-14 | 2027-03-14 | [open](reports/R-054.md) |
+| R-055 | `source-ownership-graph` | 형식 독립 근거와 논항 귀속 | complete | 2026-12-14 | 2027-03-14 | [open](reports/R-055.md) |
+| R-056 | `structural-reading-layout` | 도식을 전제하지 않는 복합 정보 조판 | complete | 2026-12-14 | 2027-03-14 | [open](reports/R-056.md) |
+| R-057 | `joint-space-continuation` | 폭별 내재 크기와 후속 장표의 실측 | complete | 2026-12-14 | 2027-03-14 | [open](reports/R-057.md) |
+| R-058 | `distributed-proposal-identity` | 다중 원문 제안의 승인과 복구 | complete | 2026-12-14 | 2027-03-14 | [open](reports/R-058.md) |
+| R-059 | `css-offline-size` | 시각 자산의 CSS 배포와 무손실 언어 데이터 | complete | 2026-12-14 | 2027-03-14 | [open](reports/R-059.md) |
+| R-060 | `local-anonymous-validation` | 독립 정답과 비공개 실사용 검증 | complete | 2026-12-14 | 2027-03-14 | [open](reports/R-060.md) |
+| R-061 | `release-four-readiness` | 4.0 통합 및 공개 적격성 | complete | 2026-12-14 | 2027-03-14 | [open](reports/R-061.md) |
+| R-062 | `release-four-install-contract` | 4.0.0 정식판 배포 경로 및 로컬 재검증 | complete | 2026-12-14 | 2027-03-14 | [open](reports/R-062.md) |
 <!-- research-register:end -->
 
 자동 생성 구간은 직접 수정하지 않는다. 보고서 frontmatter를 수정한 뒤 `npm run research:sync`를 실행한다.

@@ -15,11 +15,14 @@ const mplPath = resolve(root, "licenses/MPL-2.0.txt");
 const tsconfigPath = resolve(root, "tsconfig.json");
 const nodeRuntimeDeclarationPath = resolve(root, "src/types/node-runtime.d.ts");
 const nodeBoundaryProductPaths = [
+  resolve(root, "src/assets/desktop.ts"),
   resolve(root, "src/video/videoEncoder.ts"),
   resolve(root, "src/video/videoOutputPath.ts"),
 ];
 const nodeBoundaryProbePath = resolve(root, ".scorecard-node-runtime-probe.ts");
 const expectedNodeImportInventory = [
+  "src/assets/desktop.ts|node:zlib|value|brotliDecompress",
+  "src/assets/desktop.ts|node:zlib|value|brotliDecompressSync",
   "src/video/videoEncoder.ts|node:crypto|value|createHash",
   "src/video/videoOutputPath.ts|node:crypto|value|createHash",
   "src/video/videoOutputPath.ts|node:crypto|value|randomUUID",
@@ -35,6 +38,7 @@ const expectedNodeImportInventory = [
   "src/video/videoOutputPath.ts|node:path|value|join",
 ].sort();
 const nodeBoundaryProbeSource = `
+import { brotliDecompress, brotliDecompressSync } from "node:zlib";
 import { createHash, randomUUID } from "node:crypto";
 import { link, lstat, open, unlink, type FileHandle } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join } from "node:path";
@@ -43,6 +47,10 @@ async function probeNodeRuntimeDeclarations(
   path: string,
   data: Uint8Array
 ): Promise<void> {
+  const unpacked: Uint8Array = brotliDecompressSync(data);
+  brotliDecompress(data, (error, result) => {
+    if (!error) unpacked.set(result);
+  });
   const hash = createHash("sha256");
   hash.update("value");
   hash.update(data);
@@ -333,7 +341,10 @@ for (const [input, detail] of Object.entries(output.inputs ?? {})) {
 // must never hide a new or repurposed decoder with the same aggregate count.
 const expectedConversions = [
   "src/main.ts|btoa(binary)",
-  "src/v2/source.ts|btoa(data)",
+  "src/v4/media.ts|btoa(data)",
+  "src/v4/roles.ts|atob(ROLE_DATA)",
+  "src/v4/language.ts|atob(encoded)",
+  "src/v4/linguistic/engines.js|atob(data)",
   "src/v2/render.ts|btoa(JSON.stringify(plan))",
   'src/video/videoArtifact.ts|atob(payload.replace(/\\s/g, ""))',
   "src/video/videoArtifact.ts|btoa(binary)",
@@ -343,7 +354,13 @@ const expectedConversions = [
 const conversions = [];
 for (const name of Object.keys(output.inputs ?? {})) {
   const path = name.replaceAll("\\", "/");
-  if (!path.startsWith("src/") || !path.endsWith(".ts")) continue;
+  const linguistic = path === "src/v4/linguistic/engines.js";
+  if (!linguistic && (!path.startsWith("src/") || !path.endsWith(".ts"))) continue;
+  if (linguistic) {
+    const sha = createHash("sha256").update(readFileSync(resolve(root,path),"utf8").replaceAll("\r\n","\n")).digest("hex");
+    if (sha !== "333387f0c97fa94e073c3b5f291337dd083e077b8a9794c03ba32e9be430cb10")
+      throw Error("Language engine inputs changed. Check licenses, integrity and conversion inventory.");
+  }
   const code = readFileSync(resolve(root, path), "utf8");
   if (!/\b(?:atob|btoa)\b/.test(code)) continue;
   const file = ts.createSourceFile(path, code, ts.ScriptTarget.Latest);
@@ -477,11 +494,11 @@ if (result.css.browserRangeSelectors > result.css.browserRangeMaximum) {
 }
 if (result.bundleTokens.evalCalls !== 1) failures.push("expected exactly one eval call");
 // 2.0 removed Marp from production. Audit loop uses a single fixed expression.
-// File access belongs to the video transaction. The seven conversions cover
-// images, raster SVG, video assets and the motion plan round trip.
+// Conversions cover local media, motion plans, embedded language data
+// and the independently pinned engine's dictionary reader.
 if (result.bundleTokens.newFunction !== 0) failures.push("unexpected new Function");
 if (result.bundleTokens.requireFs !== 1) failures.push("expected exactly one audited fs/promises require");
-if (result.bundleTokens.encodes !== 5 || result.bundleTokens.decodes !== 2 ||
+if (result.bundleTokens.encodes !== 5 || result.bundleTokens.decodes !== 5 ||
     JSON.stringify(conversions) !== JSON.stringify(expectedConversions)) {
   failures.push("Unexpected Base64 conversion. Check the call inventory and compiled counts.");
 }

@@ -1,11 +1,6 @@
 import { typeCss } from "../v4/styles";
-import { FONT_FACE_CSS } from "../themes/fontFace";
-import { GOOGLE_SANS } from "./fonts";
-import signature from "../assets/scenes/signature.webp";
-import hallym from "../assets/scenes/hallym.webp";
-import spectrum from "../assets/scenes/spectrum.webp";
-import bloom from "../assets/scenes/bloom.webp";
-export const plates = { signature, hallym, spectrum, bloom };
+import { fontFaceCss } from "../themes/fontFace";
+import { visuals } from "../assets/visuals";
 import { type AchmageSettings, TYPOGRAPHIC_SCALES } from "../settings";
 import { presetFor } from "../settingsDefaults";
 import { escape } from "./source";
@@ -37,6 +32,7 @@ export type FrameKind =
   | "detail"
   | "chart";
 export function design(s: AchmageSettings, assets: Record<string, string>) {
+  const { plates, google, pretendard, mono } = visuals();
   const key = presetFor(s.defaultTheme);
   const h = key === "hallym",
     energy = key === "spectrum" || key === "bloom",
@@ -68,9 +64,9 @@ export function design(s: AchmageSettings, assets: Record<string, string>) {
     mid = warm ? "#ff3166" : "#206eff",
     end = warm ? "#9c21ff" : "#903cff";
   const faces =
-    FONT_FACE_CSS +
+    fontFaceCss(pretendard, mono) +
     (sans
-      ? `@font-face{font-family:"Google Sans Flex";font-weight:100 900;font-display:block;src:url(${GOOGLE_SANS}) format("woff2");}`
+      ? `@font-face{font-family:"Google Sans Flex";font-weight:100 900;font-display:block;src:url(${google}) format("woff2");}`
       : "");
   const background=photo?'url("'+photo+'")':"";
   const css=faces + palette +

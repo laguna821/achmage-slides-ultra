@@ -1,3 +1,4 @@
+import { measureOccupancy } from "../v4/measurement";
 import type { Page } from "./layout";
 import { escape } from "./source";
 export interface Change {
@@ -755,7 +756,11 @@ export async function adjusted(
       }
       originals[p.key] = p.html;
       accepted[p.key] = patch;
-      output[i] = { ...p, html: el.outerHTML };
+      const area = el.querySelector<HTMLElement>(".area");
+      const plan = p.plan?.resolved && area
+        ? { ...p.plan, resolved: { ...p.plan.resolved, occupancy: measureOccupancy(area) } }
+        : p.plan;
+      output[i] = { ...p, plan, html: el.outerHTML };
     }
   } finally {
     frame.remove();

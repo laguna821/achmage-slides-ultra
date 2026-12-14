@@ -3,6 +3,7 @@ import { observe, type Observation } from "./composition";
 import type MarkdownIt from "markdown-it";
 import type { Block, Group } from "../v2/source";
 import { digest } from "../v2/cache";
+import { bindProposals, type BoundProposal } from "../v4/proposals";
 
 type Token = ReturnType<MarkdownIt["parse"]>[number];
 export type Density = "adaptive" | "dense" | "sparse";
@@ -26,8 +27,11 @@ export interface SemanticEvidence {
   end: number;
 }
 export interface SemanticNode {
+  proposals?: BoundProposal[];
   id: string;
   role:
+    | "lookup"
+    | "ordered"
     | "comparison"
     | "steps"
     | "definition"
@@ -57,6 +61,8 @@ export interface SemanticGroup {
   provisional: boolean;
 }
 export interface Branch {
+  /** Presentation ordinal of the owner, never part of its evidence label. */
+  ordinal?: number;
   title: string;
   children: string[];
 }
@@ -149,7 +155,7 @@ export function classify(
   let role: SemanticNode["role"] = "claim";
   let fields: string[] = [];
   if (b.kind === "table") {
-    role = "comparison";
+    role = "lookup";
     fields = b.head;
   } else if (b.kind === "list") {
     const keys = b.items.map((item) =>
@@ -166,7 +172,7 @@ export function classify(
     role = b.branches
       ? "programs"
       : b.start !== null
-        ? "steps"
+        ? "ordered"
         : fields.length
           ? "comparison"
           : b.items.every(isLabeled)
@@ -181,6 +187,14 @@ export function classify(
     role = "conclusion";
   else if (/\d\s*(?:원|%|명|톤|건|개)/.test(raw)) role = "evidence";
   const observation = observe(b, plain);
+  if (
+    b.kind === "table" &&
+    (observation?.axis ||
+      b.semantics?.relations.some(
+        (f) => f.status === "confirmed" && f.kind === "comparison",
+      ))
+  )
+    role = "comparison";
   return {
     observation,
     id: source.token + "-" + source.hash,
@@ -215,59 +229,24 @@ export async function connect(groups: Group[], source: string) {
       ordinals.set(n.id, ordinal + 1);
       n.id += "-" + ordinal;
     }
-    // Opt-in choices belong to a single complete paragraph and its exact
-    // relationship. Reordering a unique paragraph is safe. Repeated text,
-    // multiple readings, and a changed claim require a new selection.
-    const options = g.blocks.flatMap(
-      (b) =>
-        b.semantics?.relations.flatMap((r) => (r.option ? [r.option] : [])) ??
-        [],
-    );
-    if (options.length)
-      await Promise.all(
-        g.blocks.map(async (b) => {
-          if (
-            b.kind !== "flow" ||
-            !b.node ||
-            !b.semantics ||
-            b.semantics.relations.length !== 1
-          )
-            return;
-          const r = b.semantics.relations[0];
-          if (!r.option || r.status !== "suggested") return;
-          const span = b.node.source;
-          r.option.key = await digest(
-            JSON.stringify([
-              id,
-              source.slice(span.start, span.end).trimEnd(),
-              r.start,
-              r.end,
-              r.option.spec,
-              r.option.branches,
-            ]),
-          );
-        }),
-      );
-    if (options.length > 1) {
-      const counts = new Map<string, number>();
-      for (const { key } of options)
-        if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
-      for (const option of options)
-        if (option.key && counts.get(option.key) !== 1) delete option.key;
-    }
+    await bindProposals(g.blocks, id, source, digest);
     const relations: SemanticRelation[] = [];
     nodes.forEach((n, i) => {
       const b = g.blocks[i];
       relations.push({ type: "member", from: id, to: n.id });
       if (
         i &&
-        (n.role === "comparison" ||
-          n.role === "figure" ||
-          nodes[i - 1].role === "heading" ||
-          n.role === "conclusion")
+        (nodes[i - 1].role === "heading" ||
+          (b.kind === "table" &&
+            g.blocks[i - 1].semantics?.relations.some(
+              (r) =>
+                r.status === "confirmed" && r.witness?.hash === n.source.hash,
+            )) ||
+          (n.role === "figure" &&
+            nodes[i - 1].source.token === "paragraph_open"))
       )
         relations.push({
-          type: n.role === "conclusion" ? "supports" : "co-view",
+          type: "co-view",
           from: nodes[i - 1].id,
           to: n.id,
         });

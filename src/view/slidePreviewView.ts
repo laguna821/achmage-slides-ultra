@@ -912,7 +912,33 @@ export class SlidePreviewView extends ItemView {
     this.mounted = undefined;
     iframe.inert = true;
     await new Promise<void>((resolve, reject) => {
+      // Bind the exact fonts before installPlayer reads the stage. The load
+      // path remains a fallback for hosts without same-origin frame events.
+      let prepared: Document | undefined;
+      const prepare = () => {
+        const doc = iframe.contentDocument;
+        if (
+          prepared === doc ||
+          signal.aborted ||
+          generation !== this.renderToken ||
+          doc?.body?.dataset.generation !== String(generation) ||
+          !doc.getElementById("stage")
+        )
+          return;
+        if (state.background)
+          doc.documentElement.style.setProperty(
+            "--preview-plate",
+            state.background,
+          );
+        if (reuse && !attachBundle(iframe.ownerDocument, doc)) {
+          const style = doc.createElement("style");
+          style.textContent = state.css.slice(0, state.faceLength);
+          doc.head.appendChild(style);
+        }
+        prepared = doc;
+      };
       const finish = (error?: Error) => {
+        iframe.removeEventListener("achmage-prepare-stage", prepare);
         window.clearTimeout(timeout);
         iframe.removeEventListener("load", loaded);
         signal.removeEventListener("abort", cancelled);
@@ -931,16 +957,7 @@ export class SlidePreviewView extends ItemView {
           finish(new Error("Preview player did not initialize"));
           return;
         }
-        if (state.background)
-          doc.documentElement.style.setProperty(
-            "--preview-plate",
-            state.background,
-          );
-        if (reuse && !attachBundle(iframe.ownerDocument, doc)) {
-          const style = doc.createElement("style");
-          style.textContent = state.css.slice(0, state.faceLength);
-          doc.head.appendChild(style);
-        }
+        prepare();
         this.mounted = { path, state, doc };
         this.mark("pending");
         // The settled prefix supports navigation, reading and zoom. Its
@@ -953,6 +970,7 @@ export class SlidePreviewView extends ItemView {
         () => finish(new Error("Preview load timeout")),
         8000,
       );
+      iframe.addEventListener("achmage-prepare-stage", prepare);
       iframe.addEventListener("load", loaded);
       signal.addEventListener("abort", cancelled, { once: true });
       // srcdoc parses the control document first. The exact same local
@@ -977,6 +995,7 @@ export class SlidePreviewView extends ItemView {
     const token = this.invalidate();
     this.controller = new AbortController();
     const signal = this.controller.signal;
+    let prefixTimer: number | undefined;
     const stale = () =>
       signal.aborted || token !== this.renderToken || file.path !== path;
     try {
@@ -1005,35 +1024,22 @@ export class SlidePreviewView extends ItemView {
               ? undefined
               : (state) => {
                   if (stale()) return;
-                  this.setStatus("첫 섹션 준비 완료 · 나머지 갱신 중");
-                  // Fall back to a complete document if the first frame cannot mount.
-                  opening = this.mount(state, path, 0, signal).catch(
-                    () => undefined,
-                  );
-                  // Yield to the player's own rendering context before a
-                  // long group can monopolize its first interactive frame.
-                  return opening.then(
-                    () =>
-                      new Promise<void>((done) => {
-                        const doc = iframe.contentDocument;
-                        const win = doc?.defaultView;
-                        if (!win || stale() || doc.hidden) return done();
-                        const timeout = window.setTimeout(done, 85);
-                        void doc.fonts.ready.then(() => {
-                          if (stale() || iframe.contentDocument !== doc)
-                            return done();
-                          win.requestAnimationFrame(() =>
-                            win.requestAnimationFrame(() => {
-                              window.clearTimeout(timeout);
-                              done();
-                            }),
-                          );
-                        });
-                      }),
-                  );
+                  this.setStatus("화면 갱신 중 · 내보내기 대기");
+                  // Avoid mounting and immediately discarding a second DOM
+                  // for short notes. A slow group can still unveil the immutable
+                  // prefix. Long notes get a head start on the first frame.
+                  const show = () => {
+                    if(stale())return;
+                    opening = this.mount(state, path, 0, signal).then(() => {
+                      if (!stale()) this.setStatus("첫 섹션 준비 완료 · 나머지 갱신 중");
+                    }, () => undefined);
+                  };
+                  if (markdown.length >= 8192) show();
+                  else prefixTimer = window.setTimeout(show, 160);
                 },
         },
       );
+      window.clearTimeout(prefixTimer);
       if (opening) await opening;
       if (stale()) return;
       const next = deck.preview;
@@ -1122,6 +1128,7 @@ export class SlidePreviewView extends ItemView {
             : summary,
       );
     } catch (error) {
+      window.clearTimeout(prefixTimer);
       if (stale()) return;
       this.mark("failed");
       iframe.inert = false;

@@ -1,3 +1,6 @@
+import {clearMedia, filesFor, revision} from "../v4/media";
+import {forgetWords} from "../v4/graph";
+import {LEX_VERSION} from "../v4/language";
 import type { Vault } from "obsidian";
 import type { AchmageSettings } from "../settings";
 import type { SlideRendererRenderOptions } from "../engine/slideRenderer";
@@ -7,12 +10,16 @@ import type { Group } from "./source";
 
 import { documentEvidence } from "../v3/representation";
 const SCHEMA = {
-  parser: 6,
-  relations: 12,
-  grammar: 20,
+  parser: 10,
+  lex: LEX_VERSION,
+  relations: 20,
+  reading: 4,
+  representation: 5,
+  measurement: 4,
+  grammar: 27,
   typography: 6,
   atlas: 5,
-  fonts: 1,
+  fonts: 2,
   themes: 2,
 };
 const LIMIT = 80 * 1024 * 1024;
@@ -23,6 +30,7 @@ interface Snapshot {
   source: string;
   patch: string;
   parts: string[];
+  resources: [string,string|null][];
   pages: Page[];
   entries: EditorEntry[];
   bytes: number;
@@ -75,6 +83,8 @@ async function location(vault: Vault) {
   return digest(adapter?.getBasePath?.() ?? vault.getName());
 }
 export async function clearLayoutCache(vault: Vault) {
+  clearMedia(vault);
+  forgetWords();
   const db = await open(await location(vault));
   await request(
     db.transaction("notes", "readwrite").objectStore("notes").clear(),
@@ -112,7 +122,9 @@ export class LayoutCache {
   };
   private db?: IDBDatabase;
   private old?: Snapshot;
+  get warm(){return !!this.old}
   private parts: string[] = [];
+  private resources = new Map<string,string|null>();
   private preferences: Record<string, import("../v3/semantic").Preference> = {};
   private id = "";
   private engine = "";
@@ -167,16 +179,6 @@ export class LayoutCache {
       this.patch = await digest(
         JSON.stringify([this.patches, this.preferences]),
       );
-      // Local asset changes invalidate only notes containing an image reference.
-      const images = /!\[/.test(text)
-        ? vault
-            .getFiles()
-            .filter((f) =>
-              /^(png|jpeg|jpg|webp|gif|avif|svg)$/i.test(f.extension),
-            )
-            .map((f) => [f.path, f.stat.mtime, f.stat.size])
-            .sort()
-        : [];
       this.engine = await digest(
         JSON.stringify([
           SCHEMA,
@@ -185,7 +187,6 @@ export class LayoutCache {
             : (process.versions?.chrome ?? "desktop"),
           style,
           assets.mark,
-          images,
         ]),
       );
       this.source = await digest(JSON.stringify([opts.titleOrigin, opts.title, text]));
@@ -202,6 +203,14 @@ export class LayoutCache {
         return;
       this.old = value;
       if (value.source === this.source && value.patch === this.patch) {
+        if (!Array.isArray(value.resources)) return;
+        if (value.resources.length) {
+          const resolve=filesFor(vault,opts.sourcePath);
+          for (const [path,stamp] of value.resources) {
+            const file=resolve(path);
+            if ((file ? revision(file, vault) : null)!==stamp) return;
+          }
+        }
         this.stats.parsed = false;
         this.stats.storage = "hit";
         this.stats.reused = value.parts.length;
@@ -217,6 +226,15 @@ export class LayoutCache {
   async prepare(groups: Group[]) {
     this.groups = groups;
     const refs = (this.references = documentEvidence(groups));
+    if(groups.some(g=>g.blocks.some(b=>b.semantics?.graph?.unavailable))){
+      // An engine failure cannot become a permanent hit after recovery.
+      this.db=undefined;this.old=undefined;this.stats.storage="unavailable";
+    }
+    if (this.db) for (const g of groups) {
+      for (const m of g.headingMedia ?? []) this.resources.set(m.src, m.revision ?? null);
+      for (const b of g.blocks) for (const m of b.media ?? [])
+        this.resources.set(m.src, m.revision ?? null);
+    }
     if (this.db)
       this.parts = await Promise.all(
         groups.map((g, i) =>
@@ -224,6 +242,7 @@ export class LayoutCache {
             JSON.stringify([
               g.name,
               g.heading,
+              g.headingMedia,
               g.cover,
               i === 0 && /^<h1>/.test(g.heading),
               g.semantic?.duplicate,
@@ -232,7 +251,7 @@ export class LayoutCache {
               g.blocks.map(({ node, semantics, ...b }) => [
                 node?.source.hash,
                 semantics?.relations,
-                b,
+                node && b.media?.length ? [b.kind,b.media] : b,
               ]),
               this.preferences[g.semantic?.id ?? ""],
             ]),
@@ -319,6 +338,7 @@ export class LayoutCache {
         pages,
         entries,
         parts: this.parts,
+        resources: [...this.resources],
       });
     } catch {
       this.stats.storage = "unavailable";

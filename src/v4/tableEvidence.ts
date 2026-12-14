@@ -1,5 +1,6 @@
 import { summaryRow } from "../v3/profile";
 import { validLabel, type DiagramSpec } from "../v2/atlas";
+import type { Group } from "../v2/source";
 export interface TableWitness {
   /** Local column and row permutation in a content-addressed table. */
   hash: string;
@@ -126,4 +127,76 @@ export function alignedColumn(
     });
   }
   if (found.length === 1) return found[0];
+}
+
+// The graph can finish binding after a nearby table has been parsed. Link
+// only an existing complete comparison and one exact column. The table is
+// corroboration, never a source of missing numbers, labels, or assertions.
+export function bindTableWitnesses(g: Group) {
+  for (const [i, b] of g.blocks.entries()) {
+    const sem = b.semantics;
+    if (!sem?.graph || sem.graph.callout || sem.graph.unavailable) continue;
+    for (const f of sem.relations) {
+      if (
+        f.status !== "confirmed" ||
+        f.kind !== "comparison" ||
+        f.witness ||
+        f.partition ||
+        f.labels.length !== f.observations?.length ||
+        f.labels.length < 2 ||
+        f.labels.length > 7
+      )
+        continue;
+      const tables = [
+        g.blocks[i - 1],
+        g.blocks[i + 1 + (f.through ?? 0)],
+      ].filter((t) => t?.kind === "table");
+      if (tables.length !== 1) continue;
+      const t = tables[0];
+      if (
+        !t.node ||
+        !t.semantics ||
+        t.rows.length !== f.labels.length ||
+        t.head.length > 16
+      )
+        continue;
+      const rows = [t.head, ...t.rows].map((r) => r.map(() => ""));
+      for (const s of t.semantics.spans) {
+        if (
+          s.kind !== "cell" ||
+          s.row === undefined ||
+          s.column === undefined ||
+          s.inline.some((x) => x.kind === "literal")
+        )
+          continue;
+        const row = s.row === 0 ? 0 : s.row - 1;
+        if (row >= 0 && row < rows.length && s.column < t.head.length)
+          rows[row][s.column] = s.inline
+            .map((x) => x.value)
+            .join("")
+            .trim();
+      }
+      const header = rows.shift()!;
+      if (summaryRow(rows) || rows.some((r) => r.length !== header.length))
+        continue;
+      const order = f.labels.map((label) =>
+        rows.findIndex((r) => r[0] === label),
+      );
+      if (order.includes(-1) || new Set(order).size !== rows.length) continue;
+      const columns = header.flatMap((name, k) =>
+        k &&
+        name &&
+        !id.test(name) &&
+        order.every((r, j) => rows[r][k] === f.observations![j])
+          ? [k]
+          : [],
+      );
+      if (columns.length === 1)
+        f.witness = {
+          hash: t.node.source.hash,
+          column: columns[0],
+          rows: order,
+        };
+    }
+  }
 }

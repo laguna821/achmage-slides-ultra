@@ -66,6 +66,7 @@ export async function compose(
   const book = new FigureBook(s.figureEdits?.[options.sourcePath ?? ""] ?? {});
   const base = await (async () => {
     if (hit) return hit.pages;
+    let remaining:Promise<void>|undefined;
     const groups = await parseNote(
       markdown,
       vault,
@@ -73,11 +74,13 @@ export async function compose(
       options.title,
       options.sourcePath,
       options.titleOrigin,
+      options.signal,
+      !cache.warm && (live || options.onPartial) ? task=>{remaining=task} : undefined,
     );
     options.signal?.throwIfAborted();
     if (!groups.length) throw new Error("The note has no slides.");
     sectionCount = groups.length;
-    await cache.prepare(groups);
+    if(!remaining)await cache.prepare(groups);
     options.signal?.throwIfAborted();
     const pages = await paginate(
       groups,
@@ -120,6 +123,7 @@ export async function compose(
             return opening;
           }
         : undefined,
+      remaining ? async()=>{await remaining;await cache.prepare(groups);} : undefined,
     );
     // Partial-cache pages already have hashes. Hash fresh pages concurrently,
     // then resolve duplicate keys strictly in document order.
@@ -299,7 +303,7 @@ export async function compose(
     slideCount: pages.length,
     editorEntries: entries,
     pageKeys: base.map((p) => p.key),
-    plans: base.map((p) => p.plan),
+    plans: pages.map((p) => p.plan),
     heldKeys,
     layoutStats: cache.stats,
     html: live ? "" : player(state, group, frame),

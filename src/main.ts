@@ -1,3 +1,6 @@
+import { attachMediaEvents } from "./v4/media";
+import { closeLanguage } from "./v4/language";
+import { forgetWords } from "./v4/graph";
 import { registerBundle } from "./v4/liveFonts";
 import { htmlDestination, incompleteMarkdown, matchesNote } from "./v4/exportSource";
 import { FileSystemAdapter, FuzzySuggestModal, Notice, Plugin, TFile } from "obsidian";
@@ -6,15 +9,10 @@ import {
   DEFAULT_SETTINGS,
   AchmageSettingTab,
 } from "./settings";
-import { GOOGLE_SANS } from "./v2/fonts";
-import { plates } from "./v2/presets";
+import { loadVisuals, visuals } from "./assets/visuals";
 import { migrate, type Preset } from "./settingsDefaults";
 import { NoteRenderer } from "./v2/render";
 import { SlidePreviewView, SLIDE_VIEW_TYPE } from "./view/slidePreviewView";
-import {
-  PRETENDARD_WOFF2_DATAURL,
-  JETBRAINS_MONO_WOFF2_DATAURL,
-} from "./assets/fonts.generated";
 import { VideoExportService } from "./video/videoExportService";
 
 const MP4_FORMAT_NAME = "MP4";
@@ -26,6 +24,9 @@ export default class AchmageSlides extends Plugin {
   private tier3ResolvedOverrides: Record<string, string> = {};
 
   async onload(): Promise<void> {
+    await loadVisuals(this);
+    this.register(attachMediaEvents(this.app.vault));
+    this.register(() => { closeLanguage(); forgetWords(); });
     await this.injectBundledFonts();
     await this.loadSettings();
     this.renderer = new NoteRenderer(this.settings);
@@ -111,16 +112,17 @@ export default class AchmageSlides extends Plugin {
   private async injectBundledFonts(): Promise<void> {
     const host = activeDocument;
     const fonts=host.fonts;
+    const { google, pretendard, mono } = visuals();
     const faces = [
-      new FontFace("Google Sans Flex", `url(${GOOGLE_SANS})`, {
+      new FontFace("Google Sans Flex", `url(${google})`, {
         weight: "100 900",
         display: "block",
       }),
-      new FontFace("Pretendard Variable", `url(${PRETENDARD_WOFF2_DATAURL})`, {
+      new FontFace("Pretendard Variable", `url(${pretendard})`, {
         weight: "100 900",
         display: "block",
       }),
-      new FontFace("JetBrains Mono", `url(${JETBRAINS_MONO_WOFF2_DATAURL})`, {
+      new FontFace("JetBrains Mono", `url(${mono})`, {
         weight: "100 800",
         display: "block",
       }),
@@ -153,7 +155,8 @@ export default class AchmageSlides extends Plugin {
     return this.saving;
   }
   sceneThumbnail(key: Preset) {
-    return this.tier3ResolvedOverrides[key] ?? plates[key];
+    // Default thumbnails use the installed CSS. Local overrides stay private.
+    return this.tier3ResolvedOverrides[key];
   }
   pickSceneImage(after?: () => void): void {
     const theme = this.settings.defaultTheme;

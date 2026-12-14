@@ -1,4 +1,8 @@
-import { semanticPretextEngine } from "../measurement/PretextMeasurementEngine";
+import {
+  prepareWithSegments,
+  measureNaturalWidth,
+  measureLineStats,
+} from "../vendor/pretext/layout";
 import { TYPOGRAPHIC_SCALES, type AchmageSettings } from "../settings";
 import type { Design } from "../v2/presets";
 import { plain, type Group } from "../v2/source";
@@ -25,6 +29,22 @@ export type RepresentationPlan = {
   references: string[];
 };
 export interface ResolvedLayoutPlan {
+  stages?: import("./diagnostics").EvidenceStages;
+  /** Fractions of the safe area covered by line boxes and fitted media. */
+  occupancy?: { text: number; media: number; graphics?: number; occupied: number; images: number };
+  composition?: {
+    from: number;
+    to: number;
+    figure: number;
+    ends: number[];
+    alternatives: string[];
+    chosen: string;
+    repeated: boolean;
+    measured: string[];
+    continuation: number;
+    probes?: { start: number; end: number; fit: boolean; height: number }[];
+  };
+  components?: { role: string; box: number[]; size: number }[];
   origin: number;
   spans: { id: string; start: number; end: number }[];
   typography: TypographyPlan;
@@ -107,20 +127,21 @@ export function focalPlans(
       : role === "body"
         ? 76
         : 178;
-  const leading = title ? 1.09 : role === "body" ? 1.34 : 1.18;
+  // Poster runs can mix tabular numerals and Korean. Keep the line box
+  // tall enough for the largest ascent and descent in both font stacks.
+  const leading = title ? 1.09 : role === "body" ? 1.34 : 1.26;
   const target = Math.min(
     limit,
     Math.round(d.base * (title ? 9.6 : 6.2) * Math.sqrt(ratio / 1.2)),
   );
-  const natural =
-    semanticPretextEngine.measureText({
-      text,
-      font: weight + " 100px " + d.font,
-      maxWidth: d.width,
-      lineHeight: 100 * leading,
-      language: "mixed",
-      wordBreak: "keep-all",
-    }).naturalWidth / 100;
+  // Shape this run once. Widths are expressed at a shared 100px em for
+  // ranking only. measureFocus checks the final, styled DOM for overflow
+  // and replaces the estimate with its actual line count before commit.
+  const sample = prepareWithSegments(text, weight + " 100px " + d.font, {
+    whiteSpace: "normal",
+    wordBreak: "keep-all",
+  });
+  const natural = measureNaturalWidth(sample) / 100;
   const width = Math.round(
     d.width *
       (title ? (natural < 7 ? 0.63 : natural < 24 ? 0.69 : 0.78) : 0.89),
@@ -135,15 +156,7 @@ export function focalPlans(
       Math.floor((d.height - 100) / leading / n),
     );
     if (size < floor || candidates.some((c) => c.fontSize === size)) continue;
-    const measure = semanticPretextEngine.measureText({
-      text,
-      font: weight + " " + size + "px " + d.font,
-      maxWidth: width,
-      lineHeight: size * leading,
-      language: "mixed",
-      wordBreak: "keep-all",
-    });
-    const lines = measure.lineCount;
+    const lines = measureLineStats(sample, (width * 100) / size).lineCount;
     const fill = Math.min(1, (natural * size) / width / Math.max(1, lines));
     // Short titles stay on one line. Avoid the last-word orphan for longer copy.
     const score = Math.round(

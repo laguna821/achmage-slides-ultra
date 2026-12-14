@@ -23,16 +23,31 @@ const dimensions: [RegExp, string[]][] = [
   [/개수$/u, ["개"]],
   [/(?:점수|평점)$/u, ["점"]],
   [/(?:질량|무게)$/u, ["kg", "톤"]],
-  [/(?:길이|거리)$/u, ["km", "px"]],
+  [
+    /(?:길이|거리|높이|폭|너비)$/u,
+    [
+      "km",
+      "px",
+      "m",
+      "cm",
+      "mm",
+      "자",
+      "걸음",
+      "미터",
+      "센티미터",
+      "밀리미터",
+      "킬로미터",
+    ],
+  ],
   [/(?:용량|크기)$/u, ["MB", "GB", "px"]],
-  [/량$/u, ["kg", "톤", "GB", "MB", "건", "개"]],
+  [/량$/u, ["kg", "톤", "GB", "MB", "건", "개", "권", "장", "리터"]],
   [/(?:사람|참여자|신청자|사용자|방문자)\s*수$/u, ["명"]],
   [/(?:주문|접수)\s*수$/u, ["건"]],
   [/물품\s*수$/u, ["개"]],
 ];
 const aggregate =
   /(?:합계|소계|총계|총량|총액|총합|합산|차액|차이|대비|증감|증가|감소|변화|전체|평균$)|^(?:sum|average|total)$/iu;
-function compatible(measure: string, unit: string) {
+export function compatible(measure: string, unit: string) {
   if (
     !/^[\p{L}][\p{L} ·]{0,47}$/u.test(measure) ||
     aggregate.test(measure) ||
@@ -59,7 +74,7 @@ const aliases = new Map([
   ["당월", "이번달"],
   ["익월", "다음달"],
 ]);
-function comparableLabels(labels: string[]) {
+export function comparableLabels(labels: string[]) {
   const keys = new Set<string>();
   const group = axis(labels[0]);
   for (const label of labels) {

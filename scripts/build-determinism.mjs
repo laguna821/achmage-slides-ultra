@@ -21,7 +21,11 @@ function buildAndRead() {
       `Production build failed with exit ${result.status ?? 1}: ${result.error?.message ?? "unknown error"}.`
     );
   }
-  return readFileSync(mainPath);
+  return {
+    main: readFileSync(mainPath),
+    styles: readFileSync(resolve(root, "styles.css")),
+    manifest: readFileSync(resolve(root, "manifest.json")),
+  };
 }
 
 function sha256(bytes) {
@@ -38,8 +42,13 @@ function validateUtf8(bytes) {
   }
 }
 
-const first = buildAndRead();
-const second = buildAndRead();
+const a = buildAndRead();
+const b = buildAndRead();
+for (const key of ["styles", "manifest"]) {
+  if (!a[key].equals(b[key])) throw Error(`${key} differs across builds`);
+}
+const first = a.main;
+const second = b.main;
 validateUtf8(first);
 validateUtf8(second);
 
@@ -60,6 +69,9 @@ console.log(
       builds: 2,
       bytes: second.byteLength,
       sha256: sha256(second),
+      styles: { bytes: b.styles.length, sha256: sha256(b.styles) },
+      manifest: { bytes: b.manifest.length, sha256: sha256(b.manifest) },
+      installedBytes: second.length + b.styles.length + b.manifest.length,
       validUtf8: true,
       bom: false,
       replacementCharacter: false,

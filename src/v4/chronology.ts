@@ -1,4 +1,71 @@
+import type { Term } from "./binding";
+import { quantities } from "./quantity";
 import type { DiagramSpec } from "../v2/atlas";
+
+// A full date is one operand, including commas in month-first notation.
+// Only the validation key is normalized. The label and UTF-16 range always
+// refer to the author's spelling. An invalid day still occupies the slot,
+// so a failed date cannot turn into a year, a count or a shorter timeline.
+const monthNames = [
+  "january",
+  "february",
+  "march",
+  "april",
+  "may",
+  "june",
+  "july",
+  "august",
+  "september",
+  "october",
+  "november",
+  "december",
+];
+const monthName = "(?:" + monthNames.join("|") + ")";
+const fullDate = new RegExp(
+  "(?<![\\p{N}\\p{Script=Latin}])(?:" +
+    "(\\d{4})[-/](\\d{1,2})[-/](\\d{1,2})|" +
+    "(\\d{4})년\\s*(\\d{1,2})월\\s*(\\d{1,2})일|" +
+    "(" +
+    monthName +
+    ")\\s+(\\d{1,2}),?\\s+(\\d{4})|" +
+    "(\\d{1,2})\\s+(" +
+    monthName +
+    ")\\s+(\\d{4})|" +
+    "(\\d{1,2}):(\\d{2})|" +
+    "(" +
+    monthName +
+    ")\\s+(\\d{4})|" +
+    "(?<=\\bin\\s)(\\d{4})(?=\\s*(?:[.,;]|and\\b|$)))(?![\\p{N}\\p{Script=Latin}])",
+  "giu",
+);
+export function dateFields(s: string) {
+  return Array.from(s.matchAll(fullDate), (m) => {
+    const name = m[7] ?? m[11] ?? m[15];
+    const month = name
+      ? monthNames.indexOf(name.toLowerCase()) + 1
+      : +(m[2] ?? m[5]);
+    const day = +(m[3] ?? m[6] ?? m[8] ?? m[10]);
+    const year = +(m[1] ?? m[4] ?? m[9] ?? m[12] ?? m[16] ?? m[17]);
+    const clock = !!m[13];
+    const axis = clock ? "clock" : m[17] ? "year" : m[16] ? "month" : "day";
+    const valid = clock
+      ? +m[13] < 24 && +m[14] < 60
+      : year > 0 &&
+        (axis !== "day" ||
+          !!calendarMoment(year + "년 " + month + "월 " + day + "일"));
+    const order = clock
+      ? +m[13] * 60 + +m[14]
+      : (year * 12 + (month || 0)) * 32 + (day || 0);
+    return {
+      raw: m[0],
+      start: m.index,
+      end: m.index + m[0].length,
+      axis,
+      valid,
+      order,
+    };
+  });
+}
 
 interface Proposal {
   spec: DiagramSpec;
@@ -106,9 +173,12 @@ const weekdays = [
   "saturday",
   "sunday",
 ];
+const seasons = ["봄", "여름", "가을", "겨울"];
+const seasonal = /(\d{1,4})년\s*(봄|여름|가을|겨울)/u;
 const instant =
   "(?:" +
   [
+    seasonal.source,
     calendar.source,
     relativeYear.source,
     clockWord.source,
@@ -117,19 +187,53 @@ const instant =
     ageWord.source,
   ].join("|") +
   ")";
+// A named calendar can qualify a local date. Keep the calendar in the
+// label and require the same scope if a later instant names one too.
+const epoch =
+  /(?:(?:[가-힣]{1,8}\s+)?[가-힣]{1,9}력(?:\s+\d{1,4}년)?|(?!(?:그해|올해|지난해|다음해|그달|지난달|다음달)\s)[가-힣]{1,8}(?:달|해))\s+(?=\d{1,2}[월일]|\d{1,4}년\s*(?:봄|여름|가을|겨울))/u;
 const stamp =
   "(?:in\\s+)?(" +
+  "(?:" +
+  epoch.source +
+  ")?" +
   instant +
   "(?:부터\\s*" +
   instant +
   "까지)?)" +
+  "(?:[이가]\\s+되자|" +
   particle.source +
+  ")" +
   "(?:\\s*[:：,，—–-]\\s*|\\s+)";
 export const dated = new RegExp(
   "^(?:[^,，]{1,28}?(?:은|는|이|가)\\s+)?" + stamp,
   "iu",
 );
 export const startsWithDate = new RegExp("^" + stamp, "iu");
+const postfix = new RegExp(
+  "^(.{2,46}?(?:날|시각|시간|시점|날짜|일자))(?:은|는|이|가)\\s+(" +
+    instant +
+    ")(?:이?다|이었다|였다|입니다)$",
+  "u",
+);
+export function followingDate(s: string) {
+  if (!startsWithDate.test(s) && dated.test(s)) {
+    const actor = /^([^,，]{1,28}?[은는이가])\s+/u.exec(s);
+    const date = actor && startsWithDate.exec(s.slice(actor[0].length));
+    if (actor && date) {
+      const rest = s.slice(actor[0].length + date[0].length);
+      if (!rest || actor[1].includes(" ")) {
+        if (!rest || /[은는]\s/u.test(actor[1])) return;
+      }
+      return date[0] + actor[1] + " " + rest;
+    }
+  }
+  const tail = postfix.exec(s);
+  return tail
+    ? tail[2] + " " + tail[1]
+    : startsWithDate.test(s)
+      ? s
+      : undefined;
+}
 const anchors = new RegExp("(?:^|[\\s,，])" + stamp, "giu");
 const unfinishedRange = new RegExp(
   "(?:^|[\\s,，])" + instant + "(?:부터|까지)",
@@ -278,6 +382,9 @@ function clockMoment(raw: string, previous?: Moment): Moment | undefined {
 // Numeric ranks serve only to verify monotonicity. The rendered date remains
 // the source string, including partial dates, relative years and spoken hours.
 function moment(raw: string, previous?: Moment): Moment | undefined {
+  const season = seasonal.exec(raw);
+  if (season && season[0] === raw && +season[1] > 0)
+    return point("year-season", +season[1] * 4 + seasons.indexOf(season[2]));
   const weekdayIndex = weekdays.indexOf(raw.toLowerCase());
   if (weekdayIndex !== -1) return point("weekday", weekdayIndex % 7);
   const relative = relativeYear.exec(raw);
@@ -335,17 +442,43 @@ function sameUnit(labels: string[]) {
   return !!units[0] && units.every((unit) => unit === units[0]);
 }
 
+// Two dates may modify two nouns that together are the argument of ONE
+// predicate. Do not project a predication about the pair onto each event.
+// Match case and conjunction boundaries in the original token coordinate
+// system before allowing any local or cross-passage recognizer to commit.
+export function collectiveDates(s: string, terms: readonly Term[]) {
+  if (!dated.test(s) || !terms.some(t => t.tag === "JC" || t.lemma === "및"))
+    return false;
+  const fields = Array.from(s.matchAll(anchors));
+  if (fields.length < 2) return false;
+  const last = fields.at(-1)!;
+  const suffix = terms.filter(t => t.start >= last.index + last[0].length);
+  const role = suffix.findIndex(t => /^(?:JKS|JKO|JX)$/u.test(t.tag));
+  if (role < 1 || !suffix.slice(role + 1).some(t =>
+    /^(?:VV|VA|VCP|VCN|XSV|XSA)$/u.test(t.tag))) return false;
+  const prev = fields.at(-2)!;
+  const head = terms.filter(t =>
+    t.start >= prev.index + prev[0].length && t.end <= last.index);
+  const link = head.at(-1);
+  return head.length > 1 && !!link && (link.tag === "JC" || link.lemma === "및") &&
+    !head.some(t => /^(?:VV|VA|VCP|VCN|XSV|XSA|EF|EC)$/u.test(t.tag));
+}
+
 export function timeline(s: string, separate: boolean): Proposal | undefined {
   if (!dated.test(s) || /비해|비교|보다|대비|반면/u.test(s)) return;
   const dates = Array.from(s.matchAll(anchors));
   if (dates.length < 2) return;
   const labels: string[] = [],
     values: string[] = [];
+  let scope: string | undefined;
   let previous: Moment | undefined,
     invalid = "";
   for (const [i, date] of dates.entries()) {
     const raw = date[1];
-    const time = interval(raw, previous);
+    const qualified = raw.match(epoch)?.[0];
+    if (qualified && i && scope !== qualified) invalid = "서로 다른 달력";
+    if (!i) scope = qualified;
+    const time = interval(raw.slice(qualified?.length ?? 0), previous);
     const action = s
       .slice(date.index + date[0].length, dates[i + 1]?.index)
       .replace(/(?:[,，]|\s+그리고|\s+and)$/iu, "")
@@ -355,13 +488,16 @@ export function timeline(s: string, separate: boolean): Proposal | undefined {
       unfinishedRange.test(action) ||
       // The next actor before an anchor would be attached to this event.
       // Relative bounds ("이전에") are not exact dates.
-      (i + 1 < dates.length && /(?:^|[\s,，])\S+(?:은|는)$/u.test(action)) ||
+      (i + 1 < dates.length &&
+        /(?:^|[\s,，])\S+(?:은|는|이|가)$/u.test(action)) ||
       /^(?:이전|이후|이내|직전|직후|무렵|쯤)(?:에|은|는|\s|$)/u.test(action) ||
       (previous && (previous.axis !== time.axis || previous.high >= time.low))
     )
       invalid = "시점, 순서 또는 시간 단위 불일치";
     labels.push(action);
-    values.push(/^\d{4}년$/u.test(raw) ? raw.slice(0, -1) : raw);
+    // The parsed ordinal is for validation only. The presentation and the
+    // editor must retain the source calendar, precision and unit.
+    values.push(raw);
     previous = time;
   }
   const axis = previous?.axis;
@@ -370,6 +506,9 @@ export function timeline(s: string, separate: boolean): Proposal | undefined {
     labels.some(
       (action) =>
         !action ||
+        quantities(action).some((q) =>
+          /^(?:이?다|이었다|였다)$/u.test(action.slice(q.end)),
+        ) ||
         /^[+\d-]|\d+\s*(?:[가-힣]*원|%|kg|km|톤|명|건|개)/u.test(action),
     ) &&
     !(axis?.startsWith("window:") && sameUnit(labels))

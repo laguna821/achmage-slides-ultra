@@ -1,5 +1,8 @@
+import { loadResources,medium,type Medium } from "../v4/media";
+import { analyzeGroups,structure,type DocumentGraph } from "../v4/graph";
+import { calloutFrame } from "../v4/contextFrame";
 import {
-  relations,
+  inspectable, protectedScope, relations,
   tableRelation,
   spans as sourceUnits,
   type RelationEvidence,
@@ -22,7 +25,8 @@ import {
 } from "../v3/semantic";
 export type Block = {
   node?: SemanticNode;
-  semantics?: { spans: SemanticSpan[]; relations: RelationEvidence[] };
+  media?:Medium[];
+  semantics?: { graph?:DocumentGraph; spans: SemanticSpan[]; relations: RelationEvidence[] };
 } & (
   | { kind: "flow"; html: string }
   | { kind: "list"; items: string[]; start: number | null; branches?: Branch[] }
@@ -36,6 +40,7 @@ export interface Group {
   cover?: boolean;
   semantic?: SemanticGroup;
   headingSource?: SourceNode;
+  headingMedia?: Medium[];
 }
 export function escape(value: string): string {
   return value
@@ -58,55 +63,6 @@ export function plain(html: string): string {
   return readable(html).trim();
 }
 
-async function imageUri(
-  vault: Vault,
-  src: string,
-  sourcePath: string,
-): Promise<string | null> {
-  try {
-    const path = decodeURIComponent(src).split("#")[0].replaceAll("\\", "/");
-    if (
-      !path ||
-      /[:?]/.test(path) ||
-      path.startsWith("/") ||
-      path.split("/").some((p) => p.startsWith(".") && p !== "." && p !== "..")
-    )
-      return null;
-    const folder = sourcePath.split("/").slice(0, -1);
-    for (const p of path.split("/")) {
-      if (p === "..") {
-        if (!folder.length) return null;
-        folder.pop();
-      } else if (p !== ".") folder.push(p);
-    }
-    const ext = path.split(".").pop()?.toLowerCase();
-    if (
-      !ext ||
-      !["png", "jpg", "jpeg", "webp", "gif", "avif", "svg"].includes(ext)
-    )
-      return null;
-    const files = vault.getFiles();
-    const matches = files.filter((f) => f.name === path);
-    const file =
-      files.find((f) => f.path === folder.join("/")) ??
-      files.find((f) => f.path === path) ??
-      (matches.length === 1 ? matches[0] : null);
-    if (!file) return null;
-    const bytes = new Uint8Array(await vault.readBinary(file));
-    let data = "";
-    for (let i = 0; i < bytes.length; i += 16384)
-      data += String.fromCharCode(...bytes.subarray(i, i + 16384));
-    return (
-      "data:image/" +
-      (ext === "svg" ? "svg+xml" : ext === "jpg" ? "jpeg" : ext) +
-      ";base64," +
-      btoa(data)
-    );
-  } catch {
-    return null;
-  }
-}
-
 /** Transform inline tokens only. Fences, indented code, and code spans remain opaque. */
 export async function parseNote(
   source: string,
@@ -115,6 +71,8 @@ export async function parseNote(
   title = "",
   sourcePath = "",
   titleOrigin?: "file" | "explicit",
+  signal?:AbortSignal,
+  defer?: (rest:Promise<void>)=>void,
 ): Promise<Group[]> {
   const md = new MarkdownIt({
     html: false,
@@ -189,15 +147,6 @@ export async function parseNote(
           '">'
       : "<a>";
   };
-  const images = new Map<string, string | null>();
-  md.renderer.rules.image = (ts, i) => {
-    const src = ts[i].attrGet("src") ?? "",
-      label = escape(ts[i].content || src);
-    const uri = images.get(src);
-    return uri
-      ? '<img src="' + uri + '" alt="' + label + '">'
-      : '<span class="missing">' + label + "</span>";
-  };
   const body = source.replace(
     /^\uFEFF?---[ \t]*\r?\n(?=[\s\S]*?^[\w가-힣-]+\s*:)[\s\S]*?\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/m,
     (m, offset: number) =>
@@ -207,13 +156,22 @@ export async function parseNote(
   if (modern) preserveCells(md);
   const tokens = md.parse(body, {});
   const spans = modern ? sourceMap(source, body, tokens) : undefined;
-  for (const t of tokens)
-    for (const c of t.children ?? []) {
-      if (c.type !== "image") continue;
-      const key = c.attrGet("src") ?? "";
-      if (!images.has(key))
-        images.set(key, await imageUri(vault, key, sourcePath));
-    }
+  const allImages=tokens.flatMap(t=>t.children?.filter(c=>c.type==="image")??[]);
+  const images=await loadResources(vault,sourcePath,[...new Set(allImages.map(t=>t.attrGet("src")??""))],signal);
+  const descriptor=(t:typeof tokens[number])=>{
+   const key=t.attrGet("src")??"",value=images.get(key);
+   const spec=medium(key,t.content===key?"":t.content);
+   return {...spec,actualWidth:value?.width,actualHeight:value?.height,revision:value?.revision,unavailable:!value};
+  };
+  md.renderer.rules.image = (ts,i)=>{
+    const m=descriptor(ts[i]),uri=images.get(m.src)?.uri;
+    const label=escape(m.label||m.src);
+    const size=(m.width?' width="'+m.width+'" style="--embed-width:'+m.width+'px"':'')+
+      (m.height?' height="'+m.height+'"':'');
+    const native = modern && m.actualWidth && m.actualHeight
+      ? ' data-native-width="'+m.actualWidth+'" data-native-height="'+m.actualHeight+'"' : "";
+    return uri ? '<img class="asu-media" tabindex="0" role="button" src="'+uri+'" alt="'+label+'"'+size+native+'>' : '<span class="missing">'+label+'</span>';
+  };
   const groups: Group[] = [];
   // A host file name is a fallback, not a second authored title. Decide
   // from top-level Markdown tokens so front matter, fences and quotes do
@@ -258,6 +216,7 @@ export async function parseNote(
   }
   function nested(i: number, end: number) {
     const branches: Branch[] = [];
+    const first = tokens[i].tag === "ol" ? Number(tokens[i].attrGet("start") ?? 1) : null;
     for (let j = i + 1; j < end - 1; ) {
       if (tokens[j].type !== "list_item_open") return;
       const close = endOf(j) - 1;
@@ -283,30 +242,49 @@ export async function parseNote(
         children.push(num + copy);
         at = next;
       }
-      branches.push({ title, children });
+      branches.push({
+        title, children,
+        ...(first === null ? {} : { ordinal: first + branches.length }),
+      });
       j = close + 1;
     }
     return branches.length ? branches : undefined;
   }
-  function visit(from: number, stop: number, quote = false, bullet = "") {
+  const mediaFor = (from: number, to: number) => allImages.length
+    ? tokens.slice(from, to).flatMap(t => t.children?.filter(x => x.type === "image").map(descriptor) ?? [])
+    : [];
+  function visit(from: number, stop: number, quote = false, bullet = "", blocked = false, owner?: number) {
     for (let i = from; i < stop; ) {
       const t = tokens[i],
         end = endOf(i);
       const span = spans?.get(i);
       const add = (b: Block) => {
+        const attachments = mediaFor(i, end);
+        if (attachments.length) b.media = attachments;
         if (span) {
           const raw = source.slice(span.start, span.end);
-          b.node = classify(b, span, raw, plain);
-          if (b.kind === "flow" && /^<p[ >]/.test(b.html) && !quote) {
-            const units = sourceUnits(raw);
-            b.semantics = { spans: units, relations: relations(raw, units) };
+          const callout = !quote && !blocked && b.kind === "flow" ? calloutFrame(raw,span) : undefined;
+          if (b.kind === "flow" && !quote && (callout || /^<p[ >]/.test(b.html))) {
+            const input = callout?.text ?? raw;
+            const units = sourceUnits(input,!!callout || owner !== undefined);
+            b.semantics = { spans: units, relations: blocked || (callout && protectedScope(callout.title) === "negative") ? [] : relations(input, units) };
+          } else if(b.kind==="list"){
+            const units=sourceUnits(raw,true);
+            b.semantics={spans:units,relations:[]};
           } else if (b.kind === "table") {
             const units = sourceUnits(raw);
             b.semantics = {
               spans: units,
-              relations: quote ? [] : relations(raw, units),
+              relations: quote || blocked ? [] : relations(raw, units),
             };
           }
+          b.node = classify(b, span, raw, plain);
+          if(b.media?.length&&b.kind==="flow"&&!tokens.slice(i,end).some(t=>t.children?.some(c=>c.type!=="image"&&c.content.trim())))b.node.role="figure";
+          if (b.semantics && b.kind !== "table")
+            b.semantics.graph = structure({
+              raw, units:b.semantics.spans, block:b, owner, callout:callout?.type,
+              blocked:blocked || quote || (!!callout && protectedScope(callout.title) === "negative"),
+            },group.blocks.length,protectedScope);
         }
         group.blocks.push(b);
       };
@@ -319,16 +297,22 @@ export async function parseNote(
           .slice(i + 1, end)
           .some((tok) => /^(?:table_open|fence|code_block)$/.test(tok.type))
       ) {
-        if (t.type === "blockquote_open") visit(i + 1, end - 1, true, bullet);
+        if (t.type === "blockquote_open") visit(i + 1, end - 1, true, bullet, blocked, owner);
         else {
           let ordinal = Number(t.attrGet("start") ?? 1);
           for (let item = i + 1; item < end - 1; ) {
             const next = endOf(item);
+            const itemScope = spans?.get(item);
+            const unchecked = itemScope && /^\s*(?:[-+*]|\d+[.)])\s+\[ \](?:\s|$)/u.test(
+              source.slice(itemScope.start, itemScope.end),
+            );
             visit(
               item + 1,
               next - 1,
               quote,
               t.tag === "ol" ? String(ordinal++) + ". " : "• ",
+              blocked || !!unchecked,
+              itemScope?.start,
             );
             item = next;
           }
@@ -342,6 +326,8 @@ export async function parseNote(
       ) {
         flush();
         group.heading = render(i, end);
+        const attachments = mediaFor(i, end);
+        if (attachments.length) group.headingMedia = attachments;
         group.name = plain(group.heading);
         if (span) group.headingSource = span;
       } else if (t.type === "fence" || t.type === "code_block") {
@@ -427,7 +413,7 @@ export async function parseNote(
         if (
           b.kind !== "flow" ||
           !semantic ||
-          semantic.relations.length ||
+          semantic.graph?.callout ||
           !/\d/.test(b.html)
         )
           continue;
@@ -446,11 +432,38 @@ export async function parseNote(
         const head = t.head.map(plain),
           rows = t.rows.map((r) => r.map(plain));
         for (const span of semantic.spans) {
+          if (semantic.relations.some(r => r.start < span.end && r.end > span.start)) continue;
           const link = tableRelation(span, head, rows, t.node.source.hash);
           if (link) semantic.relations.push(link);
         }
       }
-    await connect(groups, source);
+    // A heading-only opening has no relation dependency. The rest of the
+    // document can be classified while the renderer measures that page.
+    // All other consumers, including parseNote callers, see a joined graph.
+    const complete = async (target: Group[]) => {
+      await analyzeGroups(groups,signal);
+      signal?.throwIfAborted();
+      for(const g of groups)for(const b of g.blocks)
+        b.semantics?.relations.forEach(inspectable);
+      await connect(target,source);
+    };
+    if(defer && groups.length>1 && groups[0].blocks.length===0){
+      // The opening has no nodes, but its duplicate flag is needed before
+      // painting. A detached copy avoids racing the final document join.
+      const opening = { ...groups[0] };
+      await connect([opening],source);
+      opening.semantic!.duplicate = groups.slice(1).some(g =>
+        (g.cover ?? false) === (opening.cover ?? false) &&
+        (g.heading || g.name) === (opening.heading || opening.name));
+      groups[0].semantic = opening.semantic;
+      // Keep the opening's duplicate state stable even while connect()
+      // computes the remaining identifiers one by one.
+      const done=complete([opening,...groups.slice(1)]);
+      void done.catch(()=>{}); // joined by the caller, even on early abort
+      defer(done);
+    }else{
+      await complete(groups);
+    }
   }
   return groups;
 }

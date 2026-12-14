@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { build } from "esbuild";
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
@@ -89,10 +90,67 @@ await page.addStyleTag({ content: readFileSync("styles.css", "utf8") });
 await page.addScriptTag({ content: bundle.outputFiles[0].text });
 
 const set = process.argv[2] || "dev";
-assert.ok(["dev", "blind"].includes(set));
-const parent = "examples/v4/" + set,
+// An independent author fixes a new set and its expected operands before
+// the candidate is frozen. Never mix those manuscripts with the known suite.
+const seal = process.env.ACHMAGE_HOLDOUT_SHA256;
+assert.ok((seal ? ["primary", "reserve"] : ["dev", "blind"]).includes(set));
+const parent = (seal ? "build/v4/holdout/" : "examples/v4/") + set,
   dir = "build/v4/audit/" + set;
+let topology;
+if (seal) {
+  const digest = (path) =>
+    createHash("sha256").update(readFileSync(path)).digest("hex");
+  const inventory = "build/v4/holdout/manifest.json";
+  assert.equal(digest(inventory), seal);
+  const { files } = JSON.parse(readFileSync(inventory, "utf8"));
+  const actual = readdirSync(parent)
+    .filter((x) => /\.md$|^truth\.json$/u.test(x))
+    .sort();
+  const required = Object.keys(files)
+    .filter((k) => k.startsWith(set + "/"))
+    .map((k) => k.slice(set.length + 1))
+    .sort();
+  assert.deepEqual(actual, required);
+  for (const name of actual)
+    assert.equal(digest(parent + "/" + name), files[set + "/" + name]);
+  const edges = "build/v4/holdout/edges.json";
+  assert.equal(digest(edges), process.env.ACHMAGE_EDGES_SHA256);
+  topology = JSON.parse(readFileSync(edges, "utf8")).filter(
+    (t) => t.set === set,
+  );
+}
 const truth = JSON.parse(readFileSync(parent + "/truth.json", "utf8"));
+if (seal) {
+  assert.ok(truth.length && truth.some((t) => t.positive));
+  assert.deepEqual(
+    [...new Set(truth.map((t) => t.file))].sort(),
+    readdirSync(parent)
+      .filter((n) => n.endsWith(".md"))
+      .sort(),
+  );
+  assert.equal(topology.length, truth.filter((t) => t.positive).length);
+  for (const item of truth.filter((t) => t.positive)) {
+    const keys = topology.filter(
+      (r) =>
+        r.file === item.file && r.quote === item.quote && r.kind === item.kind,
+    );
+    assert.equal(keys.length, 1);
+    item.edges = keys[0].edges;
+    assert.ok(
+      item.edges.length &&
+        item.edges.every(
+          (row) =>
+            row.length === 2 && row.every((v) => v && item.quote.includes(v)),
+        ),
+    );
+  }
+  for (const item of truth.filter((t) => t.positive))
+    assert.ok(
+      Array.isArray(item.expected) &&
+        item.expected.length &&
+        item.expected.every((v) => typeof v === "string" && v.trim()),
+    );
+}
 const policies = (process.argv[3] || "adaptive,dense").split(",");
 mkdirSync(dir, { recursive: true });
 const all = [];
@@ -106,6 +164,13 @@ try {
     );
     for (const density of policies) {
       const rows = truth.filter((t) => t.file === file);
+      if (seal) {
+        assert.ok(rows.length);
+        for (const t of rows) {
+          assert.ok(t.quote && md.includes(t.quote));
+          assert.equal(md.indexOf(t.quote), md.lastIndexOf(t.quote));
+        }
+      }
       const audit = await page.evaluate(
         async ({ md, density, rows, repeat }) => {
           const settings = { ...defaults, density, cacheLayouts: false };
@@ -205,6 +270,7 @@ try {
                   spec.family,
                   spec.labels,
                   spec.values,
+                  spec.measure,
                   spec.parents,
                   spec.condition,
                 ])
@@ -387,12 +453,122 @@ try {
             const range = evidence.filter(
               (r) => r.status === "confirmed" && start < r.end && r.start < end,
             );
+            // Check the assertion, not the paragraph surrounding it. One
+            // rendered claim must carry all operands. A numeric substring
+            // inside an unrelated number does not count.
+            const supports = (r) => {
+              if (r.kind !== t.kind) return false;
+              if (!t.expected?.length) return true;
+              const spec = diagramFrom(r);
+              if (!spec) return false;
+              if (r.start !== start || r.end !== end || range.length !== 1)
+                return false;
+              // Bind words to one another as well as the source. Grading
+              // does not supply a relation to any production parser or layout.
+              const index = (part, token, from = 0) => {
+                const target = clean(token),
+                  source = clean(part ?? "");
+                for (
+                  let i = source.indexOf(target, from);
+                  i !== -1;
+                  i = source.indexOf(target, i + 1)
+                ) {
+                  if (
+                    /^\d/u.test(target) &&
+                    /[\d.,]/u.test(source[i - 1] ?? "")
+                  )
+                    continue;
+                  if (
+                    /\d$/u.test(target) &&
+                    /(?:^\d|^[.,]\d)/u.test(source.slice(i + target.length))
+                  )
+                    continue;
+                  // Korean numerals can also occur inside a larger number.
+                  // Use the unstripped spacing to distinguish "값이 세 명"
+                  // from "열세 명". Do not trust the parser being graded.
+                  if (
+                    /^(?:한|두|세|네|다섯|여섯|일곱|여덟|아홉|열|스물|스무|서른|마흔|쉰|예순|일흔|여든|아흔|[영일이삼사오육칠팔구십백천만억])/u.test(
+                      target,
+                    )
+                  ) {
+                    const raw = String(part ?? "");
+                    let offset = 0,
+                      count = 0;
+                    while (count < i && offset < raw.length)
+                      if (clean(raw[offset++])) count++;
+                    if (
+                      /(?:열|스물|서른|마흔|쉰|예순|일흔|여든|아흔|[십백천만억])$/u.test(
+                        raw.slice(0, offset),
+                      ) &&
+                      !/^\s/u.test(raw.slice(offset))
+                    )
+                      continue;
+                  }
+                  return i;
+                }
+                return -1;
+              };
+              const has = (v, t) => index(v, t) >= 0;
+              const labels = spec.labels,
+                values = spec.values ?? [];
+              // A complete key must also account for surplus nodes. A partial
+              // result is a review item even if its visible subset is true.
+              const expectedCount =
+                t.edges.length +
+                Number(t.kind === "sequence" || t.kind === "hierarchy");
+              if (
+                labels.length !== expectedCount ||
+                (values.length && values.length !== labels.length)
+              )
+                return false;
+              if (
+                !t.edges.every(([left, right]) => {
+                  if (t.kind === "sequence") {
+                    const at = labels.findIndex((v) => has(v, left));
+                    return (
+                      at >= 0 &&
+                      at + 1 < labels.length &&
+                      has(labels[at + 1], right)
+                    );
+                  }
+                  if (t.kind === "hierarchy")
+                    return labels.some(
+                      (label, k) =>
+                        k > 0 &&
+                        has(label, right) &&
+                        has(labels[spec.parents?.[k] ?? 0], left),
+                    );
+                  if (t.kind === "time")
+                    return values.some(
+                      (v, k) =>
+                        (has(v, left) ||
+                          (/(?:에|에는|엔)$/u.test(left) &&
+                            clean(t.quote).includes(clean(left)) &&
+                            has(v, left.replace(/(?:에는|에|엔)$/u, "")))) &&
+                        has(labels[k], right),
+                    );
+                  if (values.length)
+                    return labels.some(
+                      (v, k) => has(v, left) && has(values[k], right),
+                    );
+                  return labels.some((v) => has(v, left) && has(v, right));
+                })
+              )
+                return false;
+              const data = [
+                ...spec.labels,
+                ...(spec.values ?? []),
+                spec.measure ?? "",
+              ];
+              return t.expected.every((token) =>
+                data.some((part) => has(part, token)),
+              );
+            };
             const pages = frames.filter((f) => f.word.includes(clean(t.quote)));
             const matched = pages.filter((f) =>
               range.some(
                 (r) =>
-                  r.kind === t.kind &&
-                  f.claims.includes(signature(diagramFrom(r))),
+                  supports(r) && f.claims.includes(signature(diagramFrom(r))),
               ),
             );
             return {
@@ -400,7 +576,11 @@ try {
               exactSpan: range.some(
                 (r) => r.kind === t.kind && r.start === start && r.end === end,
               ),
-              found: range.some((r) => r.kind === t.kind),
+              found: range.some(supports),
+              overlap: range.some((r) => r.kind === t.kind),
+              operands: t.expected
+                ? range.map((r) => diagramFrom(r))
+                : undefined,
               triggers: range.map((r) => r.kind),
               visual: matched.length > 0,
               combined: matched.some((f) => f.hasTable),
@@ -459,6 +639,9 @@ try {
         positives: ok.length,
         exactSpans: ok.filter((t) => t.exactSpan).length,
         unreviewed: record.unreviewed.length,
+        partial: ok.filter((t) => t.expected && t.triggers.length && !t.found)
+          .length,
+        overlap: ok.filter((t) => t.overlap).length,
         found: ok.filter((t) => t.found).length,
         falsePositives: record.checked.filter(
           (t) => !t.positive && t.triggers.length,
@@ -483,6 +666,7 @@ try {
         !r.collapsed &&
         !r.unattested &&
         !r.unreviewed &&
+        !r.partial &&
         !r.falsePositives,
     ),
     "preservation or counterexample failure",

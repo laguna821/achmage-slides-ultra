@@ -109,10 +109,11 @@ export function locatePage(
 }
 
 function decisions(state: PlayerState) {
-  return JSON.stringify({
-    ...state.controls,
-    plans: state.pages.map((p) => p.plan),
-  });
+  return JSON.stringify(
+    { ...state.controls, plans: state.pages.map((p) => p.plan) },
+    state.live ? undefined : (key, value: unknown) =>
+      key === "proposals" || key === "approved" ? undefined : value,
+  );
 }
 
 // Compare immutable renderer output, never transient DOM containing animations,
@@ -157,6 +158,76 @@ export function patchPlayer(
   });
 }
 
+// Serialized only into editable previews. Keep this UI outside the measured
+// sheets so it cannot enter a slide identity, printed page or captured frame.
+function installChoices(doc: Document) {
+  type Plan = import("../v3/planner").LayoutPlan;
+  const el = (id: string) => doc.getElementById(id)!;
+  const trigger = el("proposal-count");
+  const items = el("figure-choices");
+  const hide = el("hide-auto") as HTMLInputElement;
+  trigger.onclick = () => {
+    el("compose-layout").click();
+    if (el("layout-panel").hasAttribute("open"))
+      items.querySelector<HTMLInputElement>("input")?.focus();
+  };
+  hide.onchange = () => {
+    for (const group of Array.from(items.querySelectorAll("fieldset")))
+      group.disabled = hide.checked;
+  };
+  return {
+    update(plan?: Plan) {
+      const count = plan?.proposals?.length ?? 0;
+      trigger.hidden = !count;
+      trigger.textContent = "도식 제안 " + count + "개";
+    },
+    open(plan: Plan, approved: string[] = []) {
+      const options = plan.proposals ?? [];
+      el("figure-options").hidden = !options.length;
+      items.replaceChildren();
+      for (const source of new Set(options.map((p) => p.source))) {
+        const choices = options.filter((p) => p.source === source);
+        const selected = choices.filter((p) => approved.includes(p.key));
+        const group = doc.createElement("fieldset");
+        group.disabled = hide.checked;
+        const heading = doc.createElement("legend");
+        heading.textContent = "원문 " + (items.childElementCount + 1);
+        group.append(heading);
+        const add = (key: string, title: string, detail?: string) => {
+          const label = doc.createElement("label");
+          const input = doc.createElement("input");
+          input.type = "radio";
+          input.name = source;
+          input.value = key;
+          input.checked = selected.length === 1 ? key === selected[0].key : !key;
+          const text = doc.createElement("span");
+          text.textContent = title;
+          if (detail) {
+            const reason = doc.createElement("small");
+            reason.textContent = detail;
+            text.append(reason);
+          }
+          label.append(input, text);
+          group.append(label);
+        };
+        for (const choice of choices)
+          add(choice.key, choice.description, "“" + choice.excerpt + "” · " + choice.reason);
+        add("", "선택 해제 · 원문 유지");
+        items.append(group);
+      }
+    },
+    changes(plan: Plan, approved: string[] = []) {
+      if (!plan.proposals?.length) return {};
+      const keys = new Set(plan.proposals.map((p) => p.key));
+      return { approved: [
+        ...approved.filter((key) => !keys.has(key)),
+        ...Array.from(items.querySelectorAll<HTMLInputElement>("input:checked"),
+          (input) => input.value).filter((key) => keys.has(key)),
+      ] };
+    },
+  };
+}
+
 // This function is serialized into standalone HTML. Keep it closed over no module state.
 function installPlayer(
   doc: Document,
@@ -171,6 +242,7 @@ function installPlayer(
   reactions: typeof installInteractions,
   routes: typeof installRoutes,
   atlas: typeof installAtlas,
+  choices?: ReturnType<typeof installChoices>,
 ) {
   const el = (id: string) => doc.getElementById(id)!;
   const stamp = () => ({
@@ -408,7 +480,9 @@ function installPlayer(
     stage.style.setProperty("--w", 1920 * scale + "px");
     stage.style.setProperty("--h", 1080 * scale + "px");
   }
+  let updateChoices: (() => void) | undefined;
   function status() {
+    updateChoices?.();
     if (el("edit")) el("edit").hidden = !entries.length;
     if (entries.length) {
       const live = slides[current].querySelector<HTMLElement>("[data-figure]");
@@ -548,12 +622,16 @@ function installPlayer(
     const alternate = el("alternative") as HTMLInputElement;
     const pin = el("lock-group") as HTMLInputElement;
     const hideAuto = el("hide-auto") as HTMLInputElement;
-    const readMeta = () =>
+    const parseMeta = () =>
       JSON.parse(el("decisions").textContent || "{}") as {
         plans: (import("../v3/planner").LayoutPlan | undefined)[];
         prefs: Record<string, import("../v3/semantic").Preference>;
         held: string[];
       };
+    let latest: ReturnType<typeof parseMeta> | undefined;
+    const readMeta = () => latest ??= parseMeta();
+    doc.addEventListener("previewpatch", () => { latest = undefined; });
+    if (choices) updateChoices = () => choices.update(readMeta().plans[current]);
     el("compose-layout").onclick = () => {
       if (doc.documentElement.dataset.preview) return;
       const meta = readMeta();
@@ -597,25 +675,7 @@ function installPlayer(
       pin.checked = !!pref.pinned;
       hideAuto.checked = !!pref.hideAuto;
       const disabled = plan.locked || plan.provisional;
-      const box = el("figure-options"),
-        items = el("figure-choices");
-      items.replaceChildren();
-      box.hidden = !plan.proposals?.length;
-      for (const choice of plan.proposals ?? []) {
-        const option = (
-          el("figure-choice") as HTMLTemplateElement
-        ).content.cloneNode(true) as DocumentFragment;
-        const input = option.querySelector("input")!;
-        input.value = choice.key;
-        input.checked = !!pref.approved?.includes(choice.key);
-        input.disabled = disabled || hideAuto.checked;
-        option.querySelector("span")!.textContent = choice.description;
-        items.appendChild(option);
-      }
-      hideAuto.onchange = () => {
-        for (const input of Array.from(items.querySelectorAll("input")))
-          input.disabled = disabled || hideAuto.checked;
-      };
+      choices?.open(plan, pref.approved);
       for (const control of [
         density,
         alternate,
@@ -636,7 +696,7 @@ function installPlayer(
     const sendLayout = (reset: boolean) => {
       const meta = readMeta();
       const plan = meta.plans[current];
-      if (!plan || plan.locked || plan.provisional) return;
+      if (!plan || plan.locked || plan.provisional || doc.documentElement.dataset.preview) return;
       saving();
       parent.postMessage(
         {
@@ -652,21 +712,7 @@ function installPlayer(
                 pinned: pin.checked,
                 alternate: alternate.checked,
                 hideAuto: hideAuto.checked,
-                ...(plan.proposals?.length
-                  ? {
-                      approved: [
-                        ...(meta.prefs[plan.groupId]?.approved ?? []).filter(
-                          (key) => !plan.proposals?.some((p) => p.key === key),
-                        ),
-                        ...Array.from(
-                          el("figure-choices").querySelectorAll(
-                            "input:checked",
-                          ),
-                          (item) => (item as HTMLInputElement).value,
-                        ),
-                      ],
-                    }
-                  : {}),
+                ...choices?.changes(plan, meta.prefs[plan.groupId]?.approved),
               },
         },
         "*",
@@ -874,6 +920,11 @@ function installPlayer(
     resetReactions();
     const copy = pic.cloneNode(true) as HTMLElement;
     copy.style.removeProperty("height");
+    if(copy.matches("img.asu-media")){
+      copy.removeAttribute("width");
+      copy.removeAttribute("height");
+      copy.removeAttribute("role");
+    }
     copy.removeAttribute("tabindex");
     const sheet = pic.closest(".sheet")!;
     el("picture").className = sheet.className;
@@ -892,7 +943,7 @@ function installPlayer(
   }
   zoom.onclose = () => el("picture").replaceChildren();
   stage.onclick = (e) => {
-    const pic = (e.target as Element).closest(".diagram");
+    const pic = (e.target as Element).closest(".diagram,img.asu-media");
     if (pic)
       enlarge(
         pic,
@@ -919,9 +970,9 @@ function installPlayer(
       el("find").click();
       return;
     }
-    if (t.closest?.(".diagram") && (k === " " || k === "Enter")) {
+    if (t.closest?.(".diagram,img.asu-media") && (k === " " || k === "Enter")) {
       e.preventDefault();
-      enlarge(t.closest(".diagram")!);
+      enlarge(t.closest(".diagram,img.asu-media")!);
       return;
     }
     if (
@@ -1149,17 +1200,19 @@ export function player(
     controls,
     live,
   } = state;
+  const offer = live && controls;
   const composition = controls
     ? `<div id="decisions" hidden>${escape(decisions(state))}</div>
   <dialog id="layout-panel" aria-label="슬라이드 구성"><button id="close-layout" aria-label="닫기">×</button>
   <h2>슬라이드 구성</h2>
+  ${offer ? `<section id="figure-options" hidden><h3>도식 제안</h3>
+    <p>원문마다 도식을 하나 고를 수 있습니다. 적용하면 원문과 함께 표시합니다.</p>
+    <div id="figure-choices"></div></section>` : ""}
   <p id="why-layout" style="white-space:pre-line"></p>
   <label>이 섹션의 정보량 <select id="density"><option value="">전체 설정 따르기</option><option value="adaptive">혼합형</option><option value="dense">고밀도형</option><option value="sparse">저밀도형</option></select></label>
   <label><input type="checkbox" id="alternative"> 대체 배치 사용</label>
   <label><input type="checkbox" id="lock-group"> 지금 선택한 구성 고정</label>
   <label><input type="checkbox" id="hide-auto"> 자동 도식과 차트 숨기기</label>
-  <section id="figure-options" hidden><h3>선택할 수 있는 도식</h3><p>질문이나 가정이 포함된 문장입니다. 선택하면 원문과 함께 표시합니다.</p>
-  <div id="figure-choices"></div><template id="figure-choice"><label><input type="checkbox"> <span></span></label></template></section>
   <details><summary>편집 복구</summary><p id="held-info"></p></details>
   <p><button id="apply-layout">적용</button> <button id="clear-layout">섹션 초기화</button></p></dialog>`
     : "";
@@ -1217,6 +1270,7 @@ dialog::backdrop{background:#05091ec4}dialog>button:first-child{float:right}
 #query{width:72%;margin-bottom:16px}#results{max-height:55vh;overflow:auto;display:grid;gap:4px}
 #layout-panel label{display:block;margin-block:16px}#layout-panel input{vertical-align:middle}#layout-panel select{background:var(--rail,#202b40);color:inherit;padding:8px 12px;border-radius:8px;border:1px solid #8190a8}#layout-panel summary{cursor:pointer}#layout-panel p{line-height:1.6}#results button{text-align:left;overflow-wrap:anywhere}#zoom{width:93vw;height:90vh;max-height:90vh}#pan{margin-top:12px;overflow:auto;height:calc(100% - 55px)}
 #picture .diagram{cursor:default;height:100%}
+#picture img.asu-media{display:block;width:100%;height:100%;object-fit:contain;max-width:none;max-height:none}
 #picture{position:relative;isolation:isolate}.sheet .linked{outline:3px solid var(--accent);outline-offset:-3px}
 .active button:active{transform:scale(.94)}
 #fx{position:fixed;top:0;left:0;width:380px;height:380px;border-radius:50%;background:radial-gradient(circle,transparent 8%,#32d4ff62 20%,#995dff55 32%,#ff638a30 46%,transparent 68%);pointer-events:none;opacity:0;transition:opacity .36s;z-index:10}
@@ -1246,11 +1300,25 @@ body.active #index[open]{animation:asu-menu .28s ease-out}
 @media(prefers-reduced-motion:reduce){#tray,#sections button:before{transition:none}}
 @media(max-width:600px){#tray{gap:1px;border-radius:15px}#tray button{padding:9px;font-size:13px}button{font-size:13px;padding:9px}#keys{display:none}}
 ${hiddenRails}${reactionStyle}${routeStyle}${atlasSkin}
+${offer ? `#proposal-count{position:fixed;z-index:4;top:14px;right:16px;opacity:0;pointer-events:none;background:var(--rail,#14243b);color:var(--ui,#8ef3e4);border:1px solid currentColor;font-size:14px}
+#proposal-count:focus-visible{opacity:1;pointer-events:auto}
+@media(hover:hover){#stage:hover+#proposal-count,#proposal-count:hover{opacity:1;pointer-events:auto}}
+html[data-preview] #proposal-count,body:has(dialog[open]) #proposal-count{display:none}
+@media print{#proposal-count,#layout-panel{display:none!important}}
+#figure-choices fieldset{margin:0 0 14px;min-inline-size:0;border:1px solid #7191bb80;border-radius:12px}
+#figure-choices legend{padding:0 6px;color:var(--ui,#8ef3e4)}
+#figure-choices fieldset label{display:flex;align-items:baseline;gap:8px;line-height:1.45;margin:4px 0;padding:8px;cursor:pointer;border-radius:9px;overflow-wrap:anywhere}
+#figure-choices label:has(:checked){background:var(--hot,#233b60)}
+#figure-choices input{accent-color:var(--ui,#8ef3e4);flex-shrink:0}
+#figure-choices small{display:block;margin-top:4px;color:#c3d1e5}
+#layout-panel:has(#figure-options:not([hidden]))>p:last-child{position:sticky;bottom:-20px;background:inherit;margin-bottom:0;padding-block:12px}
+#apply-layout{background:#075fd5}` : ""}
 ${entries ? directStyle : ""}</style></head><body${live ? ' data-generation="' + generation + '"' : ""}>${entries ? directMarkup(actions, bases) : ""}
 <main id="stage" tabindex="-1">${pages.map((p, i) => `<div class="slide" data-title="${escape(p.title)}" ${i ? "hidden" : ""}>${p.html}</div>`).join("")}</main>
+${offer ? '<button id="proposal-count" aria-haspopup="dialog" aria-controls="layout-panel" hidden></button>' : ""}
 <nav id="dock" aria-label="Presentation"><div id="sections" aria-label="Sections"></div><div id="jump-hint" aria-hidden="true"></div><div id="tray"><button id="prev" aria-label="Previous">←</button><span id="count" aria-live="polite"></span><button id="next" aria-label="Next">→</button><button id="find">Search</button><button id="read" title="읽기 / 발표">Read</button>${composition ? '<button id="compose-layout" title="이렇게 배치한 이유">구성</button>' : ""}<button id="fit" title="너비 / 화면 맞춤">Width</button>${editor ? '<button id="edit">도식 편집</button>' : ""}<button id="fs" aria-label="Fullscreen">⛶</button><button id="replay" title="이 장의 동작 다시 재생" aria-label="동작 다시 재생">↻</button><button id="keys" aria-label="Keyboard shortcuts">?</button><button id="pin" aria-pressed="false">고정</button></div></nav>
 ${editor}${composition}<dialog id="index" aria-label="Search"><button aria-label="Close">×</button><input id="query" aria-label="Search slides" autocomplete="off" placeholder="제목, 본문, 페이지 번호"><div id="results"></div></dialog>
 <dialog id="zoom" aria-label="Zoom"><button aria-label="Close">×</button><button id="minus">−</button> <button id="plus">+</button><div id="pan"><div id="picture"></div></div></dialog>
 <dialog id="help" aria-label="Keyboard shortcuts"><button aria-label="Close">×</button><h2>키보드</h2><p>흐름도에 초점을 두고 ↑ ↓ 노드 탐색 · Enter 확대 · 확대 후 노드를 누르면 고정</p><p>다음 장&emsp;→ ↓ N PageDown Space</p><p>이전 장&emsp;← ↑ P PageUp Shift + Space</p><p>처음과 끝&emsp;Home / End</p><p>검색&emsp;/&emsp;&emsp;전체 화면&emsp;F&emsp;&emsp;닫기&emsp;Esc</p></dialog><div aria-hidden="true" id="fx"></div>
-<script>(${installPlayer.toString()})(document,${settings},(${motionEngine.toString()})(),(${stageMotion.toString()}),(${installInteractions.toString()}),(${installRoutes.toString()}),(${installAtlas.toString()}));${entries ? directScript() : ""}</script></body></html>`;
+<script>${live ? 'window.frameElement?.dispatchEvent(new Event("achmage-prepare-stage"));' : ""}(${installPlayer.toString()})(document,${settings},(${motionEngine.toString()})(),(${stageMotion.toString()}),(${installInteractions.toString()}),(${installRoutes.toString()}),(${installAtlas.toString()})${offer ? ",(" + installChoices.toString() + ")(document)" : ""});${entries ? directScript() : ""}</script></body></html>`;
 }

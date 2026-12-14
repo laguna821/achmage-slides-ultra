@@ -1,3 +1,4 @@
+import { carries, directive, frame, shares } from "./frames";
 /** Grammar over literal clauses, never generated paraphrases. Text pairs
  * stay textual even when they include spelled-out numbers. */
 export function spokenBounds(text: string) {
@@ -15,12 +16,19 @@ export function assertion(raw: string) {
   if (
     !(
       completed(text.replace(/[.!。]$/u, "")) ||
+      directive(text.replace(/[.!。]$/u, "")) ||
       /(?:하는 것이다|한다|합니다|된다)[.。!]?$/u.test(text)
     ) ||
     /→|⇒|->|➜|⟶/u.test(text)
   )
     return text;
   return text
+    .replace(/수\s*있었던(?=\s+\S+[의이가은는]\s)/gu, "")
+    .replace(/중복(?=\s+[^,.!?]{1,20}[은는]\s+[^.!?]{1,38}[을를]\s+)/gu, "")
+    .replace(
+      /임시(?=\s+\S+[이가]\s+[^.!?]{1,32}(?:으?로|에)\s+\S+다[.。!]?$)/gu,
+      "",
+    )
     .replace(/제안(?=[을이]\s*(?:받|접수|제출|도착|모|검토|채택|승인))/gu, "")
     .replace(
       /임시(?=\s+[가-힣]{2,}(?:\s+[가-힣]{2,}){0,2}[을를]\s+\S+(?:고|다|요|며))/gu,
@@ -110,4 +118,119 @@ export function literalContrast(s: string, following?: string) {
     )
       return { labels: [a, b] };
   }
+}
+
+const transition =
+  /^(?:이어서?|이후|(?:그\s*)?다음(?:으로|엔|에|에는)?|마지막(?:으로|에)?|(?:맨\s+)?끝(?:으로|에))[,，]?\s+/u;
+export const calendarModifier =
+  /^(?:그\s*)?(?:다음|마지막)\s+(?:해|달|날|주|분기|학기|주말)(?:에|부터|까지|은|는|\s|$)/u;
+const initiator = /(?:^먼저\s|\s때(?:는|에는)\s)/u;
+const temporal = /(?:[가-힣]\s+(?:뒤|후|다음)(?:에)?|고\s+나서)\s+/u;
+// A bare noun ending in 면 is not a condition. Require either -으면
+// or an argument of the embedded verb, with an admissible final consonant.
+function completion(s: string) {
+  const match = /^(.{1,32}?([가-힣])면)\s+(.+)$/u.exec(s);
+  if (!match || (match[2] !== "으" && !/[이가을를은는]\s/u.test(match[1])))
+    return;
+  const final = (match[2].charCodeAt(0) - 0xac00) % 28;
+  if (final === 0 || final === 8) return [s, match[1], match[3]];
+}
+const reuseObject = /(?<=[가-힣]고)\s+(?=(?:그|이|해당)\s+\S{1,18}[을를]\s)/u;
+const terminator = /^(?:마지막|끝으로|(?:맨\s+)?끝에)/u;
+const handoff = /^(?:이를|이것을|그것을|그\s+\S+[을를]|이\s+\S+[을를])\s+/u;
+export function instructions(sentences: string[]) {
+  if (sentences.length < 3 || !directive(sentences[0])) return;
+  const clauses = sentences.map(frame);
+  const actions: string[] = [];
+  let links = 0,
+    markers = 0,
+    condition: number | undefined,
+    used = 0;
+  for (const [i, text] of sentences.entries()) {
+    if (
+      !clauses[i].instruction ||
+      text.length > 96 ||
+      calendarModifier.test(text)
+    )
+      break;
+    const bare = i
+      ? text.replace(transition, "")
+      : text.replace(/^먼저\s+/u, "");
+    const split = completion(bare);
+    const anchored =
+      transition.test(text) ||
+      handoff.test(text) ||
+      temporal.test(text) ||
+      !!split;
+    if (i && !anchored) {
+      // A new unmarked topic is not a continuation of the previous
+      // instruction. Preserve only an explicit result or anaphoric link.
+      const result = carries(clauses[i - 1], clauses[i]);
+      if (
+        !result &&
+        !clauses[i].refers &&
+        /^(?:\S+\s+)?\S+[은는]\s/u.test(text)
+      )
+        break;
+      const linked = clauses.slice(0, i).some((c) => shares(c, clauses[i]));
+      const bridge =
+        i === 1 &&
+        (initiator.test(sentences[0]) ||
+          (reuseObject.test(bare) &&
+            terminator.test(sentences[2]) &&
+            clauses[0].objects.length > 0 &&
+            clauses[2].objects.length > 0)) &&
+        clauses[i].objects.length > 0 &&
+        clauses[2]?.instruction &&
+        (transition.test(sentences[2]) || !!completion(sentences[2]));
+      const transfer =
+        i > 1 &&
+        markers > 0 &&
+        (result || (clauses[i].result && clauses[i].refers));
+      if (!linked && !bridge && !transfer) break;
+      if (bridge || transfer) links++;
+    }
+    if (i && (transition.test(text) || handoff.test(text))) markers++;
+    if (anchored || (!i && initiator.test(text))) links++;
+    if (split) {
+      if (
+        !i ||
+        condition !== undefined ||
+        /(?:라면|다면|했으면)$/u.test(split[1])
+      )
+        break;
+      condition = actions.length;
+      actions.push(split[1], ...split[2].split(/(?<=[가-힣]고)[,，]\s+/u));
+    } else {
+      const pieces = bare.split(
+        /(?<=[가-힣]고)[,，]\s+|(?<=\s뒤|\s다음|\s후)\s+(?=\S+[이가을를]\s)/u,
+      );
+      actions.push(
+        ...pieces.flatMap((piece) => piece.split(reuseObject)).filter(Boolean),
+      );
+    }
+    used++;
+    if (actions.length >= 7 || terminator.test(text)) break;
+  }
+  if (
+    used < 3 ||
+    links < 2 ||
+    (!markers &&
+      !temporal.test(sentences[1]) &&
+      !(initiator.test(sentences[0]) && condition !== undefined)) ||
+    actions.length > 7 ||
+    actions.some((x) => !x || x.length > 48) ||
+    !actions.every((x) => /^[\p{L}\p{M}\p{N} ,.!?·%&+/_-]+$/u.test(x))
+  )
+    return;
+  return {
+    used,
+    rule: "종결 동작과 시간 접속·재지시가 연결된 절차",
+    spec: {
+      family: "flowchart" as const,
+      direction: "LR" as const,
+      labels: actions,
+      ...(condition !== undefined ? { condition } : {}),
+    },
+  };
 }

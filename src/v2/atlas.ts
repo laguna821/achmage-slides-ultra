@@ -7,6 +7,8 @@ export type Family =
   | "bar";
 export interface DiagramSpec {
   family: Family;
+  /** Disambiguates two editable assertions of the same family in one source. */
+  assertion?: string;
   labels: string[];
   values?: string[];
   /** Exact subject of a quantified change, if stated before its first value. */
@@ -18,15 +20,29 @@ export interface DiagramSpec {
   code?: string;
 }
 
-export function diagramFrom(proof?: {spec?:DiagramSpec;branches?:{parent:string;children:string[]}[]}) {
-  const source=proof?.spec;
+/** The renderer projection is also used by legacy inspection tools. It is
+ * never serialized as part of an automatic source relation. */
+type Fact = import("../v4/evidence").RelationEvidence;
+export function projectFact(f: Fact): DiagramSpec | undefined {
+  if(f.status!=="confirmed")return;
+  const {labels,observations:values,measure,condition} = f;
+  switch(f.kind){
+    case "sequence": return {family:"flowchart",direction:"LR",labels,...(condition!==undefined?{condition}:{})};
+    case "hierarchy": return {family:"mindmap",labels};
+    case "time": return {family:"timeline",labels,values};
+    case "comparison": return {family:f.partition?"pie":"bar",labels,values,...(measure?{measure}:{})};
+  }
+}
+export function diagramFrom(proof?: Fact | {spec?:DiagramSpec;branches?:{parent:string;children:string[]}[]}) {
+  const source=proof && "kind" in proof ? projectFact(proof) : proof?.spec;
   if(source?.family!=="mindmap" || !proof?.branches?.length) return source;
   const labels=source.labels.slice();
   const parents:number[]=labels.map((_,i)=>i ? 0 : -1);
   for(const branch of proof.branches){
-    const index=source.labels.indexOf(branch.parent);
+    const index=labels.indexOf(branch.parent);
     if(index<=0 || !branch.children.every(validLabel))return;
     for (const child of branch.children){
+      if(labels.includes(child)) return;
       labels.push(child);
       parents.push(index);
     }
@@ -153,19 +169,24 @@ export function program(spec: DiagramSpec) {
         "timeline\n" +
         l.map((v, i) => "  " + spec.values![i] + " : " + v).join("\n")
       );
-    case "mindmap":
-      return (
-        "mindmap\n  root((" +
-        l[0] +
-        "))\n" +
-        l
-          .slice(1)
-          .flatMap((v,idx) => spec.parents
-              ? spec.parents[idx+1]===0 ?
-                ["    "+v,...spec.parents.flatMap((parent,k)=>parent===idx+1?["      "+l[k]]:[])] : []
-              : ["    "+v])
-          .join("\n")
-      );
+    case "mindmap": {
+      const rows = ["mindmap", "  root((" + l[0] + "))"];
+      // Appended children can themselves become parents. Walk in source
+      // order within each branch, emitting only forward, acyclic edges.
+      const children = l.map(() => [] as number[]);
+      for (let i = 1; i < l.length; i++) {
+        const parent = spec.parents?.[i] ?? 0;
+        children[parent >= 0 && parent < i && Number.isInteger(parent) ? parent : 0].push(i);
+      }
+      function walk(index: number, depth: number) {
+        for (const child of children[index]) {
+          rows.push("  ".repeat(depth) + l[child]);
+          walk(child, depth + 1);
+        }
+      }
+      walk(0, 2);
+      return rows.join("\n");
+    }
     case "pie":
       return (
         "pie\n" +

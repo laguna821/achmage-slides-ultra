@@ -257,7 +257,7 @@ export class AchmageSettingTab extends PluginSettingTab {
         const plate = btn.createEl("img");
         plate.alt = "";
         plate.src = img;
-      }
+      } else btn.createDiv("asu-plate");
       btn.createSpan({ text: key === "signature" ? "Signature" : title });
       btn.setAttribute("aria-label", title);
       btn.addEventListener("click", () => {

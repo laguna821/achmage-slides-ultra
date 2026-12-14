@@ -1,3 +1,4 @@
+import "./acceptance-context.mjs";
 import { build } from "esbuild";
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
@@ -11,6 +12,8 @@ const bundle = await build({
     import {PretextMeasurementEngine} from "./src/measurement/PretextMeasurementEngine";
     import {prepare,layout,prepareWithSegments,measureNaturalWidth,measureLineStats} from "./src/vendor/pretext/layout";
     Object.assign(window,{PretextMeasurementEngine,prepare,layout,prepareWithSegments,measureNaturalWidth,measureLineStats});
+    import {focalPlans} from "./src/v4/typography";
+    Object.assign(window,{focalPlans});
     import {paintChart} from './src/v3/visual';
     import {profile,summaryRow} from './src/v3/profile';
     import {parseNote} from './src/v2/source';
@@ -95,6 +98,22 @@ try {
   // The file name is a fallback, whereas a supplied title is intentional.
   // Exercise the same note with and without the host's name and compare the
   // committed source ranges in preview, offline HTML and the movie path.
+  const shapePass = await page.evaluate(() => {
+    const method = PretextMeasurementEngine.prototype.measureText;
+    let passes = 0;
+    PretextMeasurementEngine.prototype.measureText = function (input) {
+      passes++;
+      return method.call(this,input);
+    };
+    try {
+      const plans=focalPlans("한글과 Latin 42개의 제목이 놓이는 자리", "title",
+        {base:28,width:1776,height:920,font:"sans-serif"},defaults);
+      return {passes,candidates:plans.length,valid:plans.every(p=>p.lines>0)};
+    } finally {
+      PretextMeasurementEngine.prototype.measureText = method;
+    }
+  });
+  assert.ok(shapePass.valid && shapePass.candidates>1 && shapePass.passes<=1,JSON.stringify(shapePass));
   const covers = await page.evaluate(async () => {
     const title = "file-label";
     const path = title + ".md";

@@ -38,11 +38,32 @@ import { isLabeled, type Preference } from "../v3/semantic";
 import type { LayoutCache } from "./cache";
 import { prosePages, isParagraph } from "./prose";
 import { inferDiagram } from "./atlas";
+import {sectionCosts} from "../v4/pagination";
+import {readingPlan} from "../v4/reading";
+import {simpleList} from "../v4/proposals";
+import {evidenceStages} from "../v4/diagnostics";
+import {structurePlan} from "../v4/structurePlan";
+import {expressions} from "../v4/representation";
 import { FigureBook } from "./edits";
 import { semanticPretextEngine } from "../measurement/PretextMeasurementEngine";
 import type { AchmageSettings } from "../settings";
 import type { Design, FrameKind } from "./presets";
 import { type Block, type Group, plain, escape } from "./source";
+import { measureOccupancy, measurementSession } from "../v4/measurement";
+import { fitMedia, mediaDetails } from "../v4/fitMedia";
+
+// Keep ownership in the source graph. Only a single-level list with an
+// asserted relation is eligible for this alternate reading surface.
+function readingSurface(b: Block): Block {
+  if (b.kind !== "list" || !simpleList(b)) return b;
+  // Keep each list item addressable for assistive technology and the
+  // editor. Visual numbering is independent of the inline text runs.
+  const html = '<p><span role="list" class="v4-evidence-list">'+
+    b.items.map((text,j)=>'<span role="listitem"'+
+      (b.start===null?'':' data-index="'+(b.start+j)+'"')+
+      '>'+text.replace(/^<p>(.*)<\/p>$/s,"$1")+'</span>').join('')+'</span></p>';
+  return {kind:"flow",html,node:b.node,semantics:b.semantics};
+}
 import { diagrams } from "./figures";
 import {
   depicts,
@@ -136,8 +157,35 @@ function fragment(doc: Document, html: string) {
   const parsed = new DOMParser().parseFromString(html, "text/html");
   return doc.importNode(parsed.body, true);
 }
+
+// mixedPlan emits one board per candidate. Only its container attributes
+// change between many trials. Reuse the descendants iff both the preceding
+// heading and the entire inner markup (including auxiliary plots) match.
+function resizeBoard(area: HTMLElement, before: string, after: string) {
+  const board = area.lastElementChild;
+  if (!board?.classList.contains("v4-board")) return false;
+  const tag =
+    /<article data-grammar="(evidence-[\w-]+)" class="(v4-board [\w -]+)" style="([\w:;.-]+)">/;
+  const prev = tag.exec(before);
+  const next = tag.exec(after);
+  if (
+    !prev ||
+    !next ||
+    before.slice(0, prev.index) !== after.slice(0, next.index) ||
+    before.slice(prev.index + prev[0].length) !==
+      after.slice(next.index + next[0].length)
+  )
+    return false;
+  board.setAttribute("data-grammar", next[1]);
+  board.setAttribute("class", next[2]);
+  board.setAttribute("style", next[3]);
+  return true;
+}
 function inBounds(area: HTMLElement) {
   if (!verifiedGrid(area)) return false;
+  for (const p of Array.from(area.querySelectorAll<HTMLElement>(".v4-poster p"))) {
+    if (p.scrollHeight>p.clientHeight+1 || p.scrollWidth>p.clientWidth+1) return false;
+  }
   const box = area.getBoundingClientRect();
   if (
     area.scrollHeight > area.clientHeight + 1 ||
@@ -198,6 +246,7 @@ export async function paginate(
   cache?: LayoutCache,
   prefs: Record<string, Preference> = {},
   progress?: (pages: Page[], group: number) => void | Promise<void>,
+  joinAnalysis?: ()=>Promise<void>,
 ): Promise<Page[]> {
   const probe = host.createElement("iframe");
   probe.className = "achmage-measure-plane";
@@ -222,9 +271,10 @@ export async function paginate(
     ]);
     await doc.fonts.ready;
     const pages: Page[] = [];
-    const links = cache?.references ?? documentEvidence(groups);
+    let links = joinAnalysis ? [[]] : cache?.references ?? documentEvidence(groups);
     let chapter = 0;
     let lastYield = performance.now();
+    const measures = measurementSession(d.font);
     const measured = new Map<string, number>();
     function width(html: string) {
       const text = plain(html);
@@ -257,8 +307,28 @@ export async function paginate(
           );
           lastYield = performance.now();
         }
+        signal?.throwIfAborted();
       }
-      const g = groups[group];
+      if(group===1 && joinAnalysis){
+        await joinAnalysis();
+        signal?.throwIfAborted();
+        links=cache?.references ?? documentEvidence(groups);
+      }
+      const original = groups[group];
+      const pref = preferenceFor(original,prefs);
+      // An approved interval can start *before* the list that supplies
+      // its operands. Keep the whole interval addressable in the same mode.
+      const listMembers=new Set<number>();
+      if(original.semantic && !pref?.pinned && !pref?.alternate && !pref?.hideAuto &&
+          s.autoDiagrams!==false && original.blocks.some(b=>b.kind==="list")) {
+        original.blocks.forEach((b,i)=>{
+          for(const f of [...(b.semantics?.relations.filter(r=>r.status==="confirmed")??[]),
+            ...(b.node?.proposals?.filter(o=>pref?.approved?.includes(o.view.key)).map(o=>o.fact)??[])])
+            for(let j=i;j<=i+(f.through??0);j++)
+              if(original.blocks[j]?.kind==="list")listMembers.add(j);
+        });
+      }
+      const g=listMembers.size ? {...original,blocks:original.blocks.map((b,i)=>listMembers.has(i)?readingSurface(b):b)} : original;
       const modern = !!g.semantic;
       const policy = sectionPolicy(
         g,
@@ -276,7 +346,33 @@ export async function paginate(
         continue;
       }
       if (cache) cache.stats.measured++;
-      const paragraph = (b: Block) => b?.kind === "flow" && isParagraph(b.html);
+      const hasApproval = (b: Block) => !b.media?.length &&
+        s.autoDiagrams !== false && !pref?.hideAuto &&
+        b.node?.proposals?.filter(({ view, fact }) =>
+          pref?.approved?.includes(view.key) &&
+          (s.autoChart !== false || !["bar", "pie"].includes(fact.option!.spec.family)),
+        ).length === 1;
+      const paragraph = (b: Block) => b?.kind === "flow" &&
+        (isParagraph(b.html) || (b.node?.source.token.endsWith("_list_open") && b.html.includes("v4-evidence-list")) ||
+          // Preserve explicit line breaks in the caption. Only the eligibility
+          // test treats them as spaces, and only for a user-selected diagram.
+          (hasApproval(b) && (!!b.semantics?.graph?.callout ||
+            isParagraph(b.html.replace(/<br\s*\/?>/gi, " ")))));
+      // A paragraph run may precede or follow a table. Resolve a unique
+      // context once, without changing adjacency to an authored diagram.
+      const evidenceTables = new Map<Block, Extract<Block, { kind: "table" }> | null>();
+      if (modern) {
+        for (let i = 0; i < g.blocks.length;) {
+          if (!paragraph(g.blocks[i])) { i++; continue; }
+          const start = i;
+          while (paragraph(g.blocks[i])) i++;
+          const left = g.blocks[start - 1], right = g.blocks[i];
+          const table = left?.kind === "table"
+            ? right?.kind === "table" ? null : left
+            : right?.kind === "table" ? right : null;
+          for (let k = start; k < i; k++) evidenceTables.set(g.blocks[k], table);
+        }
+      }
       const choices = new Map(
         g.blocks.map((b, j) => [
           b,
@@ -286,30 +382,12 @@ export async function paginate(
             policy.pref,
             s.autoDiagrams !== false,
             s.autoChart !== false,
+            evidenceTables.get(b),
           ),
         ]),
       );
-      // A paragraph can mention the table's exact comparison before several
-      // intervening notes. Resolve the nearest original axis in the same run.
-      if (modern) {
-        let anchor: Extract<Block, { kind: "table" }> | undefined;
-        for (let j = g.blocks.length - 1; j >= 0; j--) {
-          const b = g.blocks[j];
-          if (b.kind === "table")
-            anchor = b.node?.observation?.axis ? b : undefined;
-          else if (!paragraph(b)) anchor = undefined;
-          else if (anchor && choices.get(b)?.spec?.family === "bar") {
-            const joined = representation(
-              b,
-              anchor,
-              policy.pref,
-              s.autoDiagrams !== false,
-              s.autoChart !== false,
-            );
-            if (!joined.spec) choices.set(b, joined);
-          }
-        }
-      }
+      let section:ReturnType<typeof sectionCosts>|undefined;
+      let proof:import("../v4/typography").ResolvedLayoutPlan["composition"];
       let sequencePlan: Sequence | undefined;
       let typePlan: TypographyPlan | undefined;
       const canSize =
@@ -347,7 +425,8 @@ export async function paginate(
       const trial = (html: string) => {
         signal?.throwIfAborted();
         if (latestTrial === html) return fits;
-        area.replaceChildren(...Array.from(fragment(doc, html).childNodes));
+        if (!latestTrial || !resizeBoard(area, latestTrial, html))
+          area.replaceChildren(...Array.from(fragment(doc, html).childNodes));
         latestTrial = html;
         fits = inBounds(area);
         return fits;
@@ -479,34 +558,12 @@ export async function paginate(
             decision: { ...decision, grammar, height, capacity: areaHeight },
           };
           if (s.autoDiagrams !== false && !plan.locked && !plan.provisional) {
-            const proposals = selected.flatMap((choice) => {
-              const e = choice?.evidence;
-              if (
-                !e?.option?.key ||
-                (s.autoChart === false && e.option.spec.family === "bar")
-              )
-                return [];
-              const name = {
-                comparison: "비교",
-                sequence: "순서",
-                hierarchy: "소속",
-                time: "기간",
-              }[e.kind];
-              return [
-                {
-                  key: e.option.key,
-                  description:
-                    name +
-                    " · " +
-                    e.labels.join(e.kind === "sequence" ? " → " : " / "),
-                },
-              ];
-            });
+            const proposals = selected.flatMap((choice) => choice?.proposals ?? []);
             if (proposals.length) plan.proposals = proposals;
           }
           const sample =
             content.querySelector<HTMLElement>(
-              ".v4-copy p,.v4-story p,.v4-notes p",
+              ".v4-copy p,.v4-story p,.v4-notes p,.v4-cell p,.v4-cell li",
             ) ??
             content.querySelector<HTMLElement>("p,td,li,code,.hero,h2,h1") ??
             content;
@@ -514,6 +571,7 @@ export async function paginate(
           const px = Number.parseFloat(style.fontSize);
           const textHeight = Number.parseFloat(style.lineHeight) || px * 1.45;
           plan.resolved = {
+            stages: evidenceStages(g.blocks.slice(firstBlock,to+1), selected, content, plan.proposals?.length ?? 0),
             origin:
               g.headingSource?.start ?? g.semantic.nodes[0]?.source.start ?? 0,
             spans: sourceSpans(
@@ -523,6 +581,12 @@ export async function paginate(
               !!content.querySelector(".headline,.hero"),
             ),
             structure: grammar,
+            occupancy: measureOccupancy(content),
+            composition: proof,
+            components: proof || content.querySelector(".v4-source") ? Array.from(content.querySelectorAll<HTMLElement>(".v4-copy>div,.v4-plot,.v4-data table,.v4-notes,.v4-aux,.v4-cell"),el=>{
+              const r=el.getBoundingClientRect();
+              return {role:el.className||el.tagName,box:[r.left-rect.left,r.top-rect.top,r.width,r.height].map(Math.round),size:parseFloat(doc.defaultView!.getComputedStyle(el.querySelector("td,p")??el).fontSize)};
+            }):undefined,
             boxes,
             representation: plan.representation!,
             typography:
@@ -551,6 +615,7 @@ export async function paginate(
                     ),
                   }),
           };
+          proof=undefined;
           typePlan = undefined;
           decision = emptyDecision(policy);
           sequencePlan = undefined;
@@ -908,6 +973,15 @@ export async function paginate(
             return;
           }
         }
+        // All continuation slices clone this wrapper, while the visible
+        // marker belongs to the first fragment only.
+        const longItem = (i: number) => {
+          if (b.start === null) return '<div class="long-item">• ' + b.items[i] + '</div>';
+          const n = b.start + i;
+          return '<div class="long-item" data-list-piece="' + activeBlock +
+            '" data-index="' + n + '"><span data-list-ordinal="' + n + '">' +
+            n + '.</span> ' + b.items[i] + '</div>';
+        };
         const cards = (at: number, n: number, shape?: LayoutNode) => {
           const part = b.items.slice(at, at + n);
           const weights = part.map((v) => Math.max(1, width(v) / d.base));
@@ -997,7 +1071,13 @@ export async function paginate(
             max,
             b.start !== null,
           );
-          const branches = b.branches;
+          // Project the source ordinal once for every grouped display path.
+          // Keep the bare owner name available for cross-block comparisons.
+          const branches = b.branches?.map((br) => br.ordinal === undefined ? br : {
+            ...br,
+            title: '<span data-list-ordinal="' + br.ordinal + '">' +
+              br.ordinal + '. </span>' + br.title,
+          });
           if (branches && branches.length <= 4) {
             const raw = branches.map((br) =>
               Math.max(1, Math.sqrt(br.children.length)),
@@ -1114,13 +1194,7 @@ export async function paginate(
                 (i, count) => cards(i + first, count),
                 max,
                 "body",
-                (i) =>
-                  '<div class="long-item">' +
-                  (b.start === null
-                    ? "• "
-                    : String(b.start + first + i) + ". ") +
-                  b.items[first + i] +
-                  "</div>",
+                (i) => longItem(first + i),
                 true,
               );
               if (at + n < b.items.length) flush(true);
@@ -1159,11 +1233,7 @@ export async function paginate(
           cards,
           limit,
           "body",
-          (i) =>
-            '<div class="long-item">' +
-            (b.start === null ? "• " : String(b.start + i) + ". ") +
-            b.items[i] +
-            "</div>",
+          longItem,
           true,
         );
       }
@@ -1298,6 +1368,7 @@ export async function paginate(
               leadList ?? (after?.kind === "list" ? after : undefined);
             const cards =
               items &&
+              !items.media?.length &&
               !items.branches &&
               items.items.length >= 2 &&
               items.items.length <= 12
@@ -1690,7 +1761,7 @@ export async function paginate(
             density === "sparse" ? 8 : 64,
             "dense",
             (at) =>
-              '<div class="record" data-row="' +
+              '<div class="record" data-panel="' + panel + '" data-row="' +
               id +
               "-" +
               at +
@@ -1742,7 +1813,9 @@ export async function paginate(
           (!modern && /<(?:code|a)\b/.test(b.html))
         )
           return;
-        return modern ? choices.get(b)?.spec : inferDiagram(plain(b.html));
+        const choice = choices.get(b);
+        if (choice?.evidence?.through) return;
+        return modern ? choice?.spec : inferDiagram(plain(b.html));
       }
       async function illustrate(
         b: Extract<Block, { kind: "flow" }>,
@@ -1751,8 +1824,24 @@ export async function paginate(
         const spec = infer(b);
         if (!spec) return false;
         carryHeading();
-        const entry = await book.add(spec, g.heading, b.html, pages.length);
-        if (entry.hidden) return false;
+        let draft = book.trial();
+        let entry = await draft.add(spec, g.heading, b.html, pages.length);
+        if (spec.assertion && !Object.keys(book.options(entry.key)).length) {
+          for (const o of choices.get(b)?.options ?? []) {
+            if (o.spec.family !== spec.family || o.spec === spec) continue;
+            const fork = book.trial();
+            const edited = await fork.add(o.spec, g.heading, b.html, pages.length);
+            if (Object.keys(book.options(edited.key)).length && !edited.hidden) {
+              entry = edited;
+              draft = fork;
+              break;
+            }
+          }
+        }
+        if (entry.hidden) {
+          book.accept(draft);
+          return false;
+        }
         const caption = '<div class="evidence">' + b.html + "</div>";
         if (entry.current.family === "bar" && !entry.custom) {
           const picture = comparisonFigure(entry.current, id).replace(
@@ -1760,6 +1849,7 @@ export async function paginate(
             '<figure data-figure="' + entry.key + '" data-auto="bar" ',
           );
           if (!picture || !trial(pending + caption + picture)) return false;
+          book.accept(draft);
           commit(pending + caption + picture, "chart");
           pending = "";
           return true;
@@ -1802,6 +1892,7 @@ export async function paginate(
             ? caption + visual
             : '<div class="illustrated">' + caption + visual + "</div>");
         if (!trial(candidate)) return false;
+        book.accept(draft);
         commit(candidate, "overview");
         pending = "";
         for (const detail of pics.slice(1)) commit(detail.html, "detail");
@@ -1848,9 +1939,8 @@ export async function paginate(
         // program came from a fence or from explicit order in the caption.
         const raw =
           caption?.kind === "flow" && paragraph(caption)
-            ? (caption.semantics?.relations.find(
-                (r) => r.status === "confirmed" && r.kind === "sequence",
-              )?.spec ??
+            ? (expressions(readingPlan(caption.semantics?.relations ?? []),false)
+                .find(o=>o.goal==="follow")?.spec ??
               (!caption.semantics
                 ? inferDiagram(plain(caption.html))
                 : undefined))
@@ -2401,12 +2491,58 @@ export async function paginate(
         if (!held && !pending.includes('class="evidence"')) firstBlock = i;
         const id = blockId(i);
         const nextBlock = g.blocks[i + 1];
+        if (held && hasApproval(b) && choices.get(b)?.evidence?.through) {
+          carryHeading();
+          if (held) { flush(); firstBlock=i; }
+        }
+        if (modern && !policy.pref.pinned && (b.kind === "flow" || b.kind === "list") &&
+            b.media?.some((m) => !m.unavailable)) {
+          const caption = nextBlock?.kind === "flow" && paragraph(nextBlock) && !nextBlock.media?.length &&
+            !nextBlock.semantics?.relations.length && plain(nextBlock.html).length <= 230
+            ? nextBlock.html : "";
+          carryHeading();
+          const fit = fitMedia(b, pending, caption, area, trial);
+          if (fit) {
+            if (fit.paired) through = i + 1;
+            if (fit.split) split(fit.html);
+            else commit(fit.html, "overview");
+            pending = "";
+            firstBlock = i;
+            for (const crop of mediaDetails(fit, d.width, areaHeight)) {
+              if (trial(crop)) commit(crop, "detail", i);
+            }
+            if (fit.paired) i++;
+            continue;
+          }
+        }
         // A headline pending in the prose buffer belongs to the next visual
         // group. Test it in place so a rejected alternative never flushes it.
         const leadHeading =
           !!held &&
           /<\/h[1-6]>$/.test(held) &&
           !/<(?:p|li|pre|figure|table|blockquote)\b/.test(held);
+        if (modern && (!held || leadHeading) && !policy.pref.pinned &&
+            !policy.pref.alternate && !g.semantic?.provisional &&
+            s.proseLayout !== false && density !== "sparse" && nextBlock &&
+            !g.blocks.slice(i,i+7).some(x=>x.kind==="code" && /^(?:pele|mermaid)$/.test(x.lang)) &&
+            g.blocks.slice(i,i+7).some(x=>x.kind==="list" || x.kind==="table")) {
+          const plan=structurePlan(g.blocks,i,choices,d,measures,
+            areaHeight-(held || pending?134:0),canSize,blockId,
+            (html)=>trial(held+pending+html),
+            (end)=>(section??=sectionCosts(g.blocks,choices,width,d))[end].cost);
+          if(plan){
+            decision.considered=plan.considered;
+            decision.measured=plan.measured;
+            decision.rejected=plan.rejected;
+            decision.rule="원문 순서와 목록 소속 유지 · "+plan.rows+"행 · 본문 "+plan.size+"px";
+            typePlan={role:"body",weight:460,fontSize:plan.size,lineHeight:1.43,width:d.width,lines:0};
+            through=plan.through;
+            commit(held+pending+plan.html);
+            i=through;
+            held=pending="";
+            continue;
+          }
+        }
         if (
           modern &&
           (!held || leadHeading) &&
@@ -2414,12 +2550,13 @@ export async function paginate(
           !policy.pref.alternate &&
           !g.semantic?.provisional &&
           s.proseLayout !== false &&
-          density !== "sparse" &&
+          (density !== "sparse" || (hasApproval(b) && !!choices.get(b)?.evidence?.through)) &&
           (paragraph(b) || b.kind === "table") &&
           nextBlock &&
           !policy.pref.hideAuto
         ) {
           const plan = await mixedPlan({
+            measures,
             blocks: g.blocks,
             start: i,
             width,
@@ -2435,6 +2572,21 @@ export async function paginate(
             available: areaHeight,
             area,
             hasHeader: !!(held || pending),
+            continuation: (end) => (section??=sectionCosts(g.blocks,choices,width,d))[end].cost,
+            probe: (at) => {
+              const end=(section??=sectionCosts(g.blocks,choices,width,d))[at]?.end;
+              if(!end || end<=at) return;
+              const run=g.blocks.slice(at,end);
+              // Exact original prose at the full frame width is the fallback
+              // plan for an unadorned suffix. Never flatten another figure,
+              // table, held heading or edited item to make a probe cheaper.
+              if(!run.every(b=>b.kind==="flow" && paragraph(b) && !b.media?.length &&
+                !choices.get(b)?.spec && !b.node?.proposals?.length)) return;
+              const fit=trial(run.map(b=>b.kind==="flow"?b.html:"").join(""));
+              const height=area.lastElementChild!.getBoundingClientRect().bottom -
+                area.firstElementChild!.getBoundingClientRect().top;
+              return {start:at,end,fit,height:Math.round(height)};
+            },
             trial: (html) => trial(held + pending + html),
             auto: canSize,
           });
@@ -2457,6 +2609,7 @@ export async function paginate(
                 (copy?.getBoundingClientRect().height ?? 0) / (plan.size * 1.4),
               ),
             };
+            proof=plan.proof;
             through = plan.through;
             commit(held + pending + plan.markup, "chart");
             book.accept(plan.book);
@@ -2608,6 +2761,7 @@ export async function paginate(
           for (const v of g.blocks.slice(i, i + 3)) {
             if (
               v.kind !== "flow" ||
+              hasApproval(v) ||
               !/^<p><strong>[^<]+<\/strong><br>/.test(v.html)
             )
               break;
@@ -2622,6 +2776,14 @@ export async function paginate(
             i += facts.length - 1;
             continue;
           }
+        }
+        // A list projected as an inline caption is only a candidate. If a
+        // composite or illustration cannot use it whole, return ownership to
+        // the original list paginator before prose segmentation can split it.
+        const owner = original.blocks[i];
+        if (owner.kind === "list" && b.kind === "flow") {
+          if (!(await illustrate(b, id))) list(owner);
+          continue;
         }
         if (paragraph(b)) {
           if (
@@ -2651,7 +2813,8 @@ export async function paginate(
             let to = i;
             while (
               to < g.blocks.length &&
-              paragraph(g.blocks[to]) &&
+              original.blocks[to].kind !== "list" && paragraph(g.blocks[to]) &&
+              !hasApproval(g.blocks[to]) &&
               !infer(g.blocks[to]) &&
               passages.length < 4
             ) {
@@ -2758,7 +2921,8 @@ export async function paginate(
             let end = i + 1;
             while (
               end < g.blocks.length &&
-              paragraph(g.blocks[end]) &&
+              original.blocks[end].kind !== "list" && paragraph(g.blocks[end]) &&
+              !hasApproval(g.blocks[end]) &&
               !infer(g.blocks[end])
             ) {
               parts.push(
@@ -2818,7 +2982,16 @@ export async function paginate(
       flush(true);
       if (pending) commit(pending);
     }
+    const initial = pages.map((p) => p.html);
     settle(pages);
+    // Frame selection can still change line breaks after pagination.
+    for (const [i, p] of pages.entries()) {
+      if (p.html === initial[i] || !p.plan?.resolved) continue;
+      const sheet = fragment(doc, p.html).firstElementChild!;
+      doc.body.replaceChildren(sheet);
+      const content = sheet.querySelector<HTMLElement>(".area")!;
+      p.plan.resolved.occupancy = measureOccupancy(content);
+    }
     return pages;
   } finally {
     probe.remove();

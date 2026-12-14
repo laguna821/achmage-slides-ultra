@@ -12,7 +12,9 @@ const bundle = await build({
       import { surface } from "./src/v2/direct";
       import { SlidePreviewView } from "./src/view/slidePreviewView";
       import { DEFAULT_SETTINGS } from "./src/settingsDefaults";
-      Object.assign(window, { NoteRenderer, compose, surface, SlidePreviewView, DEFAULT_SETTINGS });`,
+      import { registerBundle } from "./src/v4/liveFonts";
+      import { PRETENDARD_WOFF2_DATAURL } from "./src/assets/fonts.generated";
+      Object.assign(window, { registerBundle, PRETENDARD_WOFF2_DATAURL, NoteRenderer, compose, surface, SlidePreviewView, DEFAULT_SETTINGS });`,
     resolveDir: process.cwd(),
   },
   plugins: [
@@ -86,6 +88,19 @@ try {
       });
     errors.push("network: " + route.request().url());
     return route.abort();
+  });
+  // Sample the actual first layout read, before iframe load handlers run.
+  await page.addInitScript(() => {
+    const width = Object.getOwnPropertyDescriptor(Element.prototype, "clientWidth");
+    Object.defineProperty(Element.prototype, "clientWidth", {
+      ...width,
+      get() {
+        if (this.id === "stage" && document.body.dataset.generation !== undefined)
+          window.firstFace ??= [...document.fonts].some(f =>
+            f.family.includes("Pretendard") && f.status === "loaded");
+        return width.get.call(this);
+      },
+    });
   });
   await page.goto("https://local.invalid/");
   await page.emulateMedia({ reducedMotion: "no-preference" });
@@ -178,7 +193,10 @@ try {
         ...(first && {
           onFirstSection(snapshot) {
             call.first = snapshot.pages.length;
-            first(snapshot);
+            const painting=first(snapshot);
+            call.pendingAtCommit=view.iframe.srcdoc.includes("data-generation=");
+            call.paintBlocksLayout=!!painting;
+            return painting;
           },
         }),
       });
@@ -258,6 +276,9 @@ try {
       save,
       ready,
     });
+    const face = new FontFace("Pretendard Variable", "url(" + PRETENDARD_WOFF2_DATAURL + ")", { weight: "100 900" });
+    document.fonts.add(await face.load());
+    state.unregister = registerBundle(document, [face]);
     await view.onOpen();
     view.iframe.addEventListener("load", () => loads.push(sheets().length));
   });
@@ -285,6 +306,14 @@ try {
       state.resume &&
       current()?.getBoundingClientRect().width > 0,
   );
+  assert.equal(await page.evaluate(() => state.calls[0].pendingAtCommit), false,
+    "short documents should not start mounting a temporary prefix in the same task");
+  assert.equal(await page.evaluate(() => state.calls[0].paintBlocksLayout), false,
+    "preview mounting may not block unrelated sections");
+  assert.equal(await page.evaluate(() => {
+    state.unregister();
+    return doc().defaultView.firstFace;
+  }), true, "player measured its stage before the registered font was attached");
   assert.ok(
     await page.evaluate(
       () =>
@@ -855,6 +884,48 @@ try {
     };
   });
   const { restart: restartInput, ...checks } = crossed;
+  // Track the actual candidate nodes used for layout. Changing just the
+  // copy size must remeasure the same chart and table, including their text.
+  const variants = await page.evaluate(async (md) => {
+    const stats = { changes: 0, rebound: 0 };
+    // An about:blank probe can be populated before browser init scripts run.
+    // Instrument that realm at the first contentDocument read.
+    const proto = HTMLIFrameElement.prototype;
+    const content = Object.getOwnPropertyDescriptor(proto, "contentDocument");
+    const observed = new WeakSet();
+    Object.defineProperty(proto, "contentDocument", {
+      ...content,
+      get() {
+        const doc = content.get.call(this);
+        if (!this.classList.contains("achmage-measure-plane") || !doc || observed.has(doc)) return doc;
+        observed.add(doc);
+        const element = doc.defaultView.Element.prototype;
+        const rect = element.getBoundingClientRect;
+        let previous;
+        element.getBoundingClientRect = function () {
+          if (this.classList.contains("v4-board")) {
+            const body = this.innerHTML;
+            const style = this.getAttribute("style");
+            if (previous?.body === body && previous.style !== style) {
+              stats.changes++;
+              if (previous.node !== this.firstElementChild) stats.rebound++;
+            }
+            previous = { body, style, node: this.firstElementChild };
+          }
+          return rect.call(this);
+        };
+        return doc;
+      },
+    });
+    try {
+      await compose(md, vault, { ...DEFAULT_SETTINGS, typographyMode: "auto" }, {});
+      return stats;
+    } finally {
+      Object.defineProperty(proto, "contentDocument", content);
+    }
+  }, readFileSync("examples/v4/dev/lecture.md", "utf8"));
+  assert.ok(variants.changes > 0, "no chart size alternatives were measured");
+  assert.equal(variants.rebound, 0, "remeasuring a grid rebuilt its identical children");
   console.log("crossed edits", checks);
   assert.ok(
     crossed.distinct &&
