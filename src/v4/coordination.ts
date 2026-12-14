@@ -495,7 +495,9 @@ export function coordinate(u: Passage, relations: RelationEvidence[]) {
   if (
     overlaps.some(
       (f) =>
-        f.status !== "rejected" || f.kind === proof.kind || f.labels.length > 0,
+        f.kind === proof.kind ||
+        !((f.status === "confirmed" && f.slots?.length) ||
+          (f.status === "rejected" && !f.labels.length)),
     )
   )
     return;

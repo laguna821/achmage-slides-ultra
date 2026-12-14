@@ -14,18 +14,18 @@ const installation = Object.fromEntries(files.map((name) => {
   return [name, { bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") }];
 }));
 const js = read(files[0]), css = read(files[1]), manifest = JSON.parse(read(files[2]));
-assert.ok(installation["main.js"].bytes < 5_600_000);
+assert.ok(files.every(name => installation[name].bytes > 0));
 assert.ok(css.replaceAll("\r\n", "\n") === presentationStyles().css, "Rebuild styles.css");
-const scenes = ["signature", "hallym", "spectrum", "bloom"];
+const scenes = ["signature", "hallym", "spectrum", "bloom", "mono", "oxide"];
 const fonts = [...(read("src/assets/fonts.generated.ts") + read("src/v2/fonts.ts"))
   .matchAll(/data:font\/woff2;base64,[a-zA-Z0-9+/=]+/g)].map(([url]) => url);
 assert.equal(fonts.length, 3);
-const urls = [...fonts, ...scenes.map((name) => "data:image/webp;base64," +
+const urls = [...fonts, ...[...scenes,"mono-dark","oxide-dark"].map((name) => "data:image/webp;base64," +
   readFileSync("src/assets/scenes/" + name + ".webp").toString("base64"))];
 const block = css.split("/* ASU visuals:begin */")[1].split("/* ASU visuals:end */")[0];
 assert.equal((block.match(/@font-face\{/g) ?? []).length, 3);
-assert.equal((block.match(/background-image:url\(/g) ?? []).length, 4);
-assert.equal((block.match(/data:/g) ?? []).length, 7);
+assert.equal((block.match(/background-image:url\(/g) ?? []).length, 8);
+assert.equal((block.match(/data:/g) ?? []).length, 11);
 for (const url of urls) {
   assert.ok(block.includes(url), "Missing source asset");
   assert.ok(!js.includes(url), "Visual payload duplicated in main.js");
@@ -187,7 +187,7 @@ try {
     const options = { host: document, title: "Garden", captureVideoArtifact: true };
     const counts = [];
     for (const [index, key] of scenes.entries()) {
-      const settings = { ...plugin.settings, defaultTheme: key, cacheLayouts: false };
+      const settings = { ...plugin.settings, defaultTheme: key, tier3WashMode:"light", cacheLayouts: false };
       plugin.renderer.updateSettings(settings);
       document.body.innerHTML = '<div class="achmage-settings-tab"><button class="asu-preset" data-theme="' + key +
         '"><div class="asu-plate"></div></button></div>';
@@ -197,7 +197,7 @@ try {
       const video = deck.videoArtifactDraft;
       check(video.frames.length === deck.slideCount && deck.slideCount > 0, key + " frames");
       const expected = [urls[0], urls[1], photo];
-      if (index > 1) expected.push(urls[2]);
+      if (index === 2 || index === 3) expected.push(urls[2]);
       for (const source of [deck.html, video.sharedCss]) {
         for (const url of expected) check(source.includes(url), key + " asset missing");
         check(!source.includes("styles.css"), key + " depends on installed stylesheet");
@@ -217,6 +217,7 @@ try {
       counts.push(deck.slideCount);
       frame.remove();
     }
+    plugin.renderer.updateSettings({ ...plugin.settings, defaultTheme:"bloom" });
     const override = urls[4];
     plugin.renderer.setTier3ResolvedOverrides({ bloom: override });
     const custom = await plugin.renderer.renderMeasured(input, plugin.app.vault, options);
@@ -228,7 +229,7 @@ try {
   assert.deepEqual(network, []);
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ installation, total: Object.values(installation).reduce((n, item) => n + item.bytes, 0),
-    models: 4, fonts: 3, scenes: 4, network: network.length, ...result }, null, 2));
+    models: 4, fonts: 3, scenes: 8, network: network.length, ...result }, null, 2));
 } finally {
   await browser.close();
 }

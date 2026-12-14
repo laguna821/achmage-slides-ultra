@@ -183,7 +183,7 @@ try {
         )
           return false;
       }
-      return values.size === 4 && s.autoHideControls;
+      return Object.keys(sceneDefaults).length === 6 && values.size === 6 && s.autoHideControls;
     }),
     true,
   );

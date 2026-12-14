@@ -1,6 +1,6 @@
 # Achmage Slides Ultra 1920
 
-**4.0.1** · [Install or update](#install-or-update) · [Release notes · 한국어 안내](docs/release/4.0.1.md) · [Engine source](src/v4) · [Research](docs/research/REGISTER.md)
+**5.0.0** · [Install or update](#install-or-update) · [Release notes · 한국어 안내](docs/release/5.0.0.md) · [Engine source](src/v5) · [Research](docs/research/REGISTER.md)
 
 Open a Markdown note and run **Open slide preview**. Compare a table with the passage that explains it. Switch from **Adaptive** to **Dense** to bring evidence together, or **Sparse** to give a short statement the stage. Type size follows the space available. Everything runs locally.
 
@@ -19,7 +19,7 @@ Follow a branch in a Mermaid flowchart. Hover a node, tap to zoom, or focus the 
 
 Turn an ordinary Obsidian note into a 1920 × 1080 presentation. The desktop plugin reads the note, measures its text, and lays out cards, passages, tables and diagrams. It leaves the source file untouched. You can make presentation-only edits directly in the preview.
 
-Requires Obsidian desktop 1.13.4 or later. The sample videos above use a fictional report and show an earlier build. Page breaks and controls may differ in 4.0.
+Requires Obsidian desktop 1.13.4 or later. The sample videos above use a fictional report and show an earlier build. Page breaks and controls may differ in 5.0.
 
 ## Install or update
 
@@ -35,7 +35,11 @@ For a manual install, download `main.js`, `manifest.json` and `styles.css` from 
 4. Move to the upper edge for type, background, refresh and export. Change the three image sliders while looking at your slide.
 5. Select a block to reposition it or change its size or emphasis. Double-click editable text or press F2 to change the displayed wording. Undo, redo or reset with the contextual controls. Click a diagram for zoom and use the figure editor for labels, direction, custom diagram source or hiding a figure.
 
-The **Design**, **Type**, **Layout** and **Playback** panes group the persistent settings. On first upgrade, automatic layouts and backgrounds are enabled for everyone. The previous settings are saved. **Playback → Previous preferences** restores the earlier values with the closest offline preset. A release rollback still requires a backup of the old plugin folder and its data file.
+The **Design**, **Type**, **Layout** and **Playback** panes group the persistent settings. Version 5 recomposes existing notes. **Playback → Settings and edit backup** lets you exchange the current settings and edits with the pre-upgrade copy. If an older backup was present, it stays available separately. A release rollback still requires a backup of the old plugin folder and its data file.
+
+In **Dense**, nearby paragraphs, lists and tables can share a single page. For small evidence, hover or hold a touch over the table or note. Tab to a target and press Enter to open the lens, arrow keys to pan and Escape to close. The lens is available in preview and exported HTML. Supporting evidence can be as small as 10 px in the presentation and video. Use reading view for longer inspection. MP4 keeps the same timing and excludes the lens.
+
+**고밀도형**은 문단과 목록, 표를 함께 실측합니다. 표나 근거에 잠시 마우스를 올리거나 길게 눌러 확대하세요. Tab과 Enter로도 열 수 있고 화살표로 이동하며 Esc로 닫습니다. 렌즈는 미리보기와 HTML에서 동작합니다. 10px까지 작아지는 세부 자료는 읽기 모드에서도 확인할 수 있습니다. MP4는 렌즈 없이 발표 화면과 재생 시간을 유지합니다.
 
 ## What happens to a note
 
@@ -53,8 +57,10 @@ The **Design**, **Type**, **Layout** and **Playback** panes group the persistent
 | Hallym | Alternating navy and white section pages, white-led body, architectural light and fine rules |
 | Energy Spectrum | Cool refracted light, vivid focus and pointer motion |
 | Energy Bloom | Warm translucent color and responsive highlights |
+| Mono | Neutral paper, precise outlines and layered line art |
+| Oxide | Dark metal or pale mineral tones with warm cut corners |
 
-[How the four backgrounds work](docs/BACKGROUNDS.md) describes the masks and individual presets. Use a local vault image in the background picker. The optional Hallym emblem is supplied locally by the user. It will be embedded in exports if enabled. This project has no implied affiliation with a school or Google.
+[How the original four backgrounds work](docs/BACKGROUNDS.md) describes the masks and individual presets. Use a local vault image in the background picker. The optional Hallym emblem is supplied locally by the user. It will be embedded in exports if enabled. This project has no implied affiliation with a school or Google.
 
 During playback, a quote's rule grows, small tables assemble cell by cell, and longer ones appear by row. Point to a cell to highlight its row and column. Use **↻** to replay the current slide. Reduced motion and reading view keep the completed layout visible.
 
@@ -67,7 +73,7 @@ An optional per-vault IndexedDB cache contains rendered content, including text.
 ## Exports
 
 - **HTML** writes a standalone `.slides.html` next to the note. An existing export with that name is replaced. The offline presentation includes navigation, search, reading, zoom and applied edits. Authoring controls stay in Obsidian.
-- **MP4** uses the host H.264 encoder for silent 1920 × 1080 video at 30 fps. Turn on **Automatic component motion** for timed reveals in any of the four presets. The default keeps the page transitions without the extra reveals. Encoder availability depends on the desktop installation. The export does not capture the pointer or notes from other tabs. Obsidian saves the verified video next to your note, adding a numeric suffix if the filename is taken. The movie is buffered in memory and the final save can temporarily need a second copy. Split long presentations if memory is limited.
+- **MP4** uses the host H.264 encoder for silent 1920 × 1080 video at 30 fps. Turn on **Automatic component motion** for timed reveals in any of the six presets. The default keeps the page transitions without the extra reveals. Encoder availability depends on the desktop installation. The export does not capture the pointer or notes from other tabs. Obsidian saves the verified video next to your note, adding a numeric suffix if the filename is taken. The movie is buffered in memory and the final save can temporarily need a second copy. Split long presentations if memory is limited.
 
 ## Development
 

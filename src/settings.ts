@@ -9,6 +9,7 @@ import {
 import type AchmageSlides from "./main";
 import {
   choosePreset,
+  presetFor,
   DEFAULT_SETTINGS,
   migrate,
   swapSnapshot,
@@ -58,6 +59,7 @@ export interface AchmageSettings {
   >;
   legacyLayout?: Partial<AchmageSettings>;
   upgradeSnapshot?: Partial<AchmageSettings>;
+  priorUpgradeSnapshot?: Partial<AchmageSettings>;
   /** Theme to use when frontmatter doesn't specify one */
   defaultTheme: string;
   /** Base font size in px */
@@ -72,6 +74,7 @@ export interface AchmageSettings {
   autoContinuedFrames: boolean;
   tier2Layouts: boolean;
   tier3BodyPolishing: boolean;
+  sceneArt?: Partial<Record<Preset, "layered" | "lines" | "image">>;
   tier3Backgrounds: boolean;
   tier3WashMode: "auto" | "light" | "dark";
   tier3WashOpacity: number;
@@ -268,6 +271,7 @@ export class AchmageSettingTab extends PluginSettingTab {
       const btn = gallery.createEl("button", { cls: "asu-preset" });
       btn.type = "button";
       btn.dataset.theme = key;
+      btn.dataset.tone = s.tier3WashMode;
       btn.setAttribute("aria-pressed", String(key === s.defaultTheme));
       const img = this.plugin.sceneThumbnail?.(key as Preset);
       if (img) {
@@ -474,8 +478,8 @@ export class AchmageSettingTab extends PluginSettingTab {
         .setButtonText(
           s.layoutEngine === "v2"
             ? kr
-              ? "4.0으로 전환"
-              : "Use 4.0"
+              ? "5.0으로 전환"
+              : "Use 5.0"
             : kr
               ? "이전 배치로 복원"
               : "Restore previous layout",
@@ -484,6 +488,7 @@ export class AchmageSettingTab extends PluginSettingTab {
           const legacy = s.layoutEngine !== "v2";
           const {
             legacyLayout,
+            priorUpgradeSnapshot,
             upgradeSnapshot,
             slideEdits,
             figureEdits,
@@ -494,6 +499,7 @@ export class AchmageSettingTab extends PluginSettingTab {
           if (legacyLayout) Object.assign(s, legacyLayout);
           Object.assign(s, {
             legacyLayout: saved,
+            priorUpgradeSnapshot,
             upgradeSnapshot,
             slideEdits,
             figureEdits,
@@ -572,6 +578,14 @@ export class AchmageSettingTab extends PluginSettingTab {
       "Every slide uses the artwork with a mask chosen for its content.",
     );
     if (s.tier3Backgrounds) {
+      const preset=presetFor(s.defaultTheme);
+      if((preset==="mono"||preset==="oxide")&&!s.tier3BgOverrides[preset])
+        row(kr?"배경 표현":"Artwork style",kr?"이 테마에만 적용":"Applies to this theme").addDropdown(d=>d
+          .addOption("layered",kr?"선과 질감":"Lines and texture")
+          .addOption("lines",kr?"선만":"Lines")
+          .addOption("image",kr?"이미지만":"Image")
+          .setValue(s.sceneArt?.[preset]??"layered")
+          .onChange(async v=>{s.sceneArt={...s.sceneArt,[preset]:v};await save(true)}));
       row("Scene strength", "Image intensity for this preset").addSlider(
         (d) => {
           d.sliderEl.setAttribute("aria-label", "Scene strength");
@@ -662,6 +676,14 @@ export class AchmageSettingTab extends PluginSettingTab {
         "Swap the upgrade backup with your settings and edits. Choose again to undo.")
         .addButton(b=>b.setButtonText(kr?"백업과 교환":"Swap with backup").onClick(async ()=>{
           this.plugin.settings=swapSnapshot(s);
+          await save(true);
+        }));
+    if (s.priorUpgradeSnapshot)
+      row(kr?"이전 버전에서 보관한 백업":"Earlier backup", kr?
+        "5.0 업데이트 전부터 보관하던 설정과 편집을 불러옵니다. 다시 누르면 되돌릴 수 있습니다.":
+        "Swap with the backup saved before the last upgrade. Choose again to undo.")
+        .addButton(b=>b.setButtonText(kr?"이전 백업과 교환":"Swap with earlier backup").onClick(async ()=>{
+          this.plugin.settings=swapSnapshot(s,true);
           await save(true);
         }));
     if (s.previousSettings)

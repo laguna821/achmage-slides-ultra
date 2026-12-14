@@ -8,7 +8,7 @@ export function installInteractions(
   const stage = doc.getElementById("stage")!;
   const win = doc.defaultView!;
   const query =
-    ".hero,.headline,.item,.running,.folio,.bar,th,td,tr,blockquote,.table-note,.prose>div,.prose.solo,pre,.area img,mark,.area a,.area>h3,.preface>h3,.diagram,.area>p,li,.lead,.evidence";
+    ".v4-poster,.v5-anchor,.v4-cell,.v4-story>div,.v4-notes,.v4-copy,.v4-plot,.hero,.headline,.item,.running,.folio,.bar,th,td,tr,blockquote,.table-note,.prose>div,.prose.solo,pre,.area img,mark,.area a,.area>h3,.preface>h3,.diagram,.area>p,li,.lead,.evidence";
   let last: HTMLElement | undefined,
     timer = 0,
     tick = 0,

@@ -5,6 +5,8 @@ export const PRESETS = {
   hallym: "Hallym",
   spectrum: "Energy Spectrum",
   bloom: "Energy Bloom",
+  mono: "Mono",
+  oxide: "Oxide",
 };
 export type Preset = keyof typeof PRESETS;
 export function presetFor(name: string): Preset {
@@ -21,6 +23,8 @@ export const sceneDefaults = {
   hallym: { scene: 0.9, wash: 0.4, body: 0.6 },
   spectrum: { scene: 1, wash: 0.15, body: 0.5 },
   bloom: { scene: 0.95, wash: 0.2, body: 0.55 },
+  mono: { scene: 0.9, wash: 0.12, body: 0.45 },
+  oxide: { scene: 1, wash: 0.14, body: 0.42 },
 } satisfies Record<Preset, SceneLevels>;
 export type SceneLevels = { scene: number; wash: number; body: number };
 const unit = (v: number, fallback: number) =>
@@ -52,10 +56,11 @@ export function choosePreset(s: AchmageSettings, theme: string, reset = false) {
     delete s.tier3BgOverrides[key];
     s.tier3WashMode = "auto";
     s.tier3Backgrounds = true;
+    if (s.sceneArt) delete s.sceneArt[key];
   }
 }
 export const DEFAULT_SETTINGS: AchmageSettings = {
-  settingsVersion: 12,
+  settingsVersion: 13,
   layoutEngine: "semantic",
   density: "adaptive",
   typographyMode: "auto",
@@ -90,12 +95,15 @@ export const DEFAULT_SETTINGS: AchmageSettings = {
 function snapshot(input:Partial<AchmageSettings>) {
   const copy={...input};
   delete copy.upgradeSnapshot;
+  delete copy.priorUpgradeSnapshot;
   return JSON.parse(JSON.stringify(copy)) as Partial<AchmageSettings>;
 }
-export function swapSnapshot(input:AchmageSettings) {
-  if (!input.upgradeSnapshot) return input;
-  const old=snapshot(input.upgradeSnapshot);
-  return migrate({...old,upgradeSnapshot:snapshot(input)});
+export function swapSnapshot(input:AchmageSettings,earlier=false) {
+  const other=earlier?input.priorUpgradeSnapshot:input.upgradeSnapshot;
+  if (!other) return input;
+  return migrate({...snapshot(other),settingsVersion:13,
+    upgradeSnapshot:earlier?input.upgradeSnapshot:snapshot(input),
+    priorUpgradeSnapshot:earlier?snapshot(input):input.priorUpgradeSnapshot});
 }
 export function migrate(
   input: Partial<AchmageSettings> | null,
@@ -111,9 +119,9 @@ export function migrate(
     ...DEFAULT_SETTINGS,
     ...old,
     previousSettings,
-    upgradeSnapshot:input?.upgradeSnapshot ??
-      (input && (input.settingsVersion ?? 0) < 12 ? snapshot(input) : undefined),
-    settingsVersion: 12,
+    priorUpgradeSnapshot:input?.priorUpgradeSnapshot ?? (input?.upgradeSnapshot && (input.settingsVersion ?? 0) < 13 ? snapshot(input.upgradeSnapshot) : undefined),
+    upgradeSnapshot:input && (input.settingsVersion ?? 0) < 13 ? snapshot(input) : input?.upgradeSnapshot,
+    settingsVersion: 13,
     legacyLayout:
       input?.legacyLayout ??
       (old?.settingsVersion === 10
@@ -123,9 +131,11 @@ export function migrate(
             figureEdits: undefined,
             previousSettings: undefined,
             upgradeSnapshot: undefined,
+            priorUpgradeSnapshot: undefined,
           }
         : undefined),
   };
+  if (!restore && (old?.settingsVersion ?? 0)<13) s.layoutEngine="semantic";
   const upgrading = (old?.settingsVersion ?? 0) < 10 && !restore;
   if (upgrading)
     s.tier2Layouts = s.tier3BodyPolishing = s.tier3Backgrounds = true;
@@ -157,4 +167,13 @@ export function migrate(
       s.tier3BgOverrides[presetFor(key)] = value;
   }
   return s;
+}
+
+// The scene itself is regenerated for every render. The optional SVG
+// contours are part of cached sheet markup, so their presence is structural.
+export function sceneArt(s:AchmageSettings,assets:Record<string,string>){
+ const key=presetFor(s.defaultTheme),img=assets[key];
+ const custom=img&&/^data:image\/[\w+.-]+;base64,[\da-z+/=]+$/i.test(img)?img:"";
+ const artStyle=custom?"image":s.sceneArt?.[key]??"layered";
+ return {custom,artStyle};
 }

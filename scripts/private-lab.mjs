@@ -93,7 +93,7 @@ function laboratory({ vault, id }) {
         !this.factory ||
         active?.manifest.version !== manifest.version ||
         !active.renderer?.renderMeasured ||
-        (manifest.version.startsWith("4.") &&
+        (/^[45]\./.test(manifest.version) &&
           (active.settings.layoutEngine !== "semantic" ||
             active.settings.typographyMode !== "auto" ||
             active.settings.density !== "adaptive"))
@@ -459,6 +459,7 @@ export async function runLab(frozen) {
               root.querySelector("#" + button.getAttribute("aria-controls")).getBoundingClientRect().width > 0;
           });
           return {
+            themes: root.querySelectorAll(".asu-preset").length,
             detached: root.ownerDocument !== document,
             width: Math.floor(panel.getBoundingClientRect().width),
             controls: panel.querySelectorAll("input, select, button").length,
@@ -469,7 +470,7 @@ export async function runLab(frozen) {
         }
       }, id);
       emit({ settings });
-      must(settings.width > 200 && settings.controls > 4 &&
+      must(settings.themes === (/^5\./.test(manifest.version) ? 6 : 4) && settings.width > 200 && settings.controls > 4 &&
         settings.visible.length === 4 && settings.visible.every(Boolean));
     }
     const handle = await page.evaluateHandle(laboratory, { vault, id });
@@ -479,7 +480,7 @@ export async function runLab(frozen) {
     phase = 4;
     const fake = {
       file: "synthetic.md",
-      md: "# Check\n\n## Section\n\nSimple source.\n\n## Last\n\nFinish.",
+      md: "# Check\n\n## Section\n\nSimple source.\n\n- A record\n- Another record\n\n| Site | Count |\n|---|---|\n| North | 14 |\n| South | 25 |\n\n## Last\n\nFinish.",
       assets: [],
       edit: true,
     };

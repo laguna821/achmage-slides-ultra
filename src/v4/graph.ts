@@ -1,6 +1,7 @@
+import {inlineOffset} from "../v5/semantic";
 import type { Block, Group } from "../v2/source";
 import type { SemanticSpan, RelationEvidence } from "./evidence";
-import { reject, suggest, relations } from "./evidence";
+import { reject, suggest, relations, shiftFact } from "./evidence";
 import { attributeQuotes, connectTrees, splitPassage } from "./contextFrame";
 import type { SourceNode } from "../v3/semantic";
 import {
@@ -174,9 +175,7 @@ function lift(unit: SemanticSpan, clip: number) {
   let value = "";
   for (const piece of unit.inline) {
     const label = piece.value;
-    let d = piece.text.indexOf(label);
-    if (piece.kind === "link" && piece.text.startsWith("[["))
-      d = piece.text.lastIndexOf(label);
+    const d=inlineOffset(piece);
     const base = piece.start + Math.max(0, d);
     const shift = Math.max(0, clip - base);
     for (let i = shift; i < label.length; i++) {
@@ -265,15 +264,7 @@ export function structure(
         last = result.units[++i];
       const offset = first.start;
       for (const f of relations(raw.slice(offset, last.end))) {
-        b.semantics.relations.push({
-          ...f,
-          start: f.start + offset,
-          end: f.end + offset,
-          support: f.support?.map((s) => ({
-            start: s.start + offset,
-            end: s.end + offset,
-          })),
-        });
+        b.semantics.relations.push(shiftFact(f,offset));
       }
     }
   }
@@ -622,7 +613,7 @@ export async function analyzeGroups(groups: Group[], signal?: AbortSignal) {
           fact.status === "confirmed" &&
           occupied.some(
             ({ r, span }) =>
-              r.status !== "confirmed" && !recoversMissingFields(r, span),
+              r.status !== "confirmed" && (r.kind===fact.kind || !fact.support?.length || !r.labels.length) && !recoversMissingFields(r, span),
           )
         )
           continue;

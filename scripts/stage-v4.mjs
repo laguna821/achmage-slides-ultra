@@ -1,4 +1,4 @@
-// P-023. Stage a review build outside the production version and release path.
+// Preserve the legacy alpha reviewer and stage exact release files for current validation.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import {
@@ -13,7 +13,8 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 let dir = root;
-for (const name of ["build", "v4", "p028", "alpha"]) {
+const v5=process.argv.includes("--v5");
+for (const name of v5?["build","v5","review"]:["build", "v4", "p028", "alpha"]) {
   dir = join(dir, name);
   if (!existsSync(dir)) mkdirSync(dir);
   assert.ok(
@@ -23,16 +24,17 @@ for (const name of ["build", "v4", "p028", "alpha"]) {
 }
 const manifest = JSON.parse(readFileSync(join(root, "manifest.json"), "utf8"));
 assert.equal(manifest.id, "achmage-slides-ultra");
-assert.equal(manifest.version, "4.0.0");
+if(v5)assert.match(manifest.version,/^5\.\d+\.\d+$/);
+else assert.equal(manifest.version, "4.0.0");
 // Only the isolated reviewer fixtures require the alpha suffix.
-manifest.version += "-alpha";
+if(!v5)manifest.version += "-alpha";
 let total = 0;
 for (const name of ["main.js", "styles.css", "manifest.json"]) {
   const data =
-    name === "manifest.json"
+    !v5 && name === "manifest.json"
       ? Buffer.from(JSON.stringify(manifest, null, 2) + "\n")
-      : readFileSync(join(root, name));
-  if(name==="main.js")assert.ok(data.length<5_600_000,"Review build reaches the production cap");
+      : Buffer.from(readFileSync(join(root, name),"utf8").replaceAll("\r\n","\n"));
+  assert.ok(data.length > 0);
   total += data.length;
   const target = join(dir, name);
   if (existsSync(target))

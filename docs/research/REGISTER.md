@@ -70,7 +70,7 @@
 | R-063 | `browser-fixture-pipe` | 슬라이더와 탐색 검사의 브라우저 기동 경계 | complete | 2026-12-14 | 2027-03-14 | [open](reports/R-063.md) |
 | R-064 | `release-media-styles` | 이미지 실측용 임시 크기를 스타일시트로 분리 | complete | 2026-12-14 | 2027-03-14 | [open](reports/R-064.md) |
 | R-065 | `directory-preview-warning-attribution` | 4.0 공식 검사에서 경고가 반복되는 원인과 배포 영향 | complete | 2026-12-14 | 2027-03-14 | [open](reports/R-065.md) |
-| R-066 | `semantic-hierarchy-v5` | Semantic assertion resolution, visual hierarchy and interaction for v5 | complete | 2026-12-14 | 2027-03-14 | [open](reports/R-066.md) |
+| R-066 | `semantic-hierarchy-v5` | Semantic assertion resolution, visual hierarchy and interaction for v5 | complete | 2026-12-15 | 2027-03-14 | [open](reports/R-066.md) |
 | R-067 | `review-risk-401` | 4.0.1 community release review and Sync limit | complete | 2026-12-14 | 2027-03-14 | [open](reports/R-067.md) |
 <!-- research-register:end -->
 

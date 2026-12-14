@@ -1,3 +1,5 @@
+import {hierarchy} from "../v5/hierarchy";
+import {rowsAtFloor} from "../v5/measure";
 import { stable } from "./reading";
 import { measurementSession } from "./measurement";
 import { summaryRow } from "../v3/profile";
@@ -197,9 +199,9 @@ export function collect(c: Condition) {
       b.kind === "table" &&
       !run.table &&
       b.rows.length >= 1 &&
-      b.rows.length <= 14 &&
+      b.rows.length <= (c.auto?rowsAtFloor(c.available):14) &&
       b.head.length >= 2 &&
-      b.head.length <= 9 &&
+      b.head.length <= (c.auto?16:9) &&
       b.rows.every((r) => r.length === b.head.length)
     ) {
       run.table = b;
@@ -570,8 +572,10 @@ async function prepare(c: Condition, run: Run, limit: number, search: Search) {
     : [d.base];
   const first = table && run.before ? parts.slice(0, run.before) : parts;
   const tail = table && run.before ? parts.slice(run.before) : [];
+  const emphasis=c.auto&&!entry.custom?hierarchy(first,mark.spec,c.width,mark.index-run.first):undefined;
   const { shortlist, count } = distribute(
     {
+      hierarchy:emphasis,
       width: d.width,
       height: c.available - (c.hasHeader ? 134 : 0),
       base: d.base,
@@ -609,8 +613,8 @@ async function prepare(c: Condition, run: Run, limit: number, search: Search) {
     '<div class="v4-copy">' +
     first
       .map(
-        (p) =>
-          '<div class="' +
+        (p,i) =>
+          '<div class="' + (emphasis?.focus===i?"v5-anchor ":"") +
           (c.width(p) < d.width * 0.81
             ? "summary"
             : c.width(p) > d.width * 2
@@ -666,15 +670,16 @@ async function prepare(c: Condition, run: Run, limit: number, search: Search) {
         '" class="v4-board ' +
         v.frame +
         (v.extra ? " with-chart" : "") +
-        (roles ? " sized" : "") +
+        (roles ? " sized" : "") + (v.display?" v5-hierarchy":"") +
         '" style="' +
         (roles
           ? "--reading-body:" +
             roles.body +
             "px;--reading-cell:" +
-            roles.cell +
+            (v.cell??roles.cell) +
             "px;"
           : "") +
+        (v.display?"--focus-size:"+v.display+"px;":"") +
         "--copy:" +
         v.size +
         "px;--table-track:" +
@@ -859,8 +864,9 @@ export async function mixedPlan(c: Condition) {
       v.reason,
       v.extra ? p.why : "",
       "기준 " + v.size + "px",
+      v.display?"원문 강조 "+v.display+"px":"",
       c.auto && p.run.table
-        ? "표 " + gridRoles(d.base, v.size).cell + "px"
+        ? "원표 " + (v.cell??gridRoles(d.base, v.size).cell) + "px"
         : "",
       initial.length > 1 ? "표현·경계 " + initial.length + "개 비교" : "",
     ]

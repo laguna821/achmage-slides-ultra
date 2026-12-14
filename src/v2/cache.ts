@@ -1,3 +1,4 @@
+import { sceneArt } from "../settingsDefaults";
 import {clearMedia, filesFor, revision} from "../v4/media";
 import {forgetWords} from "../v4/graph";
 import {LEX_VERSION} from "../v4/language";
@@ -15,17 +16,17 @@ function styleEngineVersion(): string {
   return runtime.process?.versions?.chrome ?? (runtime.process ? "desktop" : "browser");
 }
 const SCHEMA = {
-  parser: 10,
+  parser: 11,
   lex: LEX_VERSION,
-  relations: 20,
-  reading: 4,
-  representation: 5,
-  measurement: 4,
-  grammar: 27,
-  typography: 6,
+  relations: 22,
+  reading: 5,
+  representation: 6,
+  measurement: 5,
+  grammar: 29,
+  typography: 8,
   atlas: 5,
   fonts: 2,
-  themes: 2,
+  themes: 3,
 };
 const LIMIT = 80 * 1024 * 1024;
 interface Snapshot {
@@ -159,6 +160,7 @@ export class LayoutCache {
         slideEdits,
         previousSettings,
         legacyLayout,
+        priorUpgradeSnapshot,
         upgradeSnapshot,
         groupPreferences,
         autoHideControls,
@@ -178,6 +180,7 @@ export class LayoutCache {
       void slideEdits;
       void previousSettings;
       void legacyLayout;
+      void priorUpgradeSnapshot;
       void upgradeSnapshot;
       this.preferences = groupPreferences?.[opts.sourcePath] ?? {};
       this.patches = figureEdits?.[opts.sourcePath] ?? {};
@@ -189,6 +192,7 @@ export class LayoutCache {
           SCHEMA,
           styleEngineVersion(),
           style,
+          sceneArt(settings,assets).artStyle,
           assets.mark,
         ]),
       );

@@ -432,7 +432,7 @@ export async function parseNote(
         const head = t.head.map(plain),
           rows = t.rows.map((r) => r.map(plain));
         for (const span of semantic.spans) {
-          if (semantic.relations.some(r => r.start < span.end && r.end > span.start)) continue;
+          if (semantic.relations.some(r => r.kind==="comparison" && r.start < span.end && r.end > span.start)) continue;
           const link = tableRelation(span, head, rows, t.node.source.hash);
           if (link) semantic.relations.push(link);
         }

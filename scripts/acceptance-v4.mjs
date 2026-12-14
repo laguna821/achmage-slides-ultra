@@ -413,7 +413,7 @@ try {
         throw Error("provisional mismatch " + text);
     }
     const slug = "Field-test.md";
-    for (const v of [9, 10, 11]) {
+    for (const v of [9, 10, 11, 12]) {
       const item = {
         settingsVersion: v,
         baseFontSize: 33,
@@ -422,7 +422,7 @@ try {
       };
       const state = migrate(item);
       if (
-        state.settingsVersion !== 12 ||
+        state.settingsVersion !== 13 ||
         state.typographyMode !== "auto" ||
         state.upgradeSnapshot?.baseFontSize !== 33
       )
@@ -794,9 +794,11 @@ try {
   assert.match(result.tree.names, /복제조/);
   assert.ok(result.introPage.cover > 94, "title plus subtitle");
   assert.ok(
-    result.essay.grammars.some((g) => g.startsWith("story-")),
-    "variable break plan",
+    result.sparse.grammars.some((g) => g.startsWith("story-")) &&
+      result.leadTitle.grammars.some((g) => g.startsWith("story-")),
+    "variable break plan in sparse and adaptive modes",
   );
+  assert.deepEqual(result.essay.grammars,["hero","source-mosaic"],"Pack all nine paragraphs into one dense body");
   assert.ok(result.sparse.text.length > result.essay.text.length);
   assert.equal(
     result.essay.text

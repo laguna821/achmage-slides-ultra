@@ -71,7 +71,7 @@ export function motionEngine() {
       ];
     };
     const brand =
-      ["spectrum", "hallym", "bloom"].find((b) =>
+      ["spectrum", "hallym", "bloom", "mono", "oxide"].find((b) =>
         sheet.classList.contains(b),
       ) ?? "signature";
     const bloom = brand === "bloom",
@@ -207,7 +207,7 @@ export function motionEngine() {
       );
     });
     all(
-      ".v4-poster,.v4-sub,.v4-story>div,.v4-copy>div,.v4-notes,.v4-values>div,.prose>div,.area>.prose.solo,.area>.prose.basic,.lead,.evidence,.area>p,.preface>p,.long-item,.area>ul>li,.area>ol>li,.record",
+      ".v5-dense>.v4-cell:not(.v4-tab),.v4-poster,.v4-sub,.v4-story>div,.v4-copy>div,.v4-notes,.v4-values>div,.prose>div,.area>.prose.solo,.area>.prose.basic,.lead,.evidence,.area>p,.preface>p,.long-item,.area>ul>li,.area>ol>li,.record",
     )
       .filter(
         (e) =>
@@ -531,7 +531,7 @@ export function motionEngine() {
       spectrum = plan.brand === "spectrum",
       academy = plan.brand === "hallym";
     // Deliberate anticipation, fast travel, then a quiet landing.
-    const p = bloom
+    const p = plan.brand==="mono" ? 1-(1-u)**4 : plan.brand==="oxide" ? u*(2-u) : bloom
       ? clamp(1 - Math.pow(1 - u, 3.3))
       : academy
         ? 1 - (1 - u) ** 2
@@ -597,6 +597,8 @@ export function motionEngine() {
 
   type Sample = ReturnType<typeof sample>;
   function colors(plan: MotionPlan) {
+    if(plan.brand==="mono")return plan.dark?["#ffffff","#dad9d2","#dddcd2"]:["#12110f","#64635f","#292821"];
+    if(plan.brand==="oxide")return plan.dark?["#ff8564","#5ed4c6","#f2cb6c"]:["#c44123","#00665c","#435863"];
     return plan.brand === "bloom"
       ? ["#ff8c31", "#ff2d78", "#ffcc69"]
       : plan.brand === "spectrum"
