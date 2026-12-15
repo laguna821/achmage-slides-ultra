@@ -76,6 +76,9 @@
 | R-069 | `theme-and-media-contract` | 테마 색상 전달과 오프라인 이미지 상태 | complete | 2026-12-15 | 2027-03-14 | [open](reports/R-069.md) |
 | R-070 | `video-link-ownership` | 유튜브 링크와 독립 재생 장표의 원문 소유권 | complete | 2026-12-15 | 2027-03-14 | [open](reports/R-070.md) |
 | R-071 | `native-callout-layout` | 콜아웃의 의미와 테마별 구분 | complete | 2026-12-15 | 2027-03-14 | [open](reports/R-071.md) |
+| R-072 | `clause-argument-proof` | 문서 좌표 기반 절·논항 판정과 신규 독립 검증 | complete | 2026-12-15 | 2027-03-14 | [open](reports/R-072.md) |
+| R-073 | `document-discourse-dependencies` | 담화와 정정이 원문 소유권 및 캐시에 미치는 영향 | complete | 2026-12-15 | 2027-03-14 | [open](reports/R-073.md) |
+| R-074 | `measured-layout-and-delivery` | 조판 후보의 실측·페이지 경계와 네트워크 내역 | complete | 2026-12-15 | 2027-03-14 | [open](reports/R-074.md) |
 <!-- research-register:end -->
 
 자동 생성 구간은 직접 수정하지 않는다. 보고서 frontmatter를 수정한 뒤 `npm run research:sync`를 실행한다.
