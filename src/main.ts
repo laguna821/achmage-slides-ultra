@@ -1,4 +1,5 @@
 import { attachMediaEvents } from "./v4/media";
+import { mediaSummary } from "./v6/media";
 import { closeLanguage } from "./v4/language";
 import { forgetWords } from "./v4/graph";
 import { registerBundle } from "./v4/liveFonts";
@@ -359,6 +360,7 @@ export default class AchmageSlides extends Plugin {
       new Notice("노트가 변경되었거나 작성 중인 표와 코드가 있습니다. 편집을 마친 뒤 다시 내보내세요.");
       return;
     }
+    if (deck.media) new Notice(mediaSummary(deck.media, activeDocument), 10000);
     await this.app.vault.adapter.write(output,deck.html);
   }
 }

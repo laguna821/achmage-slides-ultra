@@ -34,10 +34,12 @@ type Content={
 }|{from:number;to:number;role:"table";block:Grid;note:string};
 type Window={
  blocks:Block[];start:number;design:Design;measures:ReturnType<typeof measurementSession>;
+ project?:boolean;
  available:number;mayCompose:(index:number)=>boolean;id:(index:number)=>string;
- advance:(html:string)=>number;trial:(html:string)=>boolean;tableNote:(block?:Block)=>string;
+ advance:(html:string)=>number;tableNote:(block?:Block)=>string;
+ tableHandle?:{index:number;tag:string};
 };
-type Cell={columns:number;height:number;px:number;table?:number[]};
+type Cell={columns:number;height:number;px:number;table?:number[];minWidth?:number};
 type Band={cells:Cell[];height:number};
 type Bound={bands:Band[];height:number;loss:number};
 type Plan=Bound&{size:number;end:number;score:number};
@@ -111,7 +113,7 @@ function readingUnits(c:Window) {
  return items;
 }
 
-function candidates(c:Window,items:Content[],size:number) {
+function candidates(c:Window,items:Content[],size:number,limit:number) {
  const d=c.design,m=c.measures;
  const open=items.length<4&&items.every(b=>b.role!=="table"&&b.role!=="list");
  const measure=items.map((unit,i)=>{
@@ -131,7 +133,7 @@ function candidates(c:Window,items:Content[],size:number) {
       return layouts.get(pt)!.at(width);
      });
      const t=fit.probe;
-     memo.set(columns,{columns,height:t.requiredWidth>width+1?Infinity:t.requiredHeight+reserve,px:fit.px,table:t.columns});
+     memo.set(columns,{columns,height:t.requiredWidth>width+1?Infinity:t.requiredHeight+reserve,px:fit.px,table:t.columns,minWidth:t.requiredWidth});
     }
     return memo.get(columns)!;
    };
@@ -146,7 +148,8 @@ function candidates(c:Window,items:Content[],size:number) {
     const inner=w-(unit.role==="list"?3.5:1.65)*px-6;
     const lines=runs.reduce((n,r)=>n+r.fit(inner).lineCount,0);
     const extra=heading?heading.fit(inner).lineCount*1.42+.34:0;
-    memo.set(columns,{columns,px,height:(lines*1.37+1.28+(runs.length-1)*.26+extra)*px+3});
+    const minWidth=c.project?w-inner+Math.max(0,...runs.map(r=>r.fit(inner).maxLineWidth)):undefined;
+    memo.set(columns,{columns,px,height:(lines*1.37+1.28+(runs.length-1)*.26+extra)*px+3,minWidth});
    }
    return memo.get(columns)!;
   };
@@ -175,46 +178,80 @@ function candidates(c:Window,items:Content[],size:number) {
   const compact=variants.slice().sort((a,b)=>a.height-b.height||a.loss-b.loss)[0];
   const balanced=variants.slice().sort((a,b)=>a.loss-b.loss||a.height-b.height)[0];
   const full=variants.sort((a,b)=>cost(a)-cost(b))[0];
-  paths.push([...new Set([compact,balanced,full].filter(Boolean))]);
+  // A single wide row, paired tracks and a mosaic can all have similar
+  // predicted heights. Retain distinct partitions for actual line wrapping.
+  const patterns=new Set<string>();
+  const distinct=variants.filter(v=>{
+   const pattern=v.bands.map(b=>b.cells.length).join("");
+   if(patterns.has(pattern))return false;
+   patterns.add(pattern);return true;
+  }).slice(0,4);
+  paths.push([...new Set([compact,balanced,full,...distinct].filter(Boolean))]);
+ }
+ for(let end=items.length;end>=2&&results.length<limit;end--){
   // Never commit part of a source paragraph. If it needs several pages the
   // existing sentence paginator owns the complete range.
   if(end<2||items[end]?.from===items[end-1].from)continue;
   const tail=items.length-end;
-  const widow=tail===1?175:0;
-  for(const v of paths[end]){
-   const score=Math.round(168*end+size*4-cost(v)-widow-Math.max(0,v.height-c.available)*3);
+  const widow=tail===1?60:0;
+  const cost=(v:Bound)=>v.loss+Math.abs(c.available*.94-v.height)*.65;
+  for(const v of paths[end].sort((a,b)=>cost(a)-cost(b))){
+   if(results.length===limit)break;
+   const score=Math.round(900+size*6-cost(v)*.55-widow-Math.max(0,v.height-c.available)*3);
    results.push({...v,end,size,score});
   }
  }
  return results;
 }
 
-export function denseLayout(c:Window){
- const items=readingUnits(c),d=c.design;
- if(items.length<2||items.every(t=>t.role==="list"||t.role==="table"))return;
+export function denseOptions(c: Window, limit: number) {
+ const items=readingUnits(c), d=c.design;
+ // A pure register is a valid projected reading surface. Without projection
+ // the original structure planner still owns its list and table handles.
+ if(items.length<2||(!c.project&&items.every(t=>t.role==="list"||t.role==="table")))return [];
  const floor=bodyMinimum(d.base);
- const sizes=Array.from(new Set([floor,d.base,Math.round(d.base*1.18),Math.round(d.base*1.4),
-  ...(items.length<4?[Math.min(66,Math.round(d.base*1.9)),Math.min(78,Math.round(d.base*2.5))]:[])]));
- const plans=sizes.flatMap(size=>candidates(c,items,size))
-  .sort((a,b)=>b.score-a.score||b.end-a.end||b.size-a.size).slice(0,64);
- const rejected:string[]=[];
- const safe=plans.find(p=>p.height<=c.available*.94);
- const shortlist=Array.from(new Set([...plans.slice(0,5),safe,...plans])).filter((x):x is Plan=>!!x);
- for(const plan of shortlist.slice(0,8)){
-  let index=0,cellSize=0;
-  const cells=plan.bands.flatMap(band=>band.cells.map(cell=>{
-   const unit=items[index++];
-   const tab=unit.role==="table";
-   if(tab)cellSize=cell.px;
-   const css="grid-column:span "+cell.columns+";"+(tab?"--cell-size:":"--unit:")+cell.px+"px";
-   const content=tab?record(unit.block,c.id(unit.from),"",cell.table!)+unit.note:unit.heading+unit.html;
-   return '<div class="v4-cell '+(tab?(unit.note?"v4-tab v5-noted":"v4-tab"):unit.role)+(index===1&&!tab?" v5-lead":"")+'" style="'+css+'">'+content+"</div>";
-  })).join("");
-  const html='<article class="v4-source v5-dense'+(plan.end<4?' v5-brief':'')+'" data-grammar="source-mosaic" style="--body-size:'+plan.size+'px">'+cells+"</article>";
-  if(c.trial(html))return {html,through:items[plan.end-1].to,rows:plan.bands.length,units:plan.end,
-   size:plan.size,cellSize,measured:rejected.length+1,considered:plans.length,rejected};
-  rejected.push(plan.end+"개 · "+plan.size+"px · 본문 영역 초과");
- }
+ const sizes=[...new Set([floor,d.base,...[1.18,1.4,1.66,1.9,2.15,2.5].map(v=>Math.min(78,Math.round(d.base*v)))])];
+ // Share the structural budget across type sizes. Keeping a floor-size
+ // route matters when a single extra line would otherwise orphan a note.
+ const plans=sizes.flatMap((size,i)=>{
+  const quota=Math.floor(limit/sizes.length)+(i<limit%sizes.length?1:0);
+  return candidates(c,items,size,quota);
+ });
+ return plans.map(plan=>{
+  const end=items[plan.end-1].to+1;
+  const columns=plan.bands.flatMap(b=>b.cells.map(cell=>cell.columns));
+  const grammar=plan.bands.every(b=>b.cells.length===1)?"source-stack":
+   plan.bands.every(b=>b.cells.length===2)?"source-columns":"source-mosaic";
+  const shape=columns.map(n=>Math.round(6*Math.round((d.width+gap)*n/12-gap)/d.width)).join("-");
+  const table=plan.bands.flatMap(b=>b.cells).find(cell=>cell.table);
+  const reserve=(c.available-plan.height)/plan.bands.length;
+  const tracks=c.project?plan.bands.flatMap((band,row)=>band.cells.map(cell=>({
+   row,width:(d.width+gap)*cell.columns/12-gap,height:Math.max(1,band.height+reserve),
+   requiredWidth:cell.minWidth??0,requiredHeight:cell.height,
+  }))):undefined;
+  return {
+   kind:"source" as const, family:"source",end,shape,grammar,
+   key:[end,plan.size,columns.join("-")].join("/"), size:plan.size,
+   floor:plan.size===floor, priority:plan.score,
+   units:plan.end,rows:plan.bands.length,cellSize:table?.px,tracks,
+   build(){
+    let index=0;
+    const cells=plan.bands.flatMap(band=>band.cells.map(cell=>{
+     const unit=items[index++];
+     const tab=unit.role==="table";
+     const css="grid-column:span "+cell.columns+";"+(tab?"--cell-size:":"--unit:")+cell.px+"px";
+     const tag=c.tableHandle?.index===unit.from?c.tableHandle.tag:"";
+     const indexed=(html:string,index:number)=>c.project
+      ?html.replace(/^<([a-z0-9]+)/i,'<$1 data-read-index="'+index+'"'):html;
+     const content=tab
+      ?indexed(record(unit.block,c.id(unit.from),tag,cell.table!),unit.from)+indexed(unit.note,unit.to)
+      :indexed(unit.heading,unit.from)+indexed(unit.html,unit.to);
+     return '<div class="v4-cell '+(tab?(unit.note?"v4-tab v5-noted":"v4-tab"):unit.role)+(index===1&&!tab?" v5-lead":"")+'" style="'+css+'">'+content+"</div>";
+    })).join("");
+    return '<article class="v4-source v5-dense'+(plan.end<4?' v5-brief':'')+'" data-grammar="'+grammar+'" style="--body-size:'+plan.size+'px">'+cells+"</article>";
+   },
+  };
+ });
 }
 
 // A legal sentence split can still be a poor optical fit. Close the loop

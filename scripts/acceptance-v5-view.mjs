@@ -257,7 +257,7 @@ async function verify(){
      if(!r.width||!r.height||r.left<bounds.left-1||r.top<bounds.top-1||r.right>bounds.right+1||r.bottom>bounds.bottom+1)issue.push([i,el.tagName]);
     }
     for(const el of area.querySelectorAll("table"))sizes.push(parseFloat(win.getComputedStyle(el).fontSize));
-    if(area.querySelector(".v4-board"))renders.push(i);
+    if(area.querySelector(".v4-board, .measured-table, .chart-context, .s52-axis") && area.querySelector("figure"))renders.push(i);
     if(area.querySelector(".v5-anchor"))samples.push(Math.round(parseFloat(win.getComputedStyle(area.querySelector(".v5-anchor")).fontSize)));
    }
    for(let i=1;i<cards.length;i++)doc.getElementById("prev").click();
@@ -273,7 +273,11 @@ async function verify(){
    await get("mono","light","dense");
    const frame=page.frameLocator("#viewer");
    const next=()=>frame.locator("#next").evaluate(e=>e.click());
-   await next();await next();
+   // The long source table moves when document composition packs captions.
+   const slides=frame.locator("#stage .slide");
+   const target=await slides.evaluateAll(nodes=>nodes.findIndex(n=>n.querySelector("tbody tr:nth-child(8) td:nth-child(4)")));
+   assert.ok(target>=0,"The long source table must be present");
+   for(let i=0;i<target;i++)await next();
    const index=()=>frame.locator("#stage").evaluate(s=>[...s.children].findIndex(e=>!e.hidden));
    const before=await index();
    const cell=frame.locator(".slide:not([hidden]) tbody tr:nth-child(8) td:nth-child(4)").first();
@@ -343,7 +347,7 @@ async function verify(){
    if(density==="dense"){
     assert.ok(x.charts>=3);assert.ok(x.display.some(p=>p>=54));
     const stage=page.frameLocator("#viewer");
-    assert.ok(await stage.locator(".v4-plot .bar strong").evaluateAll(list=>list.some(t=>t.textContent==="30억 원")),"Keep the exact currency spelling on the bar");
+    assert.ok(await stage.locator(".area figure .bar strong").evaluateAll(list=>list.some(t=>t.textContent==="30억 원")),"Keep the exact currency spelling on the bar");
     await page.mouse.move(2,2);
       const photo=async n=>page.screenshot({path:out+"/"+theme+"-"+tone+"-"+n+".jpg",quality:90});
     await photo(0);

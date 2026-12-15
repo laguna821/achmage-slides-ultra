@@ -1,3 +1,5 @@
+// Pin the block compositor for its geometry and attribution contracts.
+// The document compositor runs in acceptance-reader51 and the default browser matrix.
 import assert from "node:assert/strict";
 
 // The syntax and number of blocks are intentionally identical. Changing a
@@ -63,7 +65,7 @@ export async function checkComposition(page) {
       const deck = await compose(
         "## 같은 제목\n\n" + md,
         {},
-        { ...defaults, autoDiagrams: id === "uncertain" },
+        { ...defaults, layoutEngine: "blocks", autoDiagrams: id === "uncertain" },
         {},
         { title: "문맥 검증" },
       );
@@ -148,7 +150,7 @@ export async function checkComposition(page) {
       const deck = await compose(
         md,
         {},
-        { ...defaults, density, cacheLayouts: false },
+        { ...defaults, layoutEngine: "blocks", density, cacheLayouts: false },
         {},
         { title: "원표 일치 검사" },
       );

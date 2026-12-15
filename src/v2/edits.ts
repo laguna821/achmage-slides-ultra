@@ -26,6 +26,7 @@ export interface EditorEntry {
     roleNames: typeof roles;
     names: typeof chartNames;
     patch: VisualPatch;
+    sourceMeasurement?:boolean;
     defaults: string[];
   };
 }
@@ -140,7 +141,7 @@ export function validateEdit(entry: EditorEntry, raw: unknown): FigurePatch {
           throw Error("열 역할을 확인하세요.");
         patch.channels = input.channels.slice();
       }
-      const p = profile(head, rows, patch.channels, place);
+      const p = profile(head, rows, patch.channels, place,entry.visual.sourceMeasurement);
       if (input.kind) {
         if (!p?.candidates.some((c) => c.kind === input.kind))
           throw Error("선택한 차트와 열의 역할 또는 단위를 확인하세요.");

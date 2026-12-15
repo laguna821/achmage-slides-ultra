@@ -39,6 +39,7 @@ import {
 const BODY_COLUMN_RATIO = 0.8;
 
 export interface RenderedDeck {
+  media?: import("../v6/media").MediaReport;
   pageKeys?:string[];
   plans?: (import("../v3/planner").LayoutPlan|undefined)[];
   heldKeys?:string[];

@@ -1,3 +1,5 @@
+// Pin the block compositor for its geometry and attribution contracts.
+// The document compositor runs in acceptance-reader51 and the default browser matrix.
 import { build } from "esbuild";
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
@@ -86,7 +88,7 @@ try {
       "|별관|12권|",
     ].join("\n");
     const n = "책을 받아 갈 때는 이름과 서명을 따로 받아 기록한다.";
-    const cfg = { ...defaults, density: "dense", cacheLayouts: false };
+    const cfg = { ...defaults, layoutEngine: "blocks", density: "dense", cacheLayouts: false };
     const run = async (text, params = {}) => {
       const deck = await compose(
         text,

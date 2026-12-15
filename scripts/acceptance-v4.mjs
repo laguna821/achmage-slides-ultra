@@ -173,7 +173,8 @@ try {
       const input = [headings, headings.map(() => "---"), ...rows]
         .map((row) => "|" + row.join("|") + "|")
         .join("\n");
-      const settings = { ...defaults, cacheLayouts: false };
+      // Exercise the block-level chart ranker independently of document authorization.
+      const settings = { ...defaults, layoutEngine: "blocks", cacheLayouts: false };
       const opts = { sourcePath: "fixture.md", editable: true };
       let result = await compose(input, {}, settings, {}, opts);
       if (pick) {
@@ -413,7 +414,7 @@ try {
         throw Error("provisional mismatch " + text);
     }
     const slug = "Field-test.md";
-    for (const v of [9, 10, 11, 12]) {
+    for (const v of [9, 10, 11, 12, 13]) {
       const item = {
         settingsVersion: v,
         baseFontSize: 33,
@@ -422,7 +423,7 @@ try {
       };
       const state = migrate(item);
       if (
-        state.settingsVersion !== 13 ||
+        state.settingsVersion !== 14 ||
         state.typographyMode !== "auto" ||
         state.upgradeSnapshot?.baseFontSize !== 33
       )
@@ -524,7 +525,9 @@ try {
       const d = await compose(
         "## 운영 추이\n\n" + sentence + "\n\n" + table,
         {},
-        { ...defaults, cacheLayouts: false, density: "dense" },
+        // A document can show an independently licensed chart of all table rows.
+        // This assertion isolates the legacy prose-derived caption.
+        { ...defaults, layoutEngine: "blocks", cacheLayouts: false, density: "dense" },
         {},
         { editable: true, livePreview: true },
       );

@@ -1,5 +1,9 @@
 import { place } from "./geography";
 import { seriesNames } from "./domain";
+import type { DiagramSpec } from "../v2/atlas";
+import { typedChannel } from "../../studies/reading/channels";
+import { authorize, gridIntent } from "../../studies/reading/rights";
+import type { License } from "../../studies/reading/claim";
 import {
   analyzeTable,
   chartNames,
@@ -11,12 +15,58 @@ import {
 } from "./profile";
 import { paintChart } from "./visual";
 import { type FigureBook } from "../v2/edits";
-import { chart } from "../v2/figures";
+import { chart, type ChartSource } from "../v2/figures";
 import { plain, escape } from "../v2/source";
 import type { Block } from "../v2/source";
 import type { Density } from "./semantic";
 
 type Table = Extract<Block, { kind: "table" }>;
+
+export function comparisonFigure(
+  spec: DiagramSpec,
+  id: string,
+  metric = "비교",
+  marks?: readonly import("../../studies/reading/marks").MeasuredPoint[] | null,
+  source?: ChartSource,
+) {
+  if (spec.family !== "bar" || !spec.values) return "";
+  if (!spec.values.length)
+    return (
+      '<figure class="relation-figure v4-values">' +
+      spec.labels
+        .map((t) => "<div><strong>" + escape(t) + "</strong></div>")
+        .join("") +
+      "</figure>"
+    );
+  if (spec.values.length !== spec.labels.length) return "";
+  const raw = spec.values;
+  const rows = spec.labels.map((s, i) => [s, raw[i]]);
+  const graph = summaryRow(rows)
+    ? ""
+    : chart(
+        ["항목", metric],
+        rows.map((r) => r.map(escape)),
+        id, undefined, spec.domain, marks, source,
+      );
+  if (graph) return graph;
+  // Identical dimensions are required by the detector. For unsupported
+  // measures use a labelled pair, without inventing a numeric scale.
+  return (
+    '<figure class="relation-figure v4-values"><figcaption>' + escape(metric) + '</figcaption>' +
+    spec.labels
+      .map(
+        (s, i) =>
+          "<div><span>" +
+          escape(s) +
+          "</span><strong>" +
+          escape(raw[i]) +
+          "</strong></div>",
+      )
+      .join("") +
+    "</figure>"
+  );
+}
+
 function readable(p: DataProfile, k: ChartKind) {
   const n = p.rows.length,
     groups = (i: number | undefined) =>
@@ -77,10 +127,13 @@ export async function prepareCharts(
   const head = b.head.map(plain),
     rows = b.rows.map((r) => r.map(plain));
   const json = JSON.stringify({ kind: b.kind, head: b.head, rows: b.rows });
-  const analysis = legacy ? undefined : analyzeTable(head, rows, undefined, place);
+  const licensed = legacy ? undefined : b.tableProtected ? [] :
+    b.verifiedSeries ?? (b.tablePolicy ? [] : undefined);
+  const analysis = legacy ? undefined : analyzeTable(head, rows, undefined, place, b.tablePolicy);
   const initial = analysis?.current;
   const originalBar = chart(b.head, b.rows, id);
   if (
+    !licensed?.length &&
     !initial &&
     analysis?.originalColumn == null &&
     !originalBar &&
@@ -97,16 +150,19 @@ export async function prepareCharts(
     initial?.cols.group ??
     initial?.cols.time ??
     0;
-  const originalColumn = analysis?.originalColumn ?? 0;
+  // A duration used to be parsed as a date. A prior save may therefore
+  // contain the first column as a fallback instead of the current label.
+  const duration = initial?.sourceRoles.some((role, i) => role === "time" && initial.types[i] === "metric");
+  const originalColumn = (duration ? analyzeTable(head, rows, undefined, place) : analysis)?.originalColumn ?? 0;
   const entry = await book.add(
-    { family: "bar", labels: rows.map((r) => r[originalColumn]) },
+    { family: "bar", labels: rows.map((r) => r[originalColumn]), assertion: b.tableAssertion },
     context,
     json,
     page,
   );
   const patch = book.options(entry.key);
   const p = patch.channels
-    ? profile(head, rows, patch.channels, place)
+    ? profile(head, rows, patch.channels, place, b.tablePolicy)
     : initial;
   let chartLabels = entry.current.labels;
   if (p && (patch.channels || label !== originalColumn)) {
@@ -133,6 +189,7 @@ export async function prepareCharts(
       names: chartNames,
       options: valid.map((x) => x.kind),
       roleNames: roles,
+      sourceMeasurement: b.tablePolicy,
       defaults: p?.types ?? head.map(() => "ignore"),
     };
   const links = patch.links?.length
@@ -157,7 +214,37 @@ export async function prepareCharts(
     !legacy && (summaryRow(rows) ?? (label ? summaryRow(rows, label) : undefined));
   if (summary && !entry.hidden && !patch.kind && !patch.channels)
     why.push("집계와 개별 관측을 분리해 원표 유지");
-  if (!entry.hidden && (!summary || patch.kind || patch.channels)) {
+  const intent = gridIntent(licensed, patch, count);
+  const specialist = intent === "source" && !licensed?.length && !b.tableProtected;
+  const certified: License[] = [];
+  if (!entry.hidden && !summary && licensed && intent === "verified") {
+    // Commit the complete set or none of it. Every panel shares one editor
+    // but keeps its own source cells, units and visible measurement proof.
+    for (const [index, base] of licensed.entries()) {
+      const proof = authorize(base, patch.labels, entry.original.labels);
+      if (!proof?.coordinates || proof.coordinates.length !== proof.values.length ||
+          proof.coordinates.some(({ row, column }) =>
+            !Number.isInteger(row) || row < 1 || row > rows.length ||
+            !Number.isInteger(column) || column < 0 || column >= head.length)) break;
+      const html = comparisonFigure(
+        { family: "bar", labels: proof.labels, values: proof.values },
+        id + "-series-" + index, proof.metric, proof.marks ?? null,
+        { owner: id, coordinates: proof.coordinates },
+      );
+      if (!html) break;
+      const visible = proof.corner ? html.replace("</figcaption>", () =>
+        '</figcaption><span data-grid-context>' + escape(proof.corner!) + '</span>') : html;
+      const seriesTag = ' data-grid-owner="' + escape(id) + '" data-grid-series="' + index + '"';
+      candidates.push(visible.replace("<figure ", () => "<figure" + tag + seriesTag + " "));
+      certified.push(proof);
+    }
+    if (certified.length === licensed.length) why.push("원표의 행·열 좌표와 단위 대조");
+    else {
+      certified.length = 0;
+      candidates.length = 0;
+    }
+  }
+  if ((intent === "native" || specialist) && !entry.hidden && (!summary || patch.kind || patch.channels)) {
     if (
       !legacy &&
       p &&
@@ -167,7 +254,8 @@ export async function prepareCharts(
       for (const option of valid.slice(0, 64)) {
         if (
           (patch.kind && option.kind !== patch.kind) ||
-          tasks.has(option.task)
+          tasks.has(option.task) ||
+          (specialist && !typedChannel(p, option.kind, chartLabels, board?.primary))
         )
           continue;
         if (!patch.kind && candidates.length && option.score < 86) continue;
@@ -179,7 +267,7 @@ export async function prepareCharts(
           !patch.channels;
         const html = simple
           ? standard()
-          : paintChart(p, option.kind, id, patch, chartLabels, board?.primary).replace(
+          : paintChart(p, option.kind, id, patch, chartLabels, specialist, board?.primary).replace(
               "<figure ",
               "<figure" + tag + " ",
             );
@@ -197,12 +285,14 @@ export async function prepareCharts(
           board = { primary: option.kind, candidates: [...candidates], why: [...why] };
       }
     }
-    if (!candidates.length && originalBar && !patch.kind && !patch.channels) {
+    if (!specialist && !candidates.length && originalBar && !patch.kind && !patch.channels) {
       candidates.push(standard());
       why.push("2열 수치 표 · 원표와 막대");
     }
   }
-  return { entry, tag, candidates, why, board, summary, considered: p?.candidates.length ?? 0 };
+  if (licensed && !candidates.length && !entry.hidden && !summary && !Object.keys(patch).length)
+    why.push("원표에 조건과 값을 함께 보존");
+  return { certified, entry, tag, candidates, why, board, summary, considered: p?.candidates.length ?? 0 };
 }
 export function panelHtml(charts: string[]) {
   return charts.length === 1
@@ -276,11 +366,32 @@ export const atlasCss = `
 #stage.reading .sheet .atlas-report .report-figure .diagram{height:380px!important;flex:auto}
 .sheet .atlas-board :is(td,th){padding:.29em .45em;line-height:1.26}
 .sheet .atlas-board table{font-size:.88em}
+.sheet .atlas-board.full-register [data-quantity]{text-align:right}
+.sheet .atlas-board.full-register{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:20px;font-variant-numeric:tabular-nums}
+.sheet .full-register .atlas-stack+ .atlas-stack{display:grid;grid-template-columns:repeat(var(--series-count),minmax(0,1fr));gap:20px}
+.sheet .atlas-board.full-register table{font-size:clamp(16px,calc(1em * var(--register-scale)),43px)}
+.sheet .atlas-board.full-register :is(td,th){padding:.55em .78em;line-height:1.2}
+.sheet .full-register .atlas-stack>.chart{display:flex;flex-direction:column;min-width:0;gap:.28em;justify-content:center;padding:.74em 1em;background:var(--card);border-block-start:5px solid var(--accent);font-size:clamp(16px,calc(1em * var(--register-scale)),39px);line-height:1.23}
+.sheet .full-register .chart figcaption{font-size:1.24em;line-height:1.13;letter-spacing:-.02em;margin:0}
+.sheet .full-register .chart [data-grid-context]{font-size:max(16px,.72em);line-height:1.24;color:var(--ink)}
+.sheet .area .full-register .chart .bar+.bar{border-block-start:1px solid var(--border)}
+.sheet .area .full-register .chart .bar{flex:1 0 auto;font-size:1em;padding:.36em 0;gap:.58em;grid-template-columns:minmax(0,1.16fr) minmax(0,2.7fr) minmax(0,1fr);align-items:center}
+.sheet .area .full-register .chart .bar strong{font-size:1.1em;font-weight:740}
+.sheet .area .full-register .chart .bar .track{height:.61em}
+.sheet .area>.viz-grid.complete-grid[data-count="3"]{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media screen and (max-width:1024px){
+#stage.reading .sheet .area:has(>.full-register){height:auto!important}
+#stage.reading .sheet :is(.full-register,.complete-grid){display:flex;flex-direction:column}
+#stage.reading .sheet .full-register .atlas-stack+ .atlas-stack{display:flex;flex-direction:column}
+#stage.reading .sheet .full-register .atlas-stack>.chart,#stage.reading .sheet .full-register table{font-size:1em}
+#stage.reading .sheet .full-register .chart .bar{grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) minmax(0,1fr);overflow-wrap:anywhere}
+}
+
 .sheet.hallym :is(.viz,.atlas-cards .item){border-radius:3px}
 .sheet.spectrum .viz{border-radius:28px 8px 28px 8px}
 .sheet.bloom .viz{border-radius:35px}
-#stage.reading .sheet .area:has(.atlas-board){position:relative;inset:auto;width:100%;height:auto!important}
-#stage.reading .sheet :is(.viz-grid,.atlas-board,.atlas-cards){display:flex;flex-direction:column}
+#stage.reading .sheet .area:has(.atlas-board:not(.full-register)){position:relative;inset:auto;width:100%;height:auto!important}
+#stage.reading .sheet :is(.viz-grid:not(.complete-grid),.atlas-board:not(.full-register),.atlas-cards){display:flex;flex-direction:column}
 #stage.reading .sheet .viz svg,#picture .viz svg{height:auto;min-width:590px;max-height:none}
 #stage.reading .sheet .viz{overflow:auto}
 #picture .viz{width:100%;height:100%;padding:1em}

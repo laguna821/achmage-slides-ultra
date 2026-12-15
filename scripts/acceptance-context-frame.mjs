@@ -112,10 +112,15 @@ for (const newline of ["\n", "\r\n"]) {
   assert.equal(md.slice(options[0].start, options[0].end), chain);
   assert.deepEqual(supports(md, options[1]), sample.split(" and "));
 }
+// v6 treats explicit callouts (including citations) as opt-in suggestions.
+// Ordinary quoted text and nested verbatim content stay protected.
+for (const md of ["> [!quote]\n> " + chain, "> [!cite]\n> " + sample]) {
+  const blocks=await parse(md);
+  assert.deepEqual(confirmed(blocks),[]);
+  assert.equal(facts(blocks).filter(f=>f.status==="suggested"&&f.option).length,1,md);
+}
 for (const md of [
   "> " + chain,
-  "> [!quote]\n> " + chain,
-  "> [!cite]\n> " + sample,
   "> [!note]\n> > " + chain,
   "> [!tip]\n> ~~~\n> " + chain + "\n> ~~~",
   "She said “" + chain + ".”",

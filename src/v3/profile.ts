@@ -1,4 +1,5 @@
 import { seriesDomain, type SeriesDomain } from "./domain";
+import { literalUnit } from "../../studies/event/units";
 
 // Explicit channel contracts. Cell text is preserved independently of its number.
 export const chartNames = {
@@ -124,6 +125,7 @@ export interface VisualizationSpec {
 }
 export interface DataProfile {
   observations?: SeriesDomain;
+  sourceRoles: (Role | undefined)[];
   head: string[];
   rows: string[][];
   types: Role[];
@@ -239,8 +241,9 @@ export function profile(
   rows: string[][],
   override?: Role[],
   place?: (s: string) => string | undefined,
+  sourceMeasurement = false,
 ): DataProfile | undefined {
-  return analyzeTable(head, rows, override, place)?.current;
+  return analyzeTable(head, rows, override, place, sourceMeasurement)?.current;
 }
 
 // The 5.0.1 editor stored all row names with a channel change. Keep the
@@ -251,6 +254,7 @@ export function analyzeTable(
   rows: string[][],
   override?: Role[],
   place?: (s: string) => string | undefined,
+  sourceMeasurement = false,
 ): { current?: DataProfile; originalColumn?: number } | undefined {
   if (
     !head.length ||
@@ -264,6 +268,7 @@ export function analyzeTable(
     numbers: number[][] = [],
     cols: DataProfile["cols"] = {},
     metrics: number[] = [],
+    sourceRoles: DataProfile["sourceRoles"] = [],
     types: Role[] = [],
     candidates: VisualizationSpec[] = [];
   for (let i = 0; i < head.length; i++) {
@@ -277,10 +282,9 @@ export function analyzeTable(
         ? vs.map((x) => x!.n)
         : [],
     );
-    let role: Role =
-      override?.[i] ??
-      (Object.keys(tests) as Role[]).find((k) => tests[k]!.test(h)) ??
-      (numbers[i].length ? "metric" : "label");
+    const sourceRole = (Object.keys(tests) as Role[]).find((k) => tests[k]!.test(h));
+    sourceRoles.push(sourceRole);
+    let role: Role = override?.[i] ?? sourceRole ?? (numbers[i].length ? "metric" : "label");
     if (!override && /^(관측ID|번호|관리번호)$/i.test(h) && head.length > 2)
       role = "ignore";
     if (!override && role === "to" && !head.some((t) => tests.from!.test(t)))
@@ -292,6 +296,10 @@ export function analyzeTable(
       cols.from != null
     )
       role = "to";
+    // A duration with an explicit unit is measured, not a calendar key.
+    if (sourceMeasurement && !override && role === "time" && u && literalUnit(u) &&
+        numbers[i].length && rows.every((r) => !Number.isFinite(dateKey(r[i]))))
+      role = "metric";
     if (!override && role === "group" && i === 0 && head.length === 2)
       role = "label";
     if (
@@ -447,7 +455,7 @@ export function analyzeTable(
       add("box", 94, "분포", "구역별 반복 관측 · " + head[v]);
       add("histogram", 89, "빈도", "관측값의 구간별 분포");
       return {
-        current: { head, rows, cols, types, metrics, unit, numbers, candidates },
+        current: { head, rows, cols, sourceRoles, types, metrics, unit, numbers, candidates },
         originalColumn,
       };
     }
@@ -607,7 +615,7 @@ export function analyzeTable(
   if (!candidates.length) return;
   candidates.sort((a, b) => b.score - a.score || (a.kind < b.kind ? -1 : 1));
   return {
-    current: { head, rows, cols, types, metrics, unit, numbers, candidates, observations },
+    current: { head, rows, cols, sourceRoles, types, metrics, unit, numbers, candidates, observations },
     originalColumn,
   };
 }

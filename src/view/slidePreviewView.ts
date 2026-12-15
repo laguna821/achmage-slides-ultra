@@ -1,4 +1,5 @@
 import { makeElement } from "../v2/dom";
+import { mediaPermission, mediaSummary, type MediaReport } from "../v6/media";
 import { hasBundle, attachBundle } from "../v4/liveFonts";
 import { choosePreset, PRESETS, setScene } from "../settingsDefaults";
 import { safeAdjustment } from "../v2/direct";
@@ -17,6 +18,7 @@ import {
 } from "../v2/player";
 import {
   ItemView,
+  Notice,
   WorkspaceLeaf,
   TFile,
   type Editor,
@@ -54,6 +56,7 @@ export class SlidePreviewView extends ItemView {
   private statusEl: HTMLElement | null = null;
   private exportHtmlButton: HTMLButtonElement | null = null;
   private exportMp4Button: HTMLButtonElement | null = null;
+  private updateMedia?: (report?: MediaReport) => void;
   private refreshTimer?: number;
   private editor?: Editor;
   private mounted?: { path: string; state: PlayerState; doc: Document };
@@ -168,9 +171,9 @@ export class SlidePreviewView extends ItemView {
       const approved = Array.isArray(p.approved)
         ? [
             ...new Set(
-              p.approved.filter(
+              [...(note[key]?.approved ?? []).filter(id => !offered.has(id)), ...p.approved.filter(
                 (id): id is string => typeof id === "string" && offered.has(id),
-              ),
+              )],
             ),
           ]
         : note[key]?.approved;
@@ -466,6 +469,16 @@ export class SlidePreviewView extends ItemView {
     const share = toolbar.createEl("details", { cls: "asu-export" });
     share.createEl("summary", { text: ko ? "내보내기" : "Export" });
     const formats = share.createDiv("asu-export-menu");
+    const media = formats.createEl("small", {
+      cls: "achmage-video-status",
+      attr: { role: "status" },
+    });
+    this.updateMedia = report => {
+      media.textContent = report
+        ? mediaSummary(report, media.ownerDocument)
+        : mediaPermission(this.plugin.settings?.externalImages !== false, media.ownerDocument);
+    };
+    this.updateMedia();
     const exportBtn = formats.createEl("button", {
       text: ko ? "HTML 문서" : "Export HTML",
     });
@@ -583,6 +596,7 @@ export class SlidePreviewView extends ItemView {
     }
     this.exportMp4Button = null;
     this.exportHtmlButton = null;
+    this.updateMedia = undefined;
     this.mounted = undefined;
     this.awaitingSave = undefined;
     this.exportSource = undefined;
@@ -799,6 +813,7 @@ export class SlidePreviewView extends ItemView {
     source?: string,
   ) {
     this.editable = phase === "ready" || phase === "unsaved";
+    if (phase === "pending" || phase === "failed") this.updateMedia?.();
     this.exportSource = phase === "ready" ? source : undefined;
     if (this.exportHtmlButton)
       this.exportHtmlButton.disabled = this.exportSource === undefined;
@@ -1120,9 +1135,11 @@ export class SlidePreviewView extends ItemView {
         markdown,
       );
       const stats = deck.layoutStats;
+      this.updateMedia?.(deck.media);
       const summary =
         deck.slideCount +
         " slides" +
+        (deck.media ? " · " + mediaPermission(deck.media.externalImages, iframe.ownerDocument) : "") +
         (stats?.storage === "hit"
           ? " · cached"
           : stats?.storage === "partial"
@@ -1194,6 +1211,7 @@ export class SlidePreviewView extends ItemView {
         exportPath === file.path
       )
         return;
+      if (deck.media) new Notice(mediaSummary(deck.media, this.containerEl.ownerDocument), 10000);
       await this.app.vault.adapter.write(exportPath, deck.html);
       if (current()) this.setStatus(`Exported: ${exportPath}`);
     } catch (error) {

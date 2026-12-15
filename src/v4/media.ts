@@ -132,11 +132,7 @@ async function download(url:string, source:RemoteSource):Promise<Resource|undefi
   }catch{return}
 }
 
-async function fromWeb(key:string,source:RemoteSource,cache:Map<string,Resource>,until:number,signal?:AbortSignal){
-  const url=webImage(key);
-  if(!url)return;
-  const hit=cache.get(url);
-  if(hit?.expires&&hit.expires>Date.now())return hit;
+async function fromWeb(url:string,source:RemoteSource,cache:Map<string,Resource>,until:number,signal?:AbortSignal){
   if(until<=Date.now()||signal?.aborted)return;
   let pending=source.pending.get(url);
   if(!pending){
@@ -211,6 +207,7 @@ export async function loadResources(
   keys: string[],
   signal?: AbortSignal,
   external=true,
+  dispositions?: Map<string, "cached" | "blocked">,
 ) {
   const remote=external?sources.get(vault):undefined;
   const until=Date.now()+20000;
@@ -222,8 +219,6 @@ export async function loadResources(
   const loaded = new Map<string, Promise<Resource | undefined>>();
   async function read(file: TFile) {
     const key = revision(file, vault);
-    const known = file.stat && cache!.get(key);
-    if (known) return known;
     try {
       const bytes = new Uint8Array(await vault.readBinary(file));
       const ext = file.name.split(".").pop()!.toLowerCase();
@@ -255,16 +250,26 @@ export async function loadResources(
       while (cursor < keys.length) {
         signal?.throwIfAborted();
         const k = keys[cursor++];
-        if(/^https?:\/\//i.test(k)){
-          if(remote){
-            const result=await fromWeb(k,remote,cache,until,signal);
+        if(/^https?:/i.test(k)){
+          const url = remote && webImage(k);
+          if (remote && url) {
+            const hit = cache.get(url);
+            const valid = hit?.expires && hit.expires > Date.now();
+            if (valid) dispositions?.set(k, "cached");
+            const result = valid ? hit : await fromWeb(url,remote,cache,until,signal);
             signal?.throwIfAborted();
             if(result)resources.set(k,result);
-          }
+          } else dispositions?.set(k, "blocked");
           continue;
         }
         const f = resolve(k);
         if (!f) continue;
+        const known = f.stat && cache.get(revision(f, vault));
+        if (known) {
+          resources.set(k, known);
+          dispositions?.set(k, "cached");
+          continue;
+        }
         if (!loaded.has(f.path)) loaded.set(f.path, read(f));
         const value = await loaded.get(f.path);
         if (value) resources.set(k, value);

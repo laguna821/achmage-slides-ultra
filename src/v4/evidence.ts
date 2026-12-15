@@ -39,7 +39,15 @@ export interface SemanticSpan extends Range {
   column?: number;
   inline: InlineSpan[];
 }
+import {proposeCut} from "../../studies/reading/excerpt";
 export interface RelationEvidence {
+  excerpt?:boolean; direct?:boolean; copyParts?:string[]; cutProof?:[number,number,string][]; cutEligible?:boolean;
+  /** Document coordinates, separated from the block-local edit key. */
+  proof?:import("../v6/spans").Proof;
+  binding?:import("../v6/arguments").Attribution;
+  operandStart?:number;
+  subject?:string;
+  conditions?:string[];
   slots?: import("../v5/semantic").Binding[];
   /** A failed token partition may be superseded only by a complete
    * independently aligned reading of exactly the same source. */
@@ -261,6 +269,7 @@ const sequenceSuffix =
 const numbered =
   /^(?:(\d+)\s*단계(?:는|\s*[:：])?|step\s+(\d+)\s*[:：])\s+(.+)$/iu;
 interface Proposal {
+  cut?:[number,number,string][];
   segmentation?: RelationEvidence["segmentation"];
   spec: DiagramSpec;
   rule: string;
@@ -526,7 +535,7 @@ function validDifference(
 }
 
 function change(s: string): Proposal | undefined {
-  const [a, b, delta] = s.matchAll(unitValue);
+  const [a, b, delta, excess] = s.matchAll(unitValue);
   if (!a || !b) return;
   const bridge = s.slice(a.index + a[0].length, b.index);
   const before = s.slice(0, a.index).trim();
@@ -571,7 +580,7 @@ function change(s: string): Proposal | undefined {
     invalid = "단위 또는 수치 불일치";
   if (gap) {
     clauses[1] = clauses[1].replace(/^(?:으?로|이며|이고)\s+/u, "");
-    return contrast(clauses, "기준과의 차이 명시", invalid);
+    return {...contrast(clauses, "기준과의 차이 명시", invalid),cut:!delta?marks([a,b]):undefined};
   }
   // "X에 비해 Y 3건 줄었다" states a difference, not Y's total. Retain
   // both clauses literally unless 로, 으로 or an equivalent marker supplies
@@ -604,6 +613,9 @@ function change(s: string): Proposal | undefined {
   )
     invalid = "차이 또는 단위 불일치";
   const right = s.slice(other, b.index).trim();
+  function marks(items:RegExpExecArray[]):[number,number,string][]{return items.map(m=>[m.index,m.index+m[0].length,m[0]]);}
+  const checkedCut = !excess && (!delta || !!movement&&delta.index<b.index+b[0].length+local.length&&
+    validDifference(x,y,a[2],delta)) ? marks(delta?[a,b,delta]:[a,b]):undefined;
   const scope =
     /(\d+(?:년|월|분기))(?:와|과)\s*(\d+(?:년|월|분기))을?\s*비교/u.exec(
       before,
@@ -635,7 +647,7 @@ function change(s: string): Proposal | undefined {
       invalid,
     };
   }
-  return contrast(clauses, rule, invalid);
+  return {...contrast(clauses, rule, invalid),cut:checkedCut};
 }
 
 function ratios(s: string): Proposal | undefined {
@@ -687,8 +699,10 @@ function compoundUnit(text: string) {
   return false;
 }
 function compare(s: string): Proposal | undefined {
-  const pair: Proposal | undefined =
-    ratios(s) ?? change(s) ?? measures(s) ?? parallelMeasures(s);
+  const ratio = ratios(s);
+  if(ratio)ratio.cut=quantities(s).map(x=>[x.at,x.end,s.slice(x.at,x.end)]);
+  const direct = ratio ?? change(s);
+  const pair: Proposal | undefined = direct ?? measures(s) ?? parallelMeasures(s);
   if (pair) {
     if (compoundUnit(s)) {
       pair.invalid = "복합 단위 검증 불가";
@@ -812,6 +826,8 @@ function assess(
     evidence.option = { spec, branches: proposal.branches };
   } else {
     evidence.status = "confirmed";
+    const copy=proposal.cut&&proposeCut(raw,spec.labels);
+    if(copy){evidence.copyParts=copy;evidence.cutProof=proposal.cut;}
     if (spec.values) evidence.observations = spec.values;
     if (spec.measure) evidence.measure = spec.measure;
     if (spec.condition !== undefined) evidence.condition = spec.condition;

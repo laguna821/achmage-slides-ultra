@@ -1,0 +1,103 @@
+import type {Edge} from "../document/planner";
+
+// Track the principal reading direction of actual ink-bearing siblings.
+// A change in colour, a CSS class or a 2px nudge is not a new composition.
+export function track(widths:number[]){
+  if(!widths.length)return "";
+  if(widths.length===1)return "stream";
+  if(widths.length>2)return "matrix";
+  return widths[0]>1.45*widths[1]?"left":widths[1]>1.45*widths[0]?"right":"pair";
+}
+
+export function footprint(area:HTMLElement){
+  const roots=area.querySelectorAll<HTMLElement>(".s51,.doc-pair,.s52-witness,.doc-board,.v4-source,.v4-board,.prose");
+  for(const root of Array.from(roots)){
+    const cells=Array.from(root.children).map(x=>x.getBoundingClientRect()).filter(b=>b.width>1&&b.height>1);
+    const widths=cells.flatMap(a=>{
+      const peers=cells.filter(b=>Math.min(a.bottom,b.bottom)>Math.max(a.top,b.top)+1);
+      if(peers.length<2||peers.some((b,j)=>j&&peers[j-1].right>b.left+1))return [];
+      return [peers.map(b=>b.width)];
+    });
+    if(widths.length)return track(widths[0]);
+  }
+  return "stream";
+}
+
+// An index, repeated register or continuation of the same table needs
+// alignment. The transition is a bounded soft cost and never licenses a mark.
+export function matchCost(prior:string[],current:string,aligned:boolean){
+ if(aligned||!current)return 0;
+ if(prior.at(-1)===current)return prior.at(-2)===current?35:24;
+ return 0;
+}
+type Profile=Edge & {foot?:string;aligned?:boolean};
+type Path<T>={cost:number;last:string[];from?:Path<T>;edge?:T};
+const cmp=(a:string,b:string)=>a===b?0:a<b?-1:1;
+export function readPath<T extends Profile>(lines:T[][],prior:string[]){
+ const paths=Array.from({length:lines.length+1},()=>new Map<string,Path<T>>());
+ paths[0].set("",{cost:0,last:prior.slice(-2)});
+ for(const [i,line] of lines.entries()){
+   const ordered=line.slice().sort((a,b)=>a.cost-b.cost||b.end-a.end||cmp(a.shape,b.shape)||cmp(a.foot??"",b.foot??"")||cmp(a.html??"",b.html??""));
+   for(const p of paths[i].values())for(const e of ordered){
+     if(e.start!==i||e.end<=i||e.end>lines.length||!Number.isFinite(e.cost))continue;
+     const f=e.foot??"";
+     const last=[...p.last,f].slice(-2),key=last.join("/");
+     const total=p.cost+e.cost+matchCost(p.last,f,!!e.aligned);
+     const dest=paths[e.end],current=dest.get(key);
+     if(!current||total<current.cost)dest.set(key,{from:p,last,cost:total,edge:e});
+   }
+   paths[i].clear();
+ }
+ const result:T[]=[];
+ let head:Path<T>|undefined=[...paths.at(-1)!.values()].sort((a,b)=>a.cost-b.cost)[0];
+ while(head?.edge){result.push(head.edge);head=head.from}
+ return result.reverse();
+}
+type Item={kind:string;weight:number;owner:number;i:number};
+// Alternative cuts separate supporting material from the reader's primary
+// evidence. Keep the source in order and protect a caption, heading or owner.
+export function partitions<T extends Item>(items:T[],attached:Set<number>){
+ const candidates:Array<{groups:T[][];shape:string;ratio:number;gain:number;score:number}>=[];
+ if(items.length<2||items.some((x,i)=>x.owner!==items[0].owner||x.i!==items[0].i+i))return candidates;
+ const space=(xs:T[])=>xs.reduce((s,x)=>s+x.weight,0);
+ const visual=(x:T)=>["table","evidence","image","code"].includes(x.kind);
+ const authored=(x:T)=>visual(x)||["list","quote","callout"].includes(x.kind);
+ if(!items.some(authored))return candidates;
+ const total=space(items);
+ for(let i=1;i<items.length;i++){
+   const a=items[i-1],b=items[i];
+   if(a.kind==="heading"||attached.has(b.i))continue;
+   const left=items.slice(0,i),right=items.slice(i);
+   const l=left.some(visual),r=right.some(visual);
+   const mass=space(left)/Math.max(1,total);
+   const balanced=Math.min(mass,1-mass);
+   // A compact example can sit in a marginal column. A broad table and its
+   // labels get priority over prose even if it contains fewer words.
+   const lead=l!==r?l:mass>.5;
+   if(balanced<.14||l===r&&!authored(a)&&!authored(b))continue;
+   const ratio=lead?62:38;
+   const score=Math.abs(mass-ratio/100)+Number(!authored(b))*.13+Number(l===r)*.1;
+   candidates.push({groups:[left,right],shape:lead?"s52-primary":"s52-support",ratio,gain:5,score});
+ }
+ return candidates.sort((a,b)=>a.score-b.score).slice(0,3);
+}
+export function quotePanel(html:string,pic:string){
+ if(!html.startsWith("<blockquote>")||!html.endsWith("</blockquote>")||
+    html.split("<blockquote").length!==2||html.split("</blockquote>").length!==2||!pic)return;
+ return '<blockquote class="s52-witness"><div class="s52-statement">'+html.slice(12,-13)+'</div><div class="s52-exhibit">'+pic+'</div></blockquote>';
+}
+export const spreadStyle=`
+.sheet :is(.s52-primary,.s52-support) .s51-card{justify-content:flex-start;padding:1em 1.03em;gap:.63em}
+.sheet :is(.s52-primary,.s52-support) .s51-card>div:only-child{margin-block:auto}
+.sheet .s52-primary .s51-card:first-child,.sheet .s52-support .s51-card:last-child{box-shadow:inset .20em 0 var(--accent);background:color-mix(in srgb,var(--paper) 97%,transparent)}
+.sheet .s52-primary .s51-card:last-child,.sheet .s52-support .s51-card:first-child{box-shadow:none;border-top:2px solid var(--key);background:color-mix(in srgb,var(--paper) 91%,var(--key))}
+.sheet :is(.s52-primary,.s52-support) .s51-card p{overflow-wrap:break-word;text-wrap:pretty}
+.sheet .doc-board .s52-witness{display:grid;grid-template-columns:minmax(0,1.62fr) minmax(0,1fr);align-items:center;gap:1.25em;padding:1.3em 1.4em;margin:0;border-inline-start:.2em solid var(--accent)}
+.sheet .s52-witness .s52-exhibit{border-inline-start:1px solid var(--border);padding-inline-start:1em;min-width:0}
+.sheet .doc-board .s52-witness figure{margin:0;padding:0}
+.sheet .s52-witness .s52-statement{font-size:1.21em;line-height:1.34;letter-spacing:-.016em;text-wrap:pretty}
+.sheet .s52-witness .s52-statement p{font-size:1em}
+.sheet .s52-witness figcaption{font-weight:720;color:var(--key)}
+.sheet .s52-witness :is(.bar,.v4-values>div){font-size:max(16px,.87em);line-height:1.28}
+@media(max-width:780px){body.reading .sheet .doc-board .s52-witness{grid-template-columns:minmax(0,1fr);font-size:var(--base,20px)}body.reading .sheet .s52-witness .s52-exhibit{border:0;border-block-start:1px solid var(--border);padding:.85em 0 0}}
+`;

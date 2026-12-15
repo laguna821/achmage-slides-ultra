@@ -491,7 +491,29 @@ try {
     essay,
   ].join("\n\n");
   for (const defaultTheme of ["signature", "hallym", "spectrum", "bloom"]) {
+    // Several headings can share one page. Check the nearest owned content
+    // before asserting the previous compositor's tile and caption contracts.
+    await render(adjacency, {defaultTheme,autoDiagrams:false,baseFontSize:28});
+    const body=await inspect(() => {
+      const nodes=[...document.querySelectorAll(".area h3,.area table,.area pre,.area li,.area .item")];
+      const near=(title,sel)=>{
+        const head=nodes.find(e=>e.matches("h3") && e.textContent===title);
+        const next=nodes[nodes.indexOf(head)+1];
+        return !!head && !!next?.matches(sel) && head.closest(".area")===next.closest(".area");
+      };
+      return {
+        attached:[near("일별 비교","table"),near("실행 목록","li,.item"),near("원문 코드","pre")],
+        ordered:nodes.filter(e=>e.matches("li,.item")).map(e=>e.textContent.trim()),
+        unsafe:!!document.querySelector("td [onclick]"),
+        cells:document.querySelectorAll("td br").length,
+      };
+    });
+    assert.deepEqual(body.attached,[true,true,true]);
+    assert.deepEqual(body.ordered,entries);
+    assert.equal(body.unsafe,false);
+    assert.equal(body.cells,2);
     await render(adjacency, {
+      layoutEngine:"blocks",
       defaultTheme,
       autoDiagrams: false,
       baseFontSize: 28,

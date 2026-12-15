@@ -1,6 +1,10 @@
 # Achmage Slides Ultra 1920
 
-**5.0.1** · [Install or update](#install-or-update) · [Release notes · 한국어 안내](docs/release/5.0.1.md) · [Engine source](src/v5) · [Research](docs/research/REGISTER.md)
+**5.1.0** · [Install or update](#install-or-update) · [Release notes · 한국어 안내](docs/release/5.1.0.md) · [Document composition](studies/section) · [Chart selection](src/v3/panels.ts) · [Research](docs/research/REGISTER.md)
+
+**Document · 5.1** measures related sections together and checks chart values against their source. Choose **Blocks · 5.0** under **Composition scope** for earlier decks. Check the recovery list after updating if you saved manual edits.
+
+**문서 단위 · 5.1**은 관련된 절을 함께 실측하고 차트의 수치를 원표와 대조합니다. **배치 범위**에서 **블록 단위 · 5.0**도 선택할 수 있습니다. 장표를 직접 수정해 두었다면 업데이트 후 복구 목록을 확인하세요.
 
 Open a Markdown note and run **Open slide preview**. Compare a table with the passage that explains it. Switch from **Adaptive** to **Dense** to bring evidence together, or **Sparse** to give a short statement the stage. Type size follows the space available. Layout and language analysis run locally. [External images and YouTube posters](#images-and-network-access) load by default.
 

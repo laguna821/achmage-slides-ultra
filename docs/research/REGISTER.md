@@ -144,6 +144,11 @@
 | R-137 | `stored-channel-intent` | 기존 원표 편집의 기저 이름과 차트 표시 권한 분리 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-137.md) |
 | R-138 | `comparison-mark-contrast` | 비교 그래프에서 측정량과 목표선 역할의 식별 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-138.md) |
 | R-139 | `multi-view-evidence` | 전체 원표의 비교 의무와 보조 시각화의 역할 분리 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-139.md) |
+| R-140 | `scoped-symbol-identity` | 원표의 행 순서와 여러 장의 차트에서 항목을 알아보는 조건 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-140.md) |
+| R-141 | `reader-metric-influence` | 원고 한 편이 발표 화면의 개선 판정에 미치는 영향 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-141.md) |
+| R-142 | `same-page-reading-ceiling` | 현재 그림만 고쳤을 때 근거를 같이 보여 줄 수 있는 최대 관계 수 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-142.md) |
+| R-143 | `korean-line-break-choice` | 어절과 카드 높이를 언제 함께 결정해야 하는가 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-143.md) |
+| R-144 | `document-release-51` | 문서 조판과 원표 비교를 함께 제공하는 5.1.0 배포 | complete | 2026-12-16 | 2027-01-16 | [open](reports/R-144.md) |
 <!-- research-register:end -->
 
 자동 생성 구간은 직접 수정하지 않는다. 보고서 frontmatter를 수정한 뒤 `npm run research:sync`를 실행한다.

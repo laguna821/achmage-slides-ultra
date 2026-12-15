@@ -1,4 +1,5 @@
 import { incompleteMarkdown, matchesNote } from "../v4/exportSource";
+import { mediaSummary } from "../v6/media";
 import {
   TFile,
   type App,
@@ -59,6 +60,7 @@ interface ActiveVideoExportJob {
   readonly modal: VideoExportModal;
   readonly sourcePath: string;
   commitStarted: boolean;
+  media?: string;
   status: VideoExportStatus;
 }
 
@@ -300,6 +302,7 @@ export class VideoExportService {
         if (!draft) {
           throw new Error("The renderer did not produce a video artifact. Retry the export.");
         }
+        job.media = deck.media && mediaSummary(deck.media, ownerDocument);
         return draft;
       },
       {
@@ -484,6 +487,8 @@ export class VideoExportService {
     const phase = nextPhase >= currentPhase ? next.phase : job.status.phase;
     const status: VideoExportStatus = {
       ...next,
+      message: job.media && (phase === "encoding" || phase === "verifying" || phase === "finalizing")
+        ? next.message + " · " + job.media : next.message,
       phase,
       progress: Math.max(job.status.progress, clampProgress(next.progress)),
     };

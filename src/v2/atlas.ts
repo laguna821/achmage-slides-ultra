@@ -6,6 +6,8 @@ export type Family =
   | "mermaid"
   | "bar";
 export interface DiagramSpec {
+  domain?:[number,number];
+  points?:number[];
   family: Family;
   /** Disambiguates two editable assertions of the same family in one source. */
   assertion?: string;
@@ -27,7 +29,7 @@ export function projectFact(f: Fact): DiagramSpec | undefined {
   if(f.status!=="confirmed")return;
   const {labels,observations:values,measure,condition} = f;
   switch(f.kind){
-    case "sequence": return {family:"flowchart",direction:"LR",labels,...(condition!==undefined?{condition}:{})};
+    case "sequence": return {family:"flowchart",direction:"LR",labels,...(f.subject?{measure:f.subject}:{}),...(condition!==undefined?{condition}:{})};
     case "hierarchy": return {family:"mindmap",labels};
     case "time": return {family:"timeline",labels,values};
     case "comparison": return {family:f.partition?"pie":"bar",labels,values,...(measure?{measure}:{})};

@@ -13,6 +13,7 @@ import {
   DEFAULT_SETTINGS,
   migrate,
   swapSnapshot,
+  upgradeBackups,
   PRESETS,
   setScene,
   type Preset,
@@ -50,7 +51,7 @@ export const TYPOGRAPHIC_SCALES: Record<
 export interface AchmageSettings {
   /** Settings schema version for migrations */
   settingsVersion: number;
-  layoutEngine?: "v2" | "semantic";
+  layoutEngine?: "v2" | "semantic" | "blocks";
   typographyMode?: "auto" | "fixed";
   density?: import("./v3/semantic").Density;
   groupPreferences?: Record<
@@ -60,6 +61,7 @@ export interface AchmageSettings {
   legacyLayout?: Partial<AchmageSettings>;
   upgradeSnapshot?: Partial<AchmageSettings>;
   priorUpgradeSnapshot?: Partial<AchmageSettings>;
+  olderUpgradeSnapshots?: Partial<AchmageSettings>[];
   /** Theme to use when frontmatter doesn't specify one */
   defaultTheme: string;
   /** Base font size in px */
@@ -327,6 +329,20 @@ export class AchmageSettingTab extends PluginSettingTab {
     );
     if (s.layoutEngine !== "v2") {
       row(
+        kr ? "배치 범위" : "Composition scope",
+        kr ? "문서 단위는 소제목과 관련 자료를 한눈에 보여 줍니다. 이전 장표와 비교하려면 블록 단위를 선택하세요."
+           : "Group related subsections on a shared page or use block composition for older decks.",
+      ).addDropdown((d) =>
+        choices(d, kr
+          ? {semantic: "문서 단위 · 5.1", blocks: "블록 단위 · 5.0"}
+          : {semantic: "Document · 5.1", blocks: "Blocks · 5.0"})
+          .setValue(s.layoutEngine === "blocks" ? "blocks" : "semantic")
+          .onChange(async v => {
+            s.layoutEngine = v === "blocks" ? "blocks" : "semantic";
+            await save(true);
+          }),
+      );
+      row(
         kr ? "글자 크기 조정" : "Type sizing",
         kr
           ? "자동은 제목과 핵심 문장을 키우고, 비교할 때 본문을 기준 크기의 85%까지 조정합니다. 표와 주석은 16px 이상으로 유지합니다."
@@ -490,6 +506,7 @@ export class AchmageSettingTab extends PluginSettingTab {
           const {
             legacyLayout,
             externalImages,
+            olderUpgradeSnapshots,
             priorUpgradeSnapshot,
             upgradeSnapshot,
             slideEdits,
@@ -502,6 +519,7 @@ export class AchmageSettingTab extends PluginSettingTab {
           Object.assign(s, {
             legacyLayout: saved,
             externalImages,
+            olderUpgradeSnapshots,
             priorUpgradeSnapshot,
             upgradeSnapshot,
             slideEdits,
@@ -676,22 +694,18 @@ export class AchmageSettingTab extends PluginSettingTab {
         b.setButtonText(tr("Cleared"));
       }),
     );
-    if (s.upgradeSnapshot)
-      row(kr?"설정과 편집 백업":"Settings and edit backup",kr?
-        "업데이트 전 백업과 현재 데이터를 맞바꿉니다. 다시 누르면 되돌릴 수 있습니다.":
-        "Swap the upgrade backup with your settings and edits. Choose again to undo.")
-        .addButton(b=>b.setButtonText(kr?"백업과 교환":"Swap with backup").onClick(async ()=>{
-          this.plugin.settings=swapSnapshot(s);
+    upgradeBackups(s).forEach((backup, index) => {
+      const version = backup.settingsVersion;
+      const name = kr ? "설정과 편집 백업" : "Settings and edit backup";
+      const schema = version ? (kr ? " · 설정 버전 " : " · Schema ") + version : "";
+      row(name + " " + (index + 1) + schema, kr
+        ? "현재 설정과 편집을 백업과 맞바꿉니다. 같은 버튼을 다시 누르면 되돌릴 수 있습니다. 외부 이미지 허용 여부는 유지됩니다."
+        : "Swap settings and edits with this backup. Choose again to undo. Your external image permission stays the same.")
+        .addButton(b => b.setButtonText(kr ? "백업과 교환" : "Swap with backup").onClick(async () => {
+          this.plugin.settings = swapSnapshot(s, index);
           await save(true);
         }));
-    if (s.priorUpgradeSnapshot)
-      row(kr?"이전 버전에서 보관한 백업":"Earlier backup", kr?
-        "5.0 업데이트 전부터 보관하던 설정과 편집을 불러옵니다. 다시 누르면 되돌릴 수 있습니다.":
-        "Swap with the backup saved before the last upgrade. Choose again to undo.")
-        .addButton(b=>b.setButtonText(kr?"이전 백업과 교환":"Swap with earlier backup").onClick(async ()=>{
-          this.plugin.settings=swapSnapshot(s,true);
-          await save(true);
-        }));
+    });
     if (s.previousSettings)
       row(
         "Previous preferences",

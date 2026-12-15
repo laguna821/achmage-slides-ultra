@@ -1,3 +1,5 @@
+// Pin the block compositor for its geometry and attribution contracts.
+// The document compositor runs in acceptance-reader51 and the default browser matrix.
 import { build } from "esbuild";
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
@@ -62,7 +64,7 @@ try {
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
   async function inspect(md, settings = {}) {
     return page.evaluate(async ({ md, settings }) => {
-      const deck = await compose(md, {}, { ...defaults, ...settings, cacheLayouts: false }, {}, { editable: true });
+      const deck = await compose(md, {}, { ...defaults, layoutEngine: "blocks", ...settings, cacheLayouts: false }, {}, { editable: true });
       const parsed = new DOMParser().parseFromString(deck.html, "text/html");
       const frame = document.body.appendChild(document.createElement("iframe"));
       frame.style.cssText = "width:1920px;height:1080px;border:0";

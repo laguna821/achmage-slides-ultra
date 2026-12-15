@@ -30,6 +30,7 @@ export interface Proposition extends Span {
   dependencies: { role: Role; from: number; to: number }[];
 }
 export type Passage = Span & {
+  frames?:import("../v6/clauses").ClauseFrame[];
   value: string;
   block: number;
   roots: number[];
@@ -104,21 +105,6 @@ const date =
   /\b(?:19|20|21)\d{2}(?:[-/]\d{1,2}(?:[-/]\d{1,2})?|년(?:\s*\d{1,2}월(?:\s*\d{1,2}일)?)?)?|\b(?:[01]\d|2[0-3]):[0-5]\d\b/gu;
 const forbidden =
   /\b(?:no|never|not|if|either|unless|without|except|exclude\w*|instead|rather|cannot|possibly|approximately|hypothetical|assume\w*|estimated?|expected|planned|could|might|would|should|proposed|false|example|rejected|rumou?r|uncertain|incorrect|invalid|alternative|denied|total|forecast|maximum|minimum)\b|n['’]t\b|[?？≈~<>→⇒]|(?:않|아니|제외|예상|예시|추정|가정|금지|반례|무관|만약|의문|경우|이상|이하|미만|초과|반대|취소|할까|불확실|거짓)/iu;
-// All currently supported bindings need a number, a membership operator
-// or an explicit ordinal. The cheaper eligibility pass is a superset of
-// those lexical conditions. It never assigns roles or joins across gaps.
-export function hasArguments(text: string) {
-  return (
-    /\p{N}/u.test(text) ||
-    /시작|거쳐|\b(?:from|through|into|under|within|inside)\b/iu.test(text) ||
-    operator.test(text) ||
-    ordinal.test(text) ||
-    /[,，].*[,，]|\b(?:and|then)\b/iu.test(text) ||
-    /\b(?:whether|if|why|how|which|whose|where|when|what)\b|(?:인지|는지|소속|속한|속해|속했|포함된|포함됐)/iu.test(
-      text,
-    )
-  );
-}
 const notClaim = /[“”"「」\uFFFC]/u;
 function shift(a: Term, n: number): Term {
   return { ...a, start: a.start + n, end: a.end + n };

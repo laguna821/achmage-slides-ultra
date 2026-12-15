@@ -1,3 +1,4 @@
+
 import { sceneArt } from "../settingsDefaults";
 import {clearMedia, filesFor, revision} from "../v4/media";
 import {forgetWords} from "../v4/graph";
@@ -8,6 +9,8 @@ import type { SlideRendererRenderOptions } from "../engine/slideRenderer";
 import type { EditorEntry, FigurePatch } from "./edits";
 import type { Page } from "./layout";
 import type { Group } from "./source";
+import type { MediaReport } from "../v6/media";
+import { precedingLayout } from "../v6/sectionPlan";
 
 import { documentEvidence } from "../v3/representation";
 function styleEngineVersion(): string {
@@ -16,13 +19,14 @@ function styleEngineVersion(): string {
   return runtime.process?.versions?.chrome ?? (runtime.process ? "desktop" : "browser");
 }
 const SCHEMA = {
-  parser: 12,
+  parser: 14,
+  document: 2,
   lex: LEX_VERSION,
-  relations: 22,
-  reading: 5,
-  representation: 6,
-  measurement: 6,
-  grammar: 29,
+  relations: 28,
+  reading: 7,
+  representation: 7,
+  measurement: 51,
+  grammar: 42,
   typography: 8,
   atlas: 6,
   fonts: 2,
@@ -37,6 +41,7 @@ interface Snapshot {
   patch: string;
   parts: string[];
   resources: [string,string|null][];
+  media?: MediaReport;
   pages: Page[];
   entries: EditorEntry[];
   bytes: number;
@@ -60,7 +65,7 @@ function open(name: string) {
   let existing = openStores.get(name);
   if (!existing) {
     existing = new Promise<IDBDatabase>((resolve, reject) => {
-      const r = indexedDB.open("asu-layout-" + name, 1);
+      const r = indexedDB.open("asu-reading-test-52-" + name, 1);
       r.onupgradeneeded = () =>
         r.result
           .createObjectStore("notes", { keyPath: "id" })
@@ -160,6 +165,7 @@ export class LayoutCache {
         slideEdits,
         previousSettings,
         legacyLayout,
+        olderUpgradeSnapshots,
         priorUpgradeSnapshot,
         upgradeSnapshot,
         groupPreferences,
@@ -180,6 +186,7 @@ export class LayoutCache {
       void slideEdits;
       void previousSettings;
       void legacyLayout;
+      void olderUpgradeSnapshots;
       void priorUpgradeSnapshot;
       void upgradeSnapshot;
       this.preferences = groupPreferences?.[opts.sourcePath] ?? {};
@@ -189,7 +196,7 @@ export class LayoutCache {
       );
       this.engine = await digest(
         JSON.stringify([
-          SCHEMA,
+          SCHEMA,"reading-52-guarded-reserve-10",
           styleEngineVersion(),
           style,
           sceneArt(settings,assets).artStyle,
@@ -251,6 +258,7 @@ export class LayoutCache {
             JSON.stringify([
               g.name,
               g.heading,
+              g.lineage,g.localSource,
               g.headingMedia,
               g.headingClips,
               g.cover,
@@ -258,10 +266,25 @@ export class LayoutCache {
               g.semantic?.duplicate,
               g.semantic?.provisional,
               refs[i],
+              g.document?.dependencies,(g as import("../../studies/document/ownership").DocumentGroup).structure50,(g as import("../../studies/section/ownership").Indexed).sectionIndex,
               g.blocks.map(({ node, semantics, ...b }) => [
                 node?.source.hash,
-                semantics?.relations,
-                node && b.media?.length ? [b.kind,b.media,b.clips] : b,
+                // Proof offsets are absolute. The section's decision depends
+                // on its local content and link witnesses, not its file position.
+                semantics?.relations.map(({proof: _proof,binding: _binding,...local})=>local),
+                node && b.media?.length ? [b.kind,b.media,b.clips] :
+                node && b.kind==="table" && b.verifiedSeries ? {
+                  ...b,
+                  // The DOM binds a certified table by its cell coordinates.
+                  // Retain the claim, source digest, labels, conditions and
+                  // cell-relative offsets. File offsets change on insertion.
+                  verifiedSeries:b.verifiedSeries.map(({sourceOccurrenceId:_origin,
+                    evidenceIds:_witnesses,representationId:_presentation,marks,...series})=>({
+                    ...series, marks:marks?.map(({start,end,...m})=>({
+                      ...m,start:start-node.source.start,end:end-node.source.start
+                    }))
+                  }))
+                } : b,
               ]),
               this.preferences[g.semantic?.id ?? ""],
             ]),
@@ -269,7 +292,8 @@ export class LayoutCache {
         ),
       );
   }
-  reuse(group: number, chapter: number, pages: Page[], entries: EditorEntry[]) {
+  reuse(group: number, chapter: number, pages: Page[], entries: EditorEntry[],
+    design: { base: number; width: number }) {
     const old = this.old;
     if (!old) return false;
     const part = this.parts[group];
@@ -277,9 +301,22 @@ export class LayoutCache {
     if (prev < 0 || (prev !== group && old.parts.lastIndexOf(part) !== prev))
       return false;
     const prior = old.pages.filter((p) => p.group === prev);
+    const history=(xs:Page[])=>JSON.stringify(xs.slice(-3).map(p=>[p.plan?.decision.grammar,p.direction52]));
+    // Only a measured section candidate competes on the previous three
+    // slide shapes. Plain native blocks have no such dependency. Their
+    // own geometry and edit guards are evaluated below.
+    const contextual = prior[0]?.allocation52?.some(entry => entry?.probes > 0)
+      || prior.some(p => p.html.includes('class="doc-board '));
+    if (contextual && history(old.pages.slice(0,old.pages.indexOf(prior[0])))!==history(pages))return false;
     if (prev !== group && prior.some((p) => !p.plan || p.plan.locked))
       return false;
     if (!prior.length || prior[0].chapter !== chapter) return false;
+    const dependsOnPrior = prior.some(p=>p.plan?.resolved?.frontier || p.plan?.resolved?.recovery);
+    if (prior[0].plan?.resolved?.composition || prior[0].html.includes("v5-dense") || dependsOnPrior) {
+      const geometry=(p?:Page)=>JSON.stringify([p?.plan?.decision.grammar,p?.plan?.resolved?.components?.map(x=>x.box),
+        dependsOnPrior ? precedingLayout(p?.plan, design) : undefined]);
+      if(geometry(old.pages[old.pages.indexOf(prior[0])-1])!==geometry(pages.at(-1)))return false;
+    }
     const changes = old.entries.filter((e) => e.group === prev);
     // A migrated 2.0 patch may still refer to a numeric section. Recheck
     // those ids across insertions; unaffected figures can move as a unit.
@@ -301,6 +338,13 @@ export class LayoutCache {
       prior.some((p) => p.plan?.resolved?.spans.some((r) => !ranges.has(r.id)))
     )
       return false;
+    // A measured figure embeds absolute witnesses. Rebinding its plan
+    // spans alone cannot move those attributes in cached markup.
+    if (prior.some(p => p.html.includes(" data-measure=") &&
+      (!p.plan?.resolved?.spans.length || p.plan.resolved.spans.some(({id,start,end}) => {
+        const current = ranges.get(id);
+        return !current || current.start !== start || current.end !== end;
+      })))) return false;
     const offset = pages.length - old.pages.indexOf(prior[0]);
     for (const e of changes)
       entries.push({ ...e, group, page: e.page + offset });
@@ -331,7 +375,7 @@ export class LayoutCache {
     this.stats.storage = "partial";
     return true;
   }
-  async save(pages: Page[], entries: EditorEntry[], signal?: AbortSignal) {
+  async save(pages: Page[], entries: EditorEntry[], signal?: AbortSignal, media?: MediaReport) {
     if (!this.db || signal?.aborted) return;
     const bytes =
       pages.reduce((n, p) => n + p.html.length * 2, 0) +
@@ -349,6 +393,8 @@ export class LayoutCache {
         entries,
         parts: this.parts,
         resources: [...this.resources],
+        // Remote references always re-parse. Domain lists stay in memory.
+        media: media && !this.resources.has(":remote") && !Object.keys(media.domains).length ? media : undefined,
       });
     } catch {
       this.stats.storage = "unavailable";

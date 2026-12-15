@@ -184,6 +184,7 @@ export function paintChart(
   id: string,
   edit: VisualPatch = {},
   labels?: string[],
+  preserveSource = false,
   boardPrimary?: "bullet",
 ) {
   const { head, rows, cols: c, numbers: num, unit, metrics, observations } = p;
@@ -444,7 +445,7 @@ export function paintChart(
             head[peer] +
             " " +
             rows[i][peer] +
-            (observations ? "" : " · 차이 " + fmt(val(i) - num[peer][i]) + unit[v]);
+            (preserveSource || observations ? "" : " · 차이 " + fmt(val(i) - num[peer][i]) + unit[v]);
         if (k === "funnel") {
           const t = (val(i) / hi) * 204,
             z = ((j < ids.length - 1 ? val(ids[j + 1]) : val(i)) / hi) * 204;
@@ -1666,18 +1667,22 @@ export function paintChart(
         ) + active;
     }
   }
-  if (observations && clipped) return "";
-  const measure = (col: number) => {
+  if ((preserveSource || observations) && clipped) return "";
+  const measure = (col: number, shared?: number) => {
     if (col < 0) return head[0];
     const h = head[col], u = unit[col];
-    if (!u) return h;
-    const named = observations
+    const title = shared == null ? h : h + " · " + head[shared];
+    if (!u) return title;
+    const named = preserveSource || observations
       ? ["(" + u + ")", "[" + u + "]", "（" + u + "）"].some((s) => h.trimEnd().endsWith(s))
       : h.includes(u);
-    return named ? h : h + " (" + u + ")";
+    return named ? title : title + " (" + u + ")";
   };
+  const shared = preserveSource && !observations
+    ? k === "bullet" ? c.target : k === "slope" || k === "dumbbell" ? c.before : undefined
+    : undefined;
   const companion = k === "bullet" ? c.target : k === "skyline" ? c.total : undefined;
-  const title = chartNames[k] + " · " + measure(v) +
+  const title = chartNames[k] + " · " + measure(v, shared) +
     (observations && companion != null ? " · " + measure(companion) : "");
   return (
     '<figure class="chart viz" data-viz="ztd:' +

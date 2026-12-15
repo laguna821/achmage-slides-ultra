@@ -1,6 +1,13 @@
+import {authoredContrasts} from "../../studies/reading/excerpt";
+import {arm as variant,cjk} from "../../studies/document/ownership";
 import {videoImage,videoLinks,type Clip} from "../v5/videoLinks";
 import { prepareCallouts } from "../v5/callouts";
 import { loadResources,medium,type Medium } from "../v4/media";
+import { mediaAsset, type MediaAsset } from "../v6/media";
+import { meaningArm, controlReading } from "../v6/experiment";
+import { checkAxes } from "../v6/resolve";
+import { bindFootprints, reconcileDocument } from "../v6/triangulation";
+import { analyzeDocument } from "../v6/document";
 import { analyzeGroups,structure,type DocumentGraph } from "../v4/graph";
 import { calloutFrame } from "../v4/contextFrame";
 import {
@@ -26,18 +33,23 @@ import {
   type SourceNode,
 } from "../v3/semantic";
 export type Block = {
+  readWithNext?:number;
+  restricted?:boolean;
+  superseded?:boolean;
   node?: SemanticNode;
   clips?: Clip[];
   onlyClip?: boolean;
   media?:Medium[];
-  semantics?: { graph?:DocumentGraph; spans: SemanticSpan[]; relations: RelationEvidence[] };
+  semantics?: { triangulation?:import("../v6/evidenceGraph").ResolutionTrace[]; frames?:import("../v6/clauses").ClauseFrame[]; graph?:DocumentGraph; spans: SemanticSpan[]; relations: RelationEvidence[] };
 } & (
   | { kind: "flow"; html: string }
   | { kind: "list"; items: string[]; start: number | null; branches?: Branch[] }
-  | { kind: "table"; head: string[]; rows: string[][] }
+  | { kind: "table"; head: string[]; rows: string[][]; tablePolicy?:boolean; tableProtected?:boolean; tableAssertion?:string; verifiedSeries?:import("../../studies/reading/claim").License[] }
   | { kind: "code"; lang: string; text: string }
 );
 export interface Group {
+  lineage?:string; localSource?:string;
+  document?:import('../v6/document').DocumentSection;
   name: string;
   heading: string;
   blocks: Block[];
@@ -78,6 +90,7 @@ export async function parseNote(
   titleOrigin?: "file" | "explicit",
   signal?:AbortSignal,
   defer?: (rest:Promise<void>)=>void,
+  media?: MediaAsset[],
 ): Promise<Group[]> {
   const md = new MarkdownIt({
     html: false,
@@ -158,7 +171,7 @@ export async function parseNote(
       offset === 0 && /^[\w가-힣-]+\s*:/m.test(m) ? "" : m,
   );
   const modern = s.layoutEngine !== "v2";
-  if (modern) preserveCells(md);
+  if (modern) preserveCells(md); if(modern&&variant(s)!=="A"&&variant(s)!=="B")cjk(md);
   const tokens = md.parse(body, {});
   const spans = modern ? sourceMap(source, body, tokens) : undefined;
   const videos=new Map<number,ReturnType<typeof videoLinks>>();
@@ -174,8 +187,15 @@ export async function parseNote(
     }
   }
   const allImages=tokens.flatMap(t=>t.children?.filter(c=>c.type==="image"&&!videoImages.has(c))??[]);
-  const keys=new Set([...allImages.map(t=>t.attrGet("src")??""),...posters]);
-  const images=await loadResources(vault,sourcePath,[...keys],signal,s.externalImages!==false);
+  const imageKeys = new Set(allImages.map(t=>t.attrGet("src")??""));
+  const keys = new Set([...imageKeys, ...posters]);
+  const dispositions = new Map<string, "cached" | "blocked">();
+  const images=await loadResources(vault,sourcePath,[...keys],signal,s.externalImages!==false,dispositions);
+  if (media) {
+    for (const [sources, poster] of [[imageKeys, false], [posters, true]] as const)
+      for (const key of sources)
+        media.push(mediaAsset(key, poster, images.get(key)?.uri, dispositions.get(key)));
+  }
   for(const found of videos.values())for(const c of found.clips)c.poster=images.get(videoImage(c.id))?.uri;
   const descriptor=(t:typeof tokens[number])=>{
    const key=t.attrGet("src")??"",value=images.get(key);
@@ -309,6 +329,7 @@ export async function parseNote(
               relations: quote || blocked ? [] : relations(raw, units),
             };
           }
+          if (quote || blocked) b.restricted=true;
           b.node = classify(b, span, raw, plain);
           if(b.media?.length&&b.kind==="flow"&&!tokens.slice(i,end).some(t=>t.children?.some(c=>c.type!=="image"&&c.content.trim())))b.node.role="figure";
           if (b.semantics && b.kind !== "table")
@@ -476,11 +497,19 @@ export async function parseNote(
     // document can be classified while the renderer measures that page.
     // All other consumers, including parseNote callers, see a joined graph.
     const complete = async (target: Group[]) => {
-      await analyzeGroups(groups,signal);
+      const joins=await analyzeGroups(groups,signal,source,meaningArm(s));
+      if(!controlReading(s))checkAxes(groups,source);
       signal?.throwIfAborted();
       for(const g of groups)for(const b of g.blocks)
         b.semantics?.relations.forEach(inspectable);
+      // A deferred title has no claims but still owns document index 0.
+      // References and destinations must use the same coordinates on both paths.
+      analyzeDocument(groups,plain,meaningArm(s)==="D");
+      if(joins)reconcileDocument(groups,joins);
       await connect(target,source);
+      if(variant(s)==="E"&&!controlReading(s))authoredContrasts(target,source);
+      if(meaningArm(s)==="D")bindFootprints(target);
+
     };
     if(defer && groups.length>1 && groups[0].blocks.length===0){
       // The opening has no nodes, but its duplicate flag is needed before
