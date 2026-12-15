@@ -24,7 +24,7 @@ const SCHEMA = {
   measurement: 6,
   grammar: 29,
   typography: 8,
-  atlas: 5,
+  atlas: 6,
   fonts: 2,
   themes: 3,
 };

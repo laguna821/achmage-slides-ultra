@@ -1410,7 +1410,7 @@ export async function paginate(
             !held &&
             !panel
           ) {
-            const figs = prepared?.candidates ?? [];
+            const figs = prepared?.board?.candidates ?? prepared?.candidates ?? [];
             const ref = prepared?.entry;
             const tab = markup(0, b.rows.length);
             const adjacent =
@@ -1564,7 +1564,7 @@ export async function paginate(
                     use,
                     why: [
                       cards ? "목록과 원표" : "원표",
-                      ...(prepared?.why.slice(0, use) ?? []),
+                      ...((prepared?.board ?? prepared)?.why.slice(0, use) ?? []),
                       diagram ? "인접 도식" : "",
                     ]
                       .filter(Boolean)

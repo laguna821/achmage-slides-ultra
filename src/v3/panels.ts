@@ -1,5 +1,7 @@
 import { place } from "./geography";
+import { seriesNames } from "./domain";
 import {
+  analyzeTable,
   chartNames,
   summaryRow,
   roles,
@@ -39,7 +41,7 @@ function readable(p: DataProfile, k: ChartKind) {
     return (
       n <= 450 &&
       groups(c.label ?? c.group) <= 14 &&
-      groups(c.time) <= (k === "calendar" ? 370 : 80)
+      (p.observations?.times.length ?? groups(c.time)) <= (k === "calendar" ? 370 : 80)
     );
   if (["box", "ridgeline", "beeswarm"].includes(k))
     return n <= 800 && groups(c.group ?? c.label) <= 12;
@@ -75,10 +77,12 @@ export async function prepareCharts(
   const head = b.head.map(plain),
     rows = b.rows.map((r) => r.map(plain));
   const json = JSON.stringify({ kind: b.kind, head: b.head, rows: b.rows });
-  const initial = legacy ? undefined : profile(head, rows, undefined, place);
+  const analysis = legacy ? undefined : analyzeTable(head, rows, undefined, place);
+  const initial = analysis?.current;
   const originalBar = chart(b.head, b.rows, id);
   if (
     !initial &&
+    analysis?.originalColumn == null &&
     !originalBar &&
     (!head.length ||
       !rows.length ||
@@ -93,8 +97,9 @@ export async function prepareCharts(
     initial?.cols.group ??
     initial?.cols.time ??
     0;
+  const originalColumn = analysis?.originalColumn ?? 0;
   const entry = await book.add(
-    { family: "bar", labels: rows.map((r) => r[label]) },
+    { family: "bar", labels: rows.map((r) => r[originalColumn]) },
     context,
     json,
     page,
@@ -103,17 +108,21 @@ export async function prepareCharts(
   const p = patch.channels
     ? profile(head, rows, patch.channels, place)
     : initial;
-  if (patch.channels && p) {
+  let chartLabels = entry.current.labels;
+  if (p && (patch.channels || label !== originalColumn)) {
     // Rebind unedited names to the chosen channel. Explicit row edits take
     // precedence, including when the user changes both in the same action.
     const c = p.cols;
     const column = c.label ?? c.region ?? c.group ?? c.time ?? 0;
     const edited = patch.labels;
-    entry.current.labels = rows.map((row, i) =>
+    chartLabels = rows.map((row, i) =>
       edited?.length === rows.length && edited[i] !== entry.original.labels[i]
         ? edited[i]
         : row[column],
     );
+    // Until the user selects channels, keep the editor's stored defaults
+    // stable across saves. A newly available chart uses its own source names.
+    if (patch.channels) entry.current.labels = chartLabels;
   }
   const valid = p?.candidates.filter((c) => readable(p, c.kind)) ?? [];
   if (!legacy)
@@ -133,9 +142,10 @@ export async function prepareCharts(
   const candidates: string[] = [],
     why: string[] = [],
     tasks = new Set<string>();
+  let board: { primary: "bullet"; candidates: string[]; why: string[] } | undefined;
   const count = density === "dense" ? 3 : density === "sparse" ? 1 : 2;
   const standard = () =>
-    chart(b.head, b.rows, id, entry.current.labels).replace(
+    chart(b.head, b.rows, id, chartLabels).replace(
       "<figure ",
       "<figure" + tag + " ",
     );
@@ -151,6 +161,7 @@ export async function prepareCharts(
     if (
       !legacy &&
       p &&
+      (!p.observations || seriesNames(p.observations, chartLabels)) &&
       (!patch.kind || valid.some((z) => z.kind === patch.kind))
     ) {
       for (const option of valid.slice(0, 64)) {
@@ -168,16 +179,22 @@ export async function prepareCharts(
           !patch.channels;
         const html = simple
           ? standard()
-          : paintChart(p, option.kind, id, patch, entry.current.labels).replace(
+          : paintChart(p, option.kind, id, patch, chartLabels, board?.primary).replace(
               "<figure ",
               "<figure" + tag + " ",
             );
-        if (/(?:NaN|Infinity)(?:[, "])/.test(html) || html.length > 1700000)
+        if (!html || /(?:NaN|Infinity)(?:[, "])/.test(html) || html.length > 1700000)
           continue;
-        candidates.push(html);
-        why.push(chartNames[option.kind] + " · " + option.reason);
+        const views = board ?? { candidates, why };
+        views.candidates.push(html);
+        views.why.push(chartNames[option.kind] + " · " + option.reason);
         tasks.add(option.task);
-        if (candidates.length === count) break;
+        if (views.candidates.length === count) break;
+        // The measured board takes a prefix alongside the original table.
+        // Keep its extra views out of every standalone and split-page path.
+        if (p.observations && !patch.kind && !patch.channels &&
+            candidates.length === 1 && option.kind === "bullet")
+          board = { primary: option.kind, candidates: [...candidates], why: [...why] };
       }
     }
     if (!candidates.length && originalBar && !patch.kind && !patch.channels) {
@@ -185,7 +202,7 @@ export async function prepareCharts(
       why.push("2열 수치 표 · 원표와 막대");
     }
   }
-  return { entry, tag, candidates, why, summary, considered: p?.candidates.length ?? 0 };
+  return { entry, tag, candidates, why, board, summary, considered: p?.candidates.length ?? 0 };
 }
 export function panelHtml(charts: string[]) {
   return charts.length === 1

@@ -1,4 +1,5 @@
 import { escape } from "../v2/source";
+import { axisTicks, markLabel, represented, seriesMeasures, timeAxis } from "./domain";
 import {
   chartNames,
   pointAxes,
@@ -10,9 +11,12 @@ import {
 import { geography, place, region } from "./geography";
 const tau = 2 * Math.PI,
   round = (x: number) => Math.round(x * 100) / 100;
+// Compare squared distances in SVG hundredths so tangency is exact.
+const insideRadius = (dx: number, dy: number, radius: number) =>
+  Math.round(dx * 100) ** 2 + Math.round(dy * 100) ** 2 < (radius * 100) ** 2;
 const fmt = (n: number) =>
   new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 3 }).format(n);
-const short = (s: string, n = 11) =>
+const shorten = (s: string, n = 11) =>
   Array.from(s).length > n
     ? Array.from(s)
         .slice(0, n - 1)
@@ -144,17 +148,55 @@ const seg = (x: number, y: number, u: number, v: number, c = line, w = 2) =>
   );
 const poly = (ps: number[][]) =>
   "M" + ps.map((p) => p.map(round).join(" ")).join("L");
+// Position and identity stay on the owning mark. The legend and every
+// point use the same shape even in monochrome or when colors repeat.
+function seriesMark(index: number, x: number, y: number, r: number, fill: string) {
+  if (index === 0) return dot(x, y, r, fill);
+  if (index === 1) return rect(x - r, y - r, r * 2, r * 2, fill, 1);
+  const d = r * 1.12;
+  if (index === 2)
+    return path(poly([[x,y-d],[x+d,y],[x,y+d],[x-d,y]])+"Z",fill);
+  if (index === 3 || index === 4) {
+    const side = index === 3 ? d : -d;
+    return path(poly([[x,y-side],[x+d,y+side*.8],[x-d,y+side*.8]])+"Z",fill);
+  }
+  const a = d * .35;
+  const cross = [[-a,-d],[a,-d],[a,-a],[d,-a],[d,a],[a,a],[a,d],[-a,d],[-a,a],[-d,a],[-d,-a],[-a,-a]];
+  const points = cross.map(([i,j]) => index === 5
+    ? [x+i,y+j]
+    : [x+(i-j)*Math.SQRT1_2,y+(i+j)*Math.SQRT1_2]);
+  return path(poly(points)+"Z",fill);
+}
+// Tied observations keep distinct row targets at the same coordinate.
+// Paint the sectors above all paths so a later line cannot mask a peer.
+function sharedPoint(x: number, y: number, n: number, index: number, fill: string) {
+  const end = (k: number) => {
+    const a = (2 * Math.PI * (k % n)) / n;
+    return round(x + 8 * Math.sin(a)) + "," + round(y - 8 * Math.cos(a));
+  };
+  const d = "M" + round(x) + "," + round(y) + "L" + end(index) +
+    "A8,8 0 0 1 " + end(index + 1) + "Z";
+  return path(d, fill, paper, 1);
+}
 export function paintChart(
   p: DataProfile,
   k: ChartKind,
   id: string,
   edit: VisualPatch = {},
   labels?: string[],
+  boardPrimary?: "bullet",
 ) {
-  const { head, rows, cols: c, numbers: num, unit, metrics } = p;
+  const { head, rows, cols: c, numbers: num, unit, metrics, observations } = p;
+  if (observations && !seriesMeasures(p, k, edit.kind === k, boardPrimary)) return "";
+  let clipped = false;
+  const short = (s: string, n = 11) => {
+    const shown = shorten(s, n);
+    if (shown !== s) clipped = true;
+    return shown;
+  };
   const n = rows.length,
     all = rows.map((_, i) => i),
-    v = k === "candlestick" ? c.close! : (c.value ?? c.rank ?? c.close ?? -1),
+    v = k === "bump" ? c.rank! : k === "candlestick" ? c.close! : (c.value ?? c.rank ?? c.close ?? -1),
     values = num[v] ?? [],
     val = (i: number) => values[i],
     label = c.label ?? c.region ?? c.group ?? c.time ?? 0;
@@ -370,13 +412,15 @@ export function paintChart(
   } else if (
     ["bar", "lollipop", "bullet", "dumbbell", "funnel", "barRace"].includes(k)
   ) {
-    const frames =
-      k === "barRace"
-        ? groups(all, at).sort(
+    const frames: [string, number[]][] =
+      k !== "barRace"
+        ? [["", all]]
+        : observations
+          ? observations.times.map((t, i) => [t, observations.per[i].slice()])
+          : groups(all, at).sort(
             ([x], [y]) => dateKey(x) - dateKey(y) || +x - +y || 0,
-          )
-        : [["", all] as [string, number[]]];
-    const peer = c.before ?? c.target,
+          );
+    const peer = k === "bullet" ? c.target : k === "dumbbell" ? c.before : undefined,
       domain = range([...values, ...(peer != null ? num[peer] : [])], true);
     for (const [fi, [frame, ids]] of frames.entries()) {
       if (k === "barRace") ids.sort((u, w) => val(w) - val(u) || u - w);
@@ -400,9 +444,7 @@ export function paintChart(
             head[peer] +
             " " +
             rows[i][peer] +
-            " · 차이 " +
-            fmt(val(i) - num[peer][i]) +
-            unit[v];
+            (observations ? "" : " · 차이 " + fmt(val(i) - num[peer][i]) + unit[v]);
         if (k === "funnel") {
           const t = (val(i) / hi) * 204,
             z = ((j < ids.length - 1 ? val(ids[j + 1]) : val(i)) / hi) * 204;
@@ -424,9 +466,24 @@ export function paintChart(
             seg(x2, y, x, y, key, 5) +
             (peer == null ? "" : dot(x2, y, 10, key)) +
             dot(x, y, 11, a);
+        } else if (k === "bullet") {
+          const fill = edit.focus == null
+            ? "color-mix(in srgb,var(--accent) 75%,var(--ink))"
+            : paint(i);
+          // Keep the round caps inside this row and the bar endpoint visible
+          // through the center of the target, even when the two values coincide.
+          const halo = 9,
+            cap = halo / 2,
+            reach = Math.min(th * 0.89, h / 2 - cap - 1),
+            gap = th * 0.1 + cap,
+            marker = poly([[x2, y - reach], [x2, y - gap]]) +
+              poly([[x2, y + gap], [x2, y + reach]]);
+          s +=
+            rect(190, y - th * 0.77, 470, th * 1.54, line, 2) +
+            rect(Math.min(x, b), y - th / 2, Math.abs(round(x) - round(b)), th, fill) +
+            path(marker, "none", paper, halo) +
+            path(marker, "none", key, 5);
         } else {
-          if (k === "bullet")
-            s += rect(190, y - th * 0.77, 470, th * 1.54, line, 2);
           s += rect(
             Math.min(x, b),
             y - th / 2,
@@ -435,11 +492,16 @@ export function paintChart(
             frame ? color(distinct(all.map(item)).indexOf(item(i))) : paint(i),
             5,
           );
-          if (k === "bullet")
-            s += seg(x2, y - th * 0.89, x2, y + th * 0.89, key, 5);
         }
-        s +=
-          txt(
+        if (observations) {
+          const box = markLabel(name(i), frame ? "" : at(i), h);
+          if (!box) return "";
+          for (const [line, text] of box.lines.entries()) {
+            const offset = (line - (box.lines.length - 1) / 2) * 1.12;
+            s += txt(168, y + (0.33 + offset) * box.size, text, "end", box.size);
+          }
+        } else {
+          s += txt(
             168,
             y + 7,
             short(
@@ -448,7 +510,9 @@ export function paintChart(
             ),
             "end",
             Math.min(22, h * 0.62),
-          ) + txt(779, y + 7, short(raw(i), 9), "end", Math.min(22, h * 0.62));
+          );
+        }
+        s += txt(779, y + 7, short(raw(i), 9), "end", Math.min(22, h * 0.62));
         part += mark(
           i,
           s,
@@ -466,7 +530,7 @@ export function paintChart(
                     ? "tip"
                     : "grow",
           title,
-          frame ? name(i) : "",
+          observations ? item(i) : frame ? name(i) : "",
         );
       }
       out += frame
@@ -537,18 +601,20 @@ export function paintChart(
     const dual = k === "slope" && c.before != null;
     const times = dual
       ? [head[c.before!], head[v]]
-      : distinct(all.map(at)).sort(
+      : observations?.times ?? distinct(all.map(at)).sort(
           (a, b) => dateKey(a) - dateKey(b) || +a - +b || 0,
         );
     const series = dual
       ? all.map((i) => [rows[i][label], [i, i]] as [string, number[]])
-      : groups(all, item);
-    const index = k === "bump" ? c.rank! : v;
-    const per = times.map((_, j) =>
+      : observations?.series ?? groups(all, item);
+    const per = observations?.per ?? times.map((_, j) =>
       series.map(([, ids]) => ids.find((i) => at(i) === times[j]) ?? ids[j]),
     );
     const stacked = k === "stream" || k === "area",
       small = k === "sparkTable" || k === "horizon";
+    if (series.length > 7 && (k === "line" || k === "slope" || k === "bump")) return "";
+    const explicitKeys = series.length > 1 && series.length <= 7 &&
+      (k === "line" || k === "slope" || k === "bump");
     const limits = per.map((ids) => sum(ids.map((i) => val(i))));
     const domain = stacked
       ? [...limits, 0]
@@ -558,16 +624,86 @@ export function paintChart(
           ? [...num[c.before!], ...values]
           : k === "skyline"
             ? [0, ...num[c.total!]]
-            : num[index];
+            : values;
     const yScale = scale(domain);
+    // A shared mark asserts equality. Distinct measurements need two
+    // non-overlapping 8px footprints at their actual rendered positions.
+    const radii: number[] = times.map(() => 7);
+    const columns: { y: number; sector: boolean }[][] = [];
+    const keyRadius = 8, sectorRadius = 8.5;
+    const fieldAt = (j: number) => dual && !j ? c.before! : v;
+    const plotted = (i: number, j: number) => num[fieldAt(j)][i];
+    if (explicitKeys) {
+      for (const [j, ids] of per.entries()) {
+        // Local sector order cannot distinguish two tied sets in one
+        // column. One set can be inferred from the remaining legend keys.
+        const counts = new Map<number, number>();
+        for (const i of ids) {
+          const value = plotted(i, j);
+          if (!represented(rows[i][fieldAt(j)], value)) return "";
+          counts.set(value, (counts.get(value) ?? 0) + 1);
+        }
+        if ([...counts.values()].filter((n) => n > 1).length > 1) return "";
+        // Sector outlines extend half a pixel beyond their fill.
+        const levels = [...counts].map(([v, count]) => ({
+          y: round(k === "bump" ? 407 - yScale(v) : yScale(v)),
+          sector: count > 1,
+        })).sort((a, b) => a.y - b.y);
+        columns.push(levels);
+        for (let i = 1; i < levels.length; i++) {
+          const gap = round(levels[i].y - levels[i - 1].y);
+          if (gap >= keyRadius + (counts.size < ids.length ? sectorRadius : keyRadius)) continue;
+          // Paired endpoints can share a smaller key if each printed
+          // outline still fits. Never shrink a sector or a time-series key.
+          if (!dual || counts.size !== ids.length || gap < 11.25) return "";
+          radii[j] = 5;
+        }
+      }
+    }
     const yMin = Math.min(...domain),
       yMax = Math.max(...domain);
     const axisValue = (n: number) =>
       Math.abs(n) > 99999 ? n.toExponential(1) : fmt(n);
-    const pad = small ? 160 : 84,
-      right = small ? 638 : 746,
+    const needsTicks = observations && !small && k !== "stream";
+    const ticks = needsTicks ? axisTicks(yMin, yMax)?.map((label, i) => {
+      if (k !== "bump") return label;
+      const rank = yMin + ((yMax - yMin) * i) / 4;
+      return Number.isInteger(rank) ? String(rank) : "";
+    }) : undefined;
+    if (needsTicks && !ticks) return "";
+    if (observations && !small && !explicitKeys && series.length > colors.length) return "";
+    const barWidth = Math.min(52, 450 / times.length);
+    const markWidth = k === "skyline" ? barWidth : k === "horizon" ? 12 : small ? 8 : 14;
+    const left = small ? 160 : ticks ? Math.max(84, 20 + 11 * Math.max(...ticks.map((s) => s.length))) : 84;
+    const edge = small ? 638 : 746;
+    // The first bar extends half a group to the left of its date coordinate.
+    const inset = k === "skyline" ? barWidth / 2 : 0;
+    // For keyed series fit the date labels first, then test the actual
+    // printed centers below. Other charts retain their fixed mark widths.
+    const axis = observations && timeAxis(observations, left + inset, edge, explicitKeys ? 0 : markWidth);
+    if (observations && !axis) return "";
+    const pad = axis ? axis.left - inset : left,
+      right = axis?.right ?? edge,
       xAt = (j: number) =>
-        pad + ((right - pad) * j) / Math.max(1, times.length - 1);
+        axis?.x[j] ?? pad + ((right - pad) * j) / Math.max(1, times.length - 1);
+    // Compare only neighboring columns. A sector at another height does
+    // not widen every key in its column.
+    for (let j = 1; j < columns.length; j++) {
+      const dx = round(round(xAt(j)) - round(xAt(j - 1)));
+      if (dx < 2 * keyRadius) return "";
+      if (dx >= 2 * sectorRadius) continue;
+      for (const a of columns[j - 1])
+        for (const b of columns[j]) {
+          if (!a.sector && !b.sector) continue;
+          const dy = Math.abs(a.y - b.y);
+          // A normal key may have corners. Test the closest point of
+          // its occupied box against the circular sector outline.
+          const overlap = a.sector && b.sector
+            ? insideRadius(dx, dy, 2 * sectorRadius)
+            : insideRadius(dx - keyRadius, Math.max(0, dy - keyRadius), sectorRadius);
+          if (overlap) return "";
+        }
+    }
     if (!small) {
       if (k === "stream") grid();
       else
@@ -580,15 +716,17 @@ export function paintChart(
               ? 407 - yScale(value)
               : yScale(value);
           out += seg(pad, y, right, y, line, 1.5);
-          if (k !== "bump" || Number.isInteger(value))
-            out += txt(pad - 12, y + 6, axisValue(value), "end", 16);
+          if (k !== "bump" || Number.isInteger(value)) {
+            const label = ticks?.[i] ?? axisValue(value);
+            out += txt(pad - 12, y + 6, label, "end", 16);
+          }
         }
       if (series.length > 1 && series.length <= 7)
         for (const [gi, [title, ids]] of series.entries()) {
-          const width = 666 / series.length,
+          const width = (observations ? right - pad : 666) / series.length,
             x = pad + width * gi;
           out +=
-            dot(x, 13, 6, color(gi)) +
+            seriesMark(explicitKeys ? gi : 0, x, 13, 6, color(gi)) +
             txt(
               x + 13,
               19,
@@ -600,9 +738,9 @@ export function paintChart(
     }
     for (const [j, time] of times.entries())
       if (j === 0 || j === times.length - 1 || times.length < 7)
-        out += txt(xAt(j), 402, short(time, 10), "middle", 18);
+        out += txt(xAt(j), 402, observations ? time : short(time, 10), "middle", 18);
     if (k === "candlestick" || k === "skyline") {
-      const width = Math.min(52, 450 / times.length);
+      const width = barWidth;
       for (const [j, ids] of per.entries())
         for (const [gi, i] of ids.entries()) {
           const x = xAt(j) + ((gi - (ids.length - 1) / 2) * width) / ids.length,
@@ -632,17 +770,19 @@ export function paintChart(
             out += mark(
               i,
               rect(x - w / 2, t, w, 360 - t, line) +
-                rect(x - w * 0.35, y, w * 0.7, 360 - y, a),
+                rect(x - w * 0.35, y, w * 0.7, 360 - y, observations ? color(gi) : a),
               x,
               y,
               "front",
-              name(i) + " · " + raw(i) + " / " + rows[i][c.total!],
+              name(i) + (observations ? " · " + at(i) : "") + " · " + raw(i) + " / " + rows[i][c.total!],
+              observations ? item(i) : undefined,
             );
           }
         }
     } else {
-      const maxSum = limits.reduce((z, u) => Math.max(z, u), 1),
+      const maxSum = limits.reduce((z, u) => Math.max(z, u), observations ? 0 : 1),
         cum = times.map(() => 0);
+      let top = "";
       for (const [gi, [groupKey, ids]] of series.entries()) {
         const labelName = caption(groupKey, ids);
         const h = 326 / series.length,
@@ -651,7 +791,7 @@ export function paintChart(
         const below: number[][] = [];
         const coords = per.map((items, j) => {
           const i = items[gi],
-            z = dual && !j ? num[c.before!][i] : num[index][i],
+            z = plotted(i, j),
             x = xAt(j);
           let y = yScale(z);
           if (k === "bump") y = 407 - y;
@@ -715,19 +855,22 @@ export function paintChart(
             coords[0][0],
             coords[0][1],
             stacked ? "band" : "draw",
-            labelName || head[index],
+            labelName || head[v],
             groupKey,
           );
         }
         for (const [j, [x, y]] of coords.entries()) {
           const i = per[j][gi],
-            field = dual && !j ? c.before! : index;
+            field = dual && !j ? c.before! : v;
           const last = j === times.length - 1;
-          const point =
-            k === "horizon"
+          const ties = explicitKeys
+            ? per[j].filter((row) => plotted(row, j) === plotted(i, j)) : [];
+          const point = ties.length > 1
+            ? sharedPoint(x, y, ties.length, ties.indexOf(i), fill)
+            : k === "horizon"
               ? rect(x - 6, base - h, 12, h, "transparent")
-              : dot(x, y, small ? 4 : 7, fill);
-          out += mark(
+              : seriesMark(explicitKeys ? gi : 0, x, y, small ? 4 : radii[j], fill);
+          const marker = mark(
             i,
             point +
               (!small && !stacked && series.length === 1 && (j === 0 || last)
@@ -738,7 +881,7 @@ export function paintChart(
             k === "slope" ? "tilt" : k === "bump" ? "rank" : "cross",
             [
               groupKey ? name(i) : labelName,
-              times[j],
+              observations ? at(i) : times[j],
               head[field],
               rows[i][field],
             ]
@@ -747,8 +890,11 @@ export function paintChart(
             groupKey,
             field,
           );
+          if (explicitKeys) top += marker;
+          else out += marker;
         }
       }
+      out += top;
     }
   } else if (
     k === "heatmap" ||
@@ -1520,11 +1666,19 @@ export function paintChart(
         ) + active;
     }
   }
-  const title =
-    chartNames[k] +
-    " · " +
-    (v < 0 ? head[0] : head[v]) +
-    (unit[v] && !head[v].includes(unit[v]) ? " (" + unit[v] + ")" : "");
+  if (observations && clipped) return "";
+  const measure = (col: number) => {
+    if (col < 0) return head[0];
+    const h = head[col], u = unit[col];
+    if (!u) return h;
+    const named = observations
+      ? ["(" + u + ")", "[" + u + "]", "（" + u + "）"].some((s) => h.trimEnd().endsWith(s))
+      : h.includes(u);
+    return named ? h : h + " (" + u + ")";
+  };
+  const companion = k === "bullet" ? c.target : k === "skyline" ? c.total : undefined;
+  const title = chartNames[k] + " · " + measure(v) +
+    (observations && companion != null ? " · " + measure(companion) : "");
   return (
     '<figure class="chart viz" data-viz="ztd:' +
     k +

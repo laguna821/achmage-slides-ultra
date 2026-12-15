@@ -79,6 +79,71 @@
 | R-072 | `clause-argument-proof` | 문서 좌표 기반 절·논항 판정과 신규 독립 검증 | complete | 2026-12-15 | 2027-03-14 | [open](reports/R-072.md) |
 | R-073 | `document-discourse-dependencies` | 담화와 정정이 원문 소유권 및 캐시에 미치는 영향 | complete | 2026-12-15 | 2027-03-14 | [open](reports/R-073.md) |
 | R-074 | `measured-layout-and-delivery` | 조판 후보의 실측·페이지 경계와 네트워크 내역 | complete | 2026-12-15 | 2027-03-14 | [open](reports/R-074.md) |
+| R-075 | `independent-readings-triangulation` | 독립적인 관측과 의미 귀속의 교차 검증 | complete | 2026-12-15 | 2027-03-14 | [open](reports/R-075.md) |
+| R-076 | `parallel-spatial-frontier` | 독해 목적과 공간·타이포그래피·발표 흐름의 공동 해 | complete | 2026-12-15 | 2027-03-14 | [open](reports/R-076.md) |
+| R-077 | `blind-two-factor-attribution` | 해석과 조판의 교차 시험 및 독립 판독 | complete | 2026-12-15 | 2027-03-14 | [open](reports/R-077.md) |
+| R-078 | `source-material-diagnostics` | 유형별 병렬 수집과 원문 근거 진단 | complete | 2026-12-15 | 2027-03-14 | [open](reports/R-078.md) |
+| R-079 | `observation-roles-and-ellipsis` | 관측 귀속과 공통 논항 복원 | complete | 2026-12-15 | 2027-03-15 | [open](reports/R-079.md) |
+| R-080 | `joint-scope-candidate-domains` | 복수 관측과 비교 범위 공동 판정 | complete | 2026-12-15 | 2027-03-15 | [open](reports/R-080.md) |
+| R-081 | `light-measurement-ownership` | 경량 수치 귀속과 원문 구조 조판 | complete | 2026-12-15 | 2027-03-15 | [open](reports/R-081.md) |
+| R-082 | `operand-grid-page-ownership` | 관측 단위 경계·표의 머리행 경로·조판 대안 공동 실측 | complete | 2026-12-15 | 2027-03-15 | [open](reports/R-082.md) |
+| R-083 | `event-scope-ownership` | 측정 사건 단위의 지표 공유와 선택적 도식 조판 | complete | 2026-12-15 | 2027-03-15 | [open](reports/R-083.md) |
+| R-084 | `language-document-ownership` | 구문 후보와 원문 소속을 지키는 문서 조판 | complete | 2026-12-15 | 2027-03-15 | [open](reports/R-084.md) |
+| R-085 | `heterogeneous-section-composition` | 혼합 문서의 소속 보존과 복합 조판 | complete | 2026-12-15 | 2027-03-15 | [open](reports/R-085.md) |
+| R-086 | `reader-visible-bottleneck` | 독자가 보는 비교와 최초 손실의 분리 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-086.md) |
+| R-087 | `outline-without-inference` | 소속과 주장의 서로 다른 권한 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-087.md) |
+| R-088 | `presentation-claim-authorization` | 원문 출현과 허용된 도식 필드 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-088.md) |
+| R-089 | `reading-surface-composition` | 혼합 재료와 비대칭 공간의 공동 선택 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-089.md) |
+| R-090 | `section-search-budget` | 장표 흐름과 탐색 예산의 소유권 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-090.md) |
+| R-091 | `reader-task-crossover` | 독해 과제와 사용자의 필수 조작 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-091.md) |
+| R-092 | `version-neutral-screen-evaluation` | 동일 화면 비교와 공개 판정의 분리 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-092.md) |
+| R-093 | `screen-lifetime` | 576조합의 실측과 시험기 누적 지연 분리 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-093.md) |
+| R-094 | `quantity-ownership` | 수치 표지부터 출판까지 보존하는 경계 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-094.md) |
+| R-095 | `carry-ownership` | 화면에 남은 소제목과 누락된 편집 좌표 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-095.md) |
+| R-096 | `physical-reading-structure` | 읽기 흐름의 단위와 반복 장표의 실제 구조 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-096.md) |
+| R-097 | `stable-edit-identity` | 편집을 원문의 같은 발생 위치에만 적용하는 조건 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-097.md) |
+| R-098 | `approval-granularity` | 편집 권한과 원문 표시의 책임 범위 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-098.md) |
+| R-099 | `repeated-scope` | 반복 원표와 소유 범위 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-099.md) |
+| R-100 | `authored-diagram` | 문단과 명시 도식의 읽기 범위 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-100.md) |
+| R-101 | `evidence-display` | 알고 있는 근거가 발표 화면에서 사라지는 위치 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-101.md) |
+| R-102 | `quantity-phrase-envelope` | 수식구의 전체 범위와 표시 이름 분리 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-102.md) |
+| R-103 | `contrast-scope` | 비교 문장의 시각적 원문 대조 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-103.md) |
+| R-104 | `coordinate-inline-rows` | 생략된 격조사와 문장 속 표의 구별 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-104.md) |
+| R-105 | `document-entity-path` | 소속이 바뀐 동일 문장과 원문 좌표의 이중 검증 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-105.md) |
+| R-106 | `typed-cross-axis` | 표의 행·열과 수량 차원에서 근거 경로 복원 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-106.md) |
+| R-107 | `table-resolution-closure` | 자료 역할 미확정과 예전 차트 선택 경로의 충돌 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-107.md) |
+| R-108 | `verification-probe-lifecycle` | 검증기 접속 실패와 실제 화면 경계 실패를 분리 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-108.md) |
+| R-109 | `surface-carry-cost` | 장 사이 경계의 실제 비용과 소속을 분리 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-109.md) |
+| R-110 | `measurable-boundary-fairness` | 실측 자격과 원문 경계의 공동 탐색 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-110.md) |
+| R-111 | `rendered-domain-identities` | 같은 관측과 서로 다른 시각 눈금의 대응 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-111.md) |
+| R-112 | `portable-reader-contract` | 검증된 화면 판단을 독립적으로 검토할 수 있는 최소 변경 단위 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-112.md) |
+| R-113 | `structural-table-witness` | 원표의 구조·측정 표현·표현 허가를 각각 보존하는 독해 경로 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-113.md) |
+| R-114 | `sibling-scope-and-quantity` | 목록의 공통 상위 문맥을 보존하는 구조 설계 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-114.md) |
+| R-115 | `series-reading-without-color` | 색을 가려도 범례와 측정점을 대조할 수 있는가 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-115.md) |
+| R-116 | `list-scope-consumers` | 차트가 보류된 목록에서 우회 경로와 문맥 복원 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-116.md) |
+| R-117 | `title-line-fit` | 제목의 실측 폭과 단어 경계 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-117.md) |
+| R-118 | `incomplete-document-rights` | 미완성 원고의 표현 권한과 원문 경계 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-118.md) |
+| R-119 | `projected-tie-identity` | 화면 역판독과 동률 집합의 식별 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-119.md) |
+| R-120 | `time-versus-comparator` | 하나의 도식에서 비교하는 열의 권한 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-120.md) |
+| R-121 | `physical-unit-axis` | 표의 모서리 이름과 실제 차원 증명의 분리 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-121.md) |
+| R-122 | `caption-role-authority` | 표제의 내용과 방향 증명을 독립적으로 대조 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-122.md) |
+| R-123 | `axis-endpoint-observation` | 측정 근거를 그림과 공간까지 보존 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-123.md) |
+| R-124 | `register-layout` | 표와 차트 묶음의 지면 선택과 실제 독해 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-124.md) |
+| R-125 | `ratio-authority` | 기존 측정 사전 간의 표시 권한 통합 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-125.md) |
+| R-126 | `numeric-column-reference` | 표 열과 도형의 읽기 기준선 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-126.md) |
+| R-127 | `reading-surface-height` | 읽기 모드와 고정 페이지의 경계 계약 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-127.md) |
+| R-128 | `atomic-grid-consent` | 도형 묶음의 실패 경로와 고정 편집 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-128.md) |
+| R-129 | `comparison-materials` | 고정 시험본과 실제 독자 비교 자료의 동일성 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-129.md) |
+| R-130 | `frozen-screen-and-edit-fidelity` | 독립 후보 전환의 상한과 편집 재현 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-130.md) |
+| R-131 | `independent-action-evidence` | 문장에서 단계를 뽑을 권한과 표제 보전 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-131.md) |
+| R-132 | `anonymous-local-reading-replay` | 실제 문서의 묶음·여백과 판독 한계 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-132.md) |
+| R-133 | `crossed-design-and-display-audit` | 해석 실패와 화면 이상을 분리한 전수 확인 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-133.md) |
+| R-134 | `rights-of-embedded-clauses` | 원문 소속과 노드별 표현 권한 분리 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-134.md) |
+| R-135 | `lookup-column-and-frame-competition` | 한 장에 담을 표와 독해 과제의 적합성 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-135.md) |
+| R-136 | `source-label-and-clause-alignment` | 장면 경계와 문장 경계의 독립성 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-136.md) |
+| R-137 | `stored-channel-intent` | 기존 원표 편집의 기저 이름과 차트 표시 권한 분리 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-137.md) |
+| R-138 | `comparison-mark-contrast` | 비교 그래프에서 측정량과 목표선 역할의 식별 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-138.md) |
+| R-139 | `multi-view-evidence` | 전체 원표의 비교 의무와 보조 시각화의 역할 분리 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-139.md) |
 <!-- research-register:end -->
 
 자동 생성 구간은 직접 수정하지 않는다. 보고서 frontmatter를 수정한 뒤 `npm run research:sync`를 실행한다.
