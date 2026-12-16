@@ -1,0 +1,227 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import {build} from "esbuild";
+
+const data=JSON.parse(fs.readFileSync("scripts/selection-catalog.json","utf8"));
+const count=(obj,n,kind)=>assert.equal(Object.keys(obj??{}).length,n,kind);
+count(data.pieces,476,"all pieces, including those without a shape");
+count(data.templates,35,"slot layouts distinct from composition plans");
+count(data.routes,10,"deck routes");
+count(data.layouts,48,"recipes");
+count(data.dictionary,201,"dictionary");
+assert.equal(data.contracts.length,79);
+const facts=new Set(data.rules.flatMap(x=>x.terms.flat().map(t=>t[0])));
+assert.deepEqual(Object.keys(data.producers).sort(),[...facts].sort());
+for(const [name,source] of Object.entries(data.producers)){
+  assert.ok(["profile","reading","render","output","unavailable"].includes(source),name);
+}
+assert.equal(data.producers.thinBars,"render");
+assert.equal(data.producers.lineOverlap,"render");
+assert.equal(data.producers.staticOutput,"output");
+assert.equal(data.producers.times,"profile");
+assert.equal(data.producers.direction,"reading");
+for(const [id,r] of Object.entries(data.layouts)){
+  assert.ok(r.says&&r.useWhen&&r.avoid&&r.requires.length&&r.fallback,id);
+  assert.ok(["partial","unsupported","supported"].includes(r.support),id);
+  assert.equal(r.steps.filter(s=>s.role==="주인공").length,1,id);
+  for(const s of r.steps){
+    assert.ok(s.note&&s.required&&s.access&&data.pieces[s.piece],id+"."+s.slot);
+    assert.ok(data.templates[r.layout].slots.some(slot=>slot.name===s.slot),id);
+    for(const next of s.alternates)assert.ok(data.pieces[next],next);
+  }
+}
+for(const [k,t] of Object.entries(data.dictionary))assert.ok(t.support&&t.fallback,k);
+for(const p of Object.values(data.pieces))assert.ok(p.access&&p.support&&p.dataShape&&p.avoid&&p.useWhen,p.slug);
+for(const r of Object.values(data.routes)){
+  assert.equal(r.support,"reference-only");
+  for(const slide of r.slides){
+    assert.ok(slide.pieces.every(x=>data.pieces[x]));
+    assert.ok(slide.layouts.every(x=>data.templates[x]));
+    assert.ok(slide.recipes.every(x=>data.layouts[x]));
+  }
+}
+assert.match(data.layouts["gap-to-target"].note,/2칸/);
+assert.equal(data.layouts["segment-compare-multiples"].support,"partial");
+assert.equal(data.layouts["before-after-two-up"].support,"supported");
+assert.equal(data.layouts["oss-release-plan"].support,"unsupported");
+assert.equal(data.pieces["oss-echarts-bar"].access,"reference-only");
+assert.equal(data.layouts["segment-compare-multiples"].steps[0].role,"보조");
+assert.ok(data.layouts["segment-compare-multiples"].requires.includes("matching-period-sums"));
+console.log(JSON.stringify({recipes:48,slots:Object.values(data.layouts).flatMap(r=>r.steps).length,facts:facts.size,pieces:476,types:201,routes:10,layouts:35,bindings:79}));
+
+const script=await build({stdin:{resolveDir:process.cwd(),contents:[
+  'export {profile} from "./src/v3/profile"',
+  'export {chooseVisuals,facetSafe} from "./src/v3/selection"',
+  'export {paintChart} from "./src/v3/visual"',
+  'export {prepareCharts} from "./src/v3/panels"',
+  'export {FigureBook} from "./src/v2/edits"',
+  'export * from "./src/v3/decision"',
+  'export {rules} from "./src/v3/selectionIndex"'
+].join("\n")},bundle:true,format:"esm",write:false,platform:"node",footer:{js:"//# sourceURL=recipe-engine.js"},plugins:[{name:"host",setup(b){
+  b.onResolve({filter:/^obsidian$/},()=>({path:"host",namespace:"test"}));
+  b.onLoad({filter:/.*/,namespace:"test"},()=>({contents:"export class App{};export class PluginSettingTab{};export class Setting{};export class Notice{};export const normalizePath=x=>x;export class TFile{};export const requestUrl=()=>{throw Error('unexpected network')}"}));
+}}]});
+const api=await import("data:text/javascript;base64,"+Buffer.from(script.outputFiles[0].contents).toString("base64"));
+const decide=(head,rows,heading)=>{
+ const p=api.profile(head,rows,undefined,undefined,true);
+ assert.ok(p,head.join("/"));
+ const choices=api.chooseVisuals(p,p.candidates,heading,"combined");
+ assert.deepEqual(choices,api.chooseVisuals(p,[...p.candidates,...p.candidates].reverse(),heading,"combined"));
+ return [p,choices];
+};
+async function prepare(head,rows,heading,extra={}){
+ const book=new api.FigureBook({});
+ book.anchor="recipe";
+ return api.prepareCharts({kind:"table",head,rows,tablePolicy:true,...extra},"test",book,heading,0,"sparse",false,"combined");
+}
+const heading="두 구간 모두 감소한 지역은 어디인가";
+const series=[["서울",84,105,133],["부산",121,104,89],["대전",70,102,94],["제주",65,81,115]];
+const months=["2026-01","2026-02","2026-03"];
+const history=series.flatMap(([label,...values])=>[2,0,1].map(i=>[label,months[i],String(values[i])]));
+const head=["항목","월","신청(명)"];
+const [profile,partials]=decide(head,history,heading);
+assert.equal(partials.recipe,undefined,"a grid of trends has no verified total strip");
+assert.equal(partials.recipeCheck.status,"partial");
+assert.ok(partials.recipeCheck.missing.includes("matching-period-sums"));
+assert.ok(partials.recipeCheck.missing.includes("muted-total-strip"));
+const [,rates]=decide(["항목","월","전환율(%)"],history,heading);
+assert.ok(rates.recipeCheck.missing.includes("additive-measure"));
+const targets=[["서울","84","95"],["부산","121","120"],["대전","70","90"],["제주","65","80"]];
+const [,bullet]=decide(["항목","실적(명)","목표(명)"],targets,"목표와 실적");
+assert.equal(bullet.recipe,undefined,"a bullet does not prove monthly gaps and daily median");
+assert.equal(bullet.recipeCheck.status,"partial");
+assert.ok(bullet.recipeCheck.missing.includes("daily-median"));
+assert.ok(bullet.recipeCheck.missing.includes("monthly-gaps"));
+for(const [context,mode,names] of [
+ ["지역별 신청 추이","neutral",[]],
+ [heading,"all",["부산"]],
+ ["마지막 달에 감소한 지역은 어디인가","last",["부산","대전"]],
+ ["Which regions fell in the last month?","last",["부산","대전"]],
+ ["Which regions declined in both intervals?","all",["부산"]],
+ ["Which regions fell by more than 5% in the last month?","unknown",[]]
+]){
+ const panel=await prepare(head,history,context);
+ assert.equal(panel.selection.focus.mode,mode,context);
+ const html=panel.candidates[0];
+ assert.ok(html.includes('data-variant="small-multiples"'),context);
+ assert.equal((html.match(/data-vm=/g)??[]).length,history.length);
+ assert.equal((html.match(/data-domain="65,133"/g)??[]).length,4);
+ const panels=html.split('<g data-series-panel=').slice(1);
+ assert.equal(panels.length,4);
+ for(const [j,segment] of panels.entries()){
+  const label=series[j][0], selected=names.includes(label);
+  assert.equal(/font-weight="820"/.test(segment),selected,context+"/"+label);
+  const lines=[...segment.matchAll(/<path data-trace-start=[^>]*stroke-width="([\d.]+)"/g)].map(m=>Number(m[1]));
+  assert.deepEqual(lines,selected?(mode==="last"?[3,5.5]:[5.5,5.5]):[3,3],context+"/"+label);
+  assert.equal((segment.match(/<circle [^>]*r="7"/g)??[]).length,selected?(mode==="last"?2:3):0);
+  if(mode==="last")assert.ok(segment.includes(">2026-02</text>"));
+ }
+}
+const [,few]=decide(head,history.slice(0,9),"Which regions declined in both intervals?");
+assert.ok(few.ordered[0].facets);
+assert.equal(api.facetSafe({...profile,observations:{...profile.observations,per:profile.observations.per.slice().reverse()}}),false,"same coordinates in the wrong periods");
+assert.equal(api.facetSafe({...profile,observations:{...profile.observations,offsets:[0,.5,.8]}}),false,"mismatched date axis");
+assert.equal(api.facetSafe({...profile,unit:["","","%"]}),false,"unit must agree with original cells or header");
+assert.equal((await prepare(head,history,heading,{tableProtected:true})).selection,undefined);
+console.log(JSON.stringify({neutral:1,windows:4,unknown:1,coordinates:history.length,partialRecipes:2}));
+
+const beforeAfter="Which category had the largest increase from before to after?";
+const pairHead=["Name","Before","After"];
+const pairs=[["North","50","57"],["Central","65","93"],["South","80","73"]];
+for(const [columns,context,row] of [
+ [pairHead,beforeAfter,1],
+ [["Name","Previous","Actual"],"Which category had the largest decrease from before to after?",2],
+ [["항목","변경 전(명)","변경 후(명)"],"전후 비교에서 가장 크게 증가한 항목은 무엇인가",1]
+]){
+ const p=await prepare(columns,pairs,context);
+ assert.ok(p?.selection,"admitted channel "+columns.join("/"));
+ const html=p.candidates[0]??"";
+ assert.equal(p.selection.recipe,"before-after-two-up",columns.join("/"));
+ assert.equal(p.selection.recipeCheck.status,"complete");
+ assert.deepEqual(p.selection.recipeCheck.missing,[]);
+ assert.ok(html.includes('data-recipe="before-after-two-up"'));
+ assert.equal((html.match(/data-vm=/g)??[]).length,pairs.length*2);
+ const sides=html.split("<g data-compare-side=").slice(1);
+ assert.equal(sides.length,2);
+ const widths=[];
+ for(const [side,content] of sides.entries()){
+  assert.ok(content.includes(">"+columns[side+1]+"</text>"));
+  const bars=content.split("<g data-vm=").slice(1);
+  assert.equal(bars.length,pairs.length);
+  for(const [i,b] of bars.entries()){
+   assert.ok(b.includes('data-vi="'+i+'"')&&b.includes('data-vc="'+(side+1)+'"'));
+   assert.ok(b.includes(">"+pairs[i][0]+"</text>"));
+   assert.ok(b.includes(">"+pairs[i][side+1]+"</text>"));
+   assert.equal(/font-weight="820"/.test(b),i===row);
+   const width=Number(b.match(/<rect [^>]*width="([\d.]+)"/)?.[1]);
+   assert.ok(width>0);
+   widths.push(width/Number(pairs[i][side+1]));
+  }
+ }
+ assert.ok(Math.max(...widths)-Math.min(...widths)<.001,"one physical zero scale across the two sides");
+}
+for(const [columns,rows,context] of [
+ [pairHead,pairs,"Before and after"],
+ [pairHead,pairs,"Which category had the largest percentage increase from before to after?"],
+ [pairHead,[["A","5","10"],["B","3","8"]],beforeAfter],
+ [pairHead,[["A","-1","10"],["B","7","5"]],beforeAfter],
+ [pairHead,[["A","1","500"],["B","2","700"]],beforeAfter],
+ [pairHead,[["A","10","10"],["B","12","10"]],beforeAfter],
+ [["Name","Before (kg)","After (m)"],pairs,beforeAfter],
+ [["Name","Before","Forecast"],pairs,beforeAfter],
+ [["Name","Before","After (kg)"],pairs,beforeAfter],
+ [["Name","Previous owner","After"],pairs,beforeAfter],
+ [["항목","기준값","실적"],pairs,"전후 비교에서 가장 크게 증가한 항목은 무엇인가"]
+]){
+ const p=await prepare(columns,rows,context);
+ assert.equal(p?.selection?.recipe,undefined,columns.join("/"));
+ assert.ok(!p?.candidates.some(s=>s.includes("data-recipe")),columns.join("/"));
+}
+const afterOnly=api.profile(["Name","After"],pairs.map(([name,,v])=>[name,v]),undefined,undefined,true);
+assert.notEqual(afterOnly?.sourceRoles[1],"value","paired header aliases must not create stray comparison rights");
+console.log(JSON.stringify({completePairs:3,counterexamples:11,aliases:"contextual"}));
+
+assert.equal(typeof api.measuredDecisions,"function","real output can revise a layout recommendation");
+const box=(left,top,width,height)=>({left,top,width,height});
+const thin=Array.from({length:31},(_,i)=>box(10,i*6,30,2));
+const assess=(id,facts)=>api.evaluate(id,facts).active.map(x=>x.id);
+assert.deepEqual(assess("bar-horizontal",api.measuredFacts("bar-horizontal",thin)),[4]);
+assert.deepEqual(assess("bar-horizontal",api.measuredFacts("bar-horizontal",thin.map(t=>({...t,height:5})))),[]);
+assert.equal(api.measuredFacts("bar-horizontal",[]).thinBars,undefined);
+assert.equal(api.measuredFacts("bar-horizontal",[box(0,0,0,0)]).thinBars,undefined);
+assert.equal(api.measuredFacts("marimekko",[box(0,0,5,4)]).tinyCells,true);
+assert.equal(api.measuredFacts("scatter",[box(1,1,8,8),box(4,3,8,8)]).overlapPoints,true);
+assert.equal(api.measuredFacts("scatter",[box(1,1,8,8),box(10,10,8,8)]).overlapPoints,false);
+const lines=Array.from({length:7},(_,i)=>[[10,10*i],[20,10*i+2]]);
+assert.deepEqual(assess("line",api.measuredFacts("line",[],lines)),[]);
+lines[0][1][1]=45;
+assert.deepEqual(assess("line",api.measuredFacts("line",[],lines)),[77]);
+assert.equal(api.measuredFacts("line",[],[[[1,1]],[]]).lineOverlap,undefined);
+const chart={dataset:{viz:"ztd:barRace"},querySelectorAll:()=>[],querySelector:()=>null};
+const area={querySelectorAll:()=>[chart]};
+assert.ok(api.measuredDecisions(area,true).reasons.includes("veto:72"));
+assert.deepEqual(api.measuredDecisions(area,false).reasons,[]);
+assert.equal(api.measuredDecisions(area).checks.find(c=>c.id===72).state,"unknown");
+const sides=[0,1].map(side=>({heading:pairHead[side+1],rows:pairs.map(([name,...v],i)=>({
+ name,cell:v[side],x:10+side*400,y:i*40+90,width:Number(v[side])*2,height:18,
+ emphasized:i===1,visible:true
+}))}));
+const [pairedSource]=decide(pairHead,pairs,beforeAfter);
+const pairedProof={profile:pairedSource,pair:{row:1,maximum:93}};
+assert.deepEqual(api.compareSides(sides,pairedProof),[]);
+assert.ok(api.compareSides(sides.slice(1),pairedProof).includes("recipe:both-sides"));
+for(const [change,why] of [
+ [{x:10},"alignment"],[{cell:"56"},"source"],[{name:"wrong"},"source"],
+ [{emphasized:true},"same-focus"],[{width:48},"common-zero-scale"],[{visible:false},"hidden"]
+]){
+ const changed=structuredClone(sides);
+ Object.assign(changed[1].rows[0],change);
+ assert.ok(api.compareSides(changed,pairedProof).includes("recipe:"+why),why);
+}
+const differentUnit=structuredClone(sides);
+differentUnit[1].heading="After (kg)";
+assert.ok(api.compareSides(differentUnit,pairedProof).includes("recipe:source"));
+const bothWrong=structuredClone(sides);
+bothWrong.forEach(s=>s.rows.forEach((r,i)=>{r.emphasized=i===0}));
+assert.ok(api.compareSides(bothWrong,pairedProof).includes("recipe:same-focus"));
+console.log(JSON.stringify({observedRules:[4,72,77],pairedCounterexamples:9,staticOutput:"tri-state"}));

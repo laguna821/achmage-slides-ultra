@@ -1,5 +1,5 @@
-import { dictionary, rules, type Rule, type Term } from "./selectionIndex";
-import type { DataProfile } from "./profile";
+import { chartTypes, dictionary, factSources, rules, type Rule, type Term } from "./selectionIndex";
+import { numeric, type DataProfile } from "./profile";
 
 // Absence means unknown. False is evidence against a proposition, never a missing observation.
 export type Facts = Readonly<Record<string, number | boolean | undefined>>;
@@ -84,7 +84,10 @@ export function profileFacts(p:DataProfile,intent:Facts,whole:boolean,close:bool
   const groups=o?.series.length??distinct(c.group);
   const times=o?.times.length??distinct(c.time)??(c.before!=null?2:undefined);
   const cats=distinct(c.label??c.region)??(c.time==null?rows.length:undefined);
-  const indicators=new Set([c.value,c.x,c.y,c.size,...p.metrics].filter(i=>i!=null)).size;
+  const measureColumns=new Set([c.value,c.x,c.y,c.size,...p.metrics].filter((i):i is number=>i!=null));
+  const indicators=measureColumns.size;
+  const units=[...measureColumns].map(i=>p.unit[i]);
+  const sameUnit=units.length>=2&&units.every(Boolean)?new Set(units).size===1:undefined;
   const metric=c.value==null?"":head[c.value];
   const pairs=c.from!=null&&c.to!=null?rows.map(r=>[r[c.from!],r[c.to!]]):[];
   const ids=new Set(pairs.flat());
@@ -95,6 +98,10 @@ export function profileFacts(p:DataProfile,intent:Facts,whole:boolean,close:bool
   const absolute=c.region!=null&&/매출|인구수|인원|총액|population|revenue|sales/iu.test(metric)&&
     !/당|밀도|평균|비율|률|%|rate|per capita|density/iu.test(metric);
   return {...intent,presentation:true,observations:rows.length,categories:cats,subjects:cats,
+    sameUnit,mixedUnits:sameUnit==null?undefined:!sameUnit,
+    twoCategories:c.label!=null&&c.group!=null&&c.time==null||undefined,
+    thousands:rows.length>=1000,tensOfThousands:rows.length>=10000,
+    hundredsOfCells:c.label!=null&&c.group!=null?rows.length>=100:undefined,
     series:groups,times,groups,indicators:indicators||undefined,parts:c.time==null?rows.length:undefined,
     timeOrder:c.time!=null&&!!o||undefined,intrinsicOrder:c.time!=null||c.rank!=null||undefined,
     nonTemporalCategories:c.time==null&&c.before==null&&c.label!=null,
@@ -102,11 +109,136 @@ export function profileFacts(p:DataProfile,intent:Facts,whole:boolean,close:bool
     noTargetOrBands:c.target==null&&!intent.performanceBands,actualTarget:c.target!=null&&c.value!=null,
     pairPerCategory:c.before!=null&&c.value!=null||undefined,
     valuePerCategory:o?.times.length??(c.before!=null||c.target!=null?2:undefined),
-    notWhole:measured?!whole:undefined,similarShares:whole&&close,
-    subPercent:whole&&values.some(v=>!Number.isInteger(v)),allPositive:positive,
+    notWhole:whole?false:measured&&/(?:합격률|성공률|전환율|증감률|independent|pass rate|growth rate)/iu.test(metric)||undefined,
+    similarShares:whole?close:undefined,
+    subPercent:whole?values.some(v=>!Number.isInteger(v)):undefined,allPositive:positive,
     negative:measured?values.some(v=>v<0):undefined,fractional:measured?values.some(v=>!Number.isInteger(v)):undefined,
     nodes:ids.size||undefined,edges:edges.size||undefined,twoWayFlows:pairs.length?reversed:undefined,
     branches:pairs.length?branch:undefined,absoluteRegionalTotal:absolute||undefined,
     rateOrDensity:c.region!=null&&/밀도|비율|률|%|density|rate/iu.test(metric)||undefined,
     repeatedOvershoot:c.target!=null&&measured?values.filter((v,i)=>v>p.numbers[c.target!]?.[i]).length>=2:undefined};
+}
+
+type Box=Pick<DOMRect,"left"|"top"|"width"|"height">;
+type Point=[number,number];
+type PairWitness={profile:DataProfile;pair?:{row:number}};
+type Side={heading:string;rows:{
+  name:string;cell:string;x:number;y:number;width:number;height:number;emphasized:boolean;visible:boolean
+}[]};
+
+export function compareSides(sides:readonly Side[],proof?:PairWitness):string[] {
+  if(sides.length!==2||sides[0].rows.length<2||sides[0].rows.length!==sides[1].rows.length)return ["recipe:both-sides"];
+  const [a,b]=sides, p=proof?.profile;
+  const issues=new Set<string>();
+  const bars:{value:number;width:number}[]=[];
+  let focus=-1;
+  for(const [k,side] of sides.entries()){
+    const field=k===0?p?.cols.before:p?.cols.value;
+    const name=p?.cols.label??p?.cols.group;
+    if(!side.heading||p&&(field==null||side.heading!==p.head[field]||p.rows.length!==side.rows.length))issues.add("recipe:source");
+    const strong=side.rows.flatMap((r,i)=>r.emphasized?[i]:[]);
+    if(strong.length!==1||k&&strong[0]!==focus||proof?.pair&&strong[0]!==proof.pair.row)issues.add("recipe:same-focus");
+    focus=strong[0];
+    for(const [i,r] of side.rows.entries()){
+      const cell=numeric(r.cell);
+      if(!r.visible||r.height<=0||![r.x,r.y,r.width,r.height].every(Number.isFinite))issues.add("recipe:hidden");
+      if(!cell||cell.n<0||!r.name||r.name!==a.rows[i].name||
+        p&&(field==null||name==null||r.cell!==p.rows[i]?.[field]||r.name!==p.rows[i]?.[name]))issues.add("recipe:source");
+      if(Math.abs(r.x-side.rows[0].x)>.5||Math.abs(r.y-a.rows[i].y)>.5||
+         i>0&&r.y<=side.rows[i-1].y||a.rows[i].x+a.rows[i].width>=b.rows[i].x)issues.add("recipe:alignment");
+      if(cell)bars.push({value:cell.n,width:r.width});
+    }
+  }
+  const max=bars.reduce((best,r)=>r.value>best.value?r:best,{value:0,width:0});
+  if(max.value<=0||max.width<=0||bars.some(r=>Math.abs(r.width-r.value/max.value*max.width)>.35))
+    issues.add("recipe:common-zero-scale");
+  return [...issues].sort();
+}
+
+function sidesOf(figure:HTMLElement):Side[] {
+  const view=figure.ownerDocument.defaultView;
+  function shown(el:Element|null){
+    if(!el||!view)return false;
+    const css=view.getComputedStyle(el);
+    return css.visibility==="visible"&&css.display!=="none"&&Number(css.opacity)>0&&el.getBoundingClientRect().height>0;
+  }
+  return Array.from(figure.querySelectorAll<SVGGElement>("[data-compare-side]"),side=>{
+    const heading=side.querySelector("text"), visible=shown(figure)&&shown(side)&&shown(heading);
+    const rows=Array.from(side.querySelectorAll<SVGGElement>("[data-vm]"),row=>{
+      const [label,value]=Array.from(row.querySelectorAll("text")),bar=row.querySelector("rect");
+      const rect=bar?.getBoundingClientRect();
+      const bold=(el:Element)=>!!el&&!!view&&Number(view.getComputedStyle(el).fontWeight)>700;
+      return {name:label?.textContent??"",cell:value?.textContent??"",
+        x:rect?.left??NaN,y:rect?.top??NaN,width:rect?.width??NaN,height:rect?.height??NaN,
+        visible:visible&&shown(row)&&shown(bar)&&shown(label)&&shown(value),
+        emphasized:bold(label)&&bold(value)};
+    });
+    return {heading:heading?.textContent??"",rows};
+  });
+}
+
+export function measuredFacts(id:string,boxes:readonly Box[],lines:readonly Point[][]=[]):Facts {
+  if(id==="line"||id==="slope"){
+    const first=lines[0];
+    if(!first||first.length<2||lines.some(points=>points.length!==first.length||
+      points.some(([x,y],j)=>!Number.isFinite(x)||!Number.isFinite(y)||Math.abs(first[j][0]-x)>.5)))return {};
+    const lineOverlap=lines.some((line,i)=>lines.slice(i+1).some(other=>line.some(([,y],j)=>{
+      const offset=y-other[j][1];
+      return Math.abs(offset)<1||j>0&&offset*(line[j-1][1]-other[j-1][1])<0;
+    })));
+    return {lineOverlap,series:lines.length,categories:id==="slope"?lines.length:undefined};
+  }
+  if(!boxes.length||boxes.some(b=>b.height<=0||b.width<0||![b.left,b.top,b.width,b.height].every(Number.isFinite)))return {};
+  if(id==="bar-horizontal")return {categories:boxes.length,thinBars:boxes.some(b=>b.height<3)};
+  if(id==="marimekko")return {tinyCells:boxes.some(b=>Math.min(b.width,b.height)<16)};
+  if(id==="scatter"){
+    const overlapPoints=boxes.some((a,i)=>boxes.slice(i+1).some(b=>
+      Math.hypot(a.left+a.width/2-b.left-b.width/2,a.top+a.height/2-b.top-b.height/2)<(a.width+b.width)/2));
+    return {overlapPoints,thousands:boxes.length>=1000};
+  }
+  return {};
+}
+
+function plottedLine(path:SVGPathElement):Point[] {
+  const d=path.getAttribute("d")??"",m=path.getScreenCTM();
+  if(!m||!/^M[-.\d]+,[-.\d]+(L[-.\d]+,[-.\d]+)+$/u.test(d)||!path.getBoundingClientRect().width)return [];
+  return d.slice(1).split("L").map(pair=>{
+    const [x,y]=pair.split(",").map(Number);
+    return [m.a*x+m.c*y+m.e,m.b*x+m.d*y+m.f];
+  });
+}
+
+const observedRules=new Map<string,Rule[]>();
+for(const [id,list] of bySource){
+  const relevant=list.filter(rule=>rule.terms.some(clause=>clause.some(([key])=>factSources[key]==="render"||key==="staticOutput")));
+  if(relevant.length)observedRules.set(id,relevant);
+}
+export function measuredDecisions(area:HTMLElement,staticOutput?:boolean,proofs?:ReadonlyMap<string,PairWitness>){
+  const reasons=new Set<string>(),checks:Check[]=[];
+  for(const figure of Array.from(area.querySelectorAll<HTMLElement>("figure.chart"))){
+    const data=figure.dataset;
+    if(data.recipe==="before-after-two-up"||data.variant==="before-after-two-up"){
+      const proof=proofs?.get(data.figure??"");
+      if(proofs&&!proof)reasons.add("recipe:missing-source");
+      for(const issue of compareSides(sidesOf(figure),proof))reasons.add(issue);
+      continue;
+    }
+    const kind=data.viz?.replace(/^ztd:/u,"");
+    const id=data.variant==="small-multiples"?"small-multiples":kind?chartTypes[kind]:
+      figure.querySelector(".bar .track")?"bar-horizontal":undefined;
+    const pending=id?observedRules.get(id):undefined;
+    if(!id||!pending)continue;
+    const lines=id==="line"||id==="slope"?
+      Array.from(figure.querySelectorAll<SVGPathElement>('[data-ve="draw"]>path'),plottedLine):[];
+    const selector=id==="bar-horizontal"?".bar .track>i,[data-vm]>rect":id==="scatter"?"[data-vm]>circle":
+      id==="marimekko"?"[data-vm]>rect":"";
+    const boxes=selector?Array.from(figure.querySelectorAll(selector),el=>el.getBoundingClientRect()):[];
+    const facts={...measuredFacts(id,boxes,lines),staticOutput};
+    for(const rule of pending){
+      const result=check(rule,facts);
+      checks.push(result);
+      if(result.state==="yes")reasons.add(result.kind+":"+result.id);
+    }
+  }
+  return {risk:reasons.size,reasons:[...reasons].sort(),checks};
 }

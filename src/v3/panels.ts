@@ -1,4 +1,4 @@
-import { chooseVisuals, type SelectionMode, type Option } from "./selection";
+import { chooseVisuals, pairedComposition, type SelectionMode, type Option } from "./selection";
 import { place } from "./geography";
 import { seriesNames } from "./domain";
 import type { DiagramSpec } from "../v2/atlas";
@@ -283,7 +283,7 @@ export async function prepareCharts(
           !patch.channels;
         let html = simple
           ? standard()
-          : paintChart(p, option.kind, id, patch, chartLabels, specialist, board?.primary, option.facets).replace(
+          : paintChart(p, option.kind, id, patch, chartLabels, specialist, board?.primary, option.facets, selection?.focus, option.pair).replace(
               "<figure ",
               "<figure" + tag + " ",
             );
@@ -294,6 +294,11 @@ export async function prepareCharts(
           if (alternate) {
             alternates.push({html,reason});
             continue;
+          }
+          if(option.pair&&!primaryTask){
+            const check=pairedComposition();
+            selection.recipeCheck=check;
+            if(check.status==="complete")selection.recipe=check.id;
           }
           primaryTask ??= option.task;
           if (option.facets) {
@@ -322,7 +327,8 @@ export async function prepareCharts(
   if (licensed && !candidates.length && !entry.hidden && !summary && !Object.keys(patch).length)
     why.push("원표에 조건과 값을 함께 보존");
   if (selection?.rejected.length) why.push("제외 · " + selection.rejected.map(x=>x.kind+" ("+x.reason+")").join(", "));
-  const witness = p && candidates.some(html=>html.includes('data-variant="small-multiples"')) ? {id,profile:p} : undefined;
+  const witness = p && candidates.some(html=>html.includes('data-variant="small-multiples"')||html.includes('data-recipe="before-after-two-up"'))
+    ? {id,profile:p,pair:selection?.ordered[0]?.pair} : undefined;
   return { selection, witness, alternates, certified, entry, tag, candidates, why, board, summary, considered: p?.candidates.length ?? 0 };
 }
 export function panelHtml(charts: string[]) {

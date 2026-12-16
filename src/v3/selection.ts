@@ -1,10 +1,15 @@
 import type { ChartKind, DataProfile, VisualizationSpec } from "./profile";
-import { summaryRow } from "./profile";
+import { dateKey, numeric, summaryRow } from "./profile";
+import { represented, seriesDomain } from "./domain";
+import { pairedFocus, trendFocus } from "../../studies/reading/slide-intent";
 import { alternatives, chartTypes, recipes } from "./selectionIndex";
 import { evaluate, readingIntent, profileFacts, route, type Check } from "./decision";
 
 export type SelectionMode = "baseline" | "rules" | "forms" | "combined";
-export type Option = VisualizationSpec & { facets?: boolean };
+export type TrendFocus = ReturnType<typeof trendFocus>;
+export type RecipeCheck = {id:string; status:"complete"|"partial"|"unsupported"; missing:string[]};
+export type PairPlan = {row:number;maximum:number};
+export type Option = VisualizationSpec & { facets?: boolean; pair?:PairPlan };
 export type Decision = {
   ordered: Option[];
   rejected: { kind: ChartKind; reason: string; instead: string[] }[];
@@ -12,6 +17,8 @@ export type Decision = {
   checks?: Check[];
   advice?: string[];
   recipe?: keyof typeof recipes;
+  recipeCheck?: RecipeCheck;
+  focus?: TrendFocus;
 };
 const cmp = (a: string,b: string) => a < b ? -1 : a > b ? 1 : 0;
 const shares = new Set<ChartKind>(["pie","donut","waffle","segmented"]);
@@ -27,6 +34,15 @@ export function oneHop(start: readonly string[], graph = alternatives) {
   return [...new Set([...original].flatMap(id=>graph[id]??[]))].filter(id=>!original.has(id)).sort(cmp);
 }
 
+function exactColumn(p:DataProfile,v:number) {
+  const unit=p.head[v].match(/[（([]([^\])）]+)[)）\]]$/u)?.[1]??"";
+  return p.rows.every((row,i)=>{
+    const cell=numeric(row[v]);
+    return !!cell&&cell.n===p.numbers[v][i]&&represented(row[v],cell.n)&&
+      (!unit||!cell.unit||unit===cell.unit)&&(cell.unit||unit)===p.unit[v];
+  });
+}
+
 export function facetSafe(p: DataProfile) {
   const o=p.observations, c=p.cols, v=c.value;
   if (!o || v==null || c.time==null || c.target!=null || c.rank!=null || c.total!=null || c.before!=null ||
@@ -37,8 +53,51 @@ export function facetSafe(p: DataProfile) {
   const ys=p.numbers[v];
   if (!ys || ys.length!==p.rows.length || !ys.every(Number.isFinite) ||
       ys.some(n=>String(n).length>7) || Math.max(...ys)===Math.min(...ys)) return false;
-  const ids=o.per.flat();
-  return new Set(ids).size===ys.length && ids.every(i=>Number.isInteger(i)&&i>=0&&i<ys.length);
+  const group=c.label??c.group;
+  if(group==null||!exactColumn(p,v))return false;
+  const source=seriesDomain(p.rows,c.time,group,dateKey);
+  if(!source||o.times.length!==source.times.length||o.per.length!==source.per.length||
+     o.offsets.length!==source.offsets.length||o.series.length!==source.series.length)return false;
+  return o.series.every(([name,ids],j)=>name===source.series[j][0]&&
+    ids.every((id,i)=>id===source.series[j][1][i]))&&o.times.every((time,h)=>
+    time===source.times[h]&&o.offsets[h]===source.offsets[h]&&o.per[h]?.length===source.series.length&&
+    o.per[h].every((id,j)=>id===source.per[h][j]));
+}
+
+function obligations(id:string,proved:readonly string[]):RecipeCheck{
+  const spec=recipes[id];
+  const missing=spec.requires.filter(rule=>!proved.includes(rule));
+  for(const step of spec.steps)if(!proved.includes("slot:"+step.slot))missing.push("slot:"+step.slot);
+  return {id,missing,status:spec.support==="unsupported"?"unsupported":
+    spec.support==="supported"&&!missing.length?"complete":"partial"};
+}
+
+const pairRecipe="before-after-two-up";
+const pairEvidence=["same-items","same-order","comparable-units","comparable-maxima","nonnegative","exact-values","unique-change"];
+
+function pairedPlan(p:DataProfile,heading:string):PairPlan|undefined {
+  const {cols:c,head,rows,numbers,unit,sourceRoles}=p;
+  const name=c.label??c.group, before=c.before, after=c.value;
+  if(name==null||before==null||after==null||head.length!==3||rows.length<2||rows.length>6||
+    sourceRoles[after]!=="value"||sourceRoles[before]!=="before"||unit[before]!==unit[after]||
+    !/^(?:이전|전|변경전|전년|before|previous)$/iu.test(head[before].replace(/\s/g,"").replace(/[（([].*$/,""))||
+    !exactColumn(p,before)||!exactColumn(p,after))return;
+  const width=(s:string)=>Array.from(s).reduce((w,ch)=>w+(/[a-z0-9.,]/u.test(ch)?12:19),0);
+  if(rows.some(row=>width(row[name])>100||width(row[before])>83||width(row[after])>83)||
+    [before,after].some(col=>width(head[col])>248))return;
+  const a=Math.max(...numbers[before]),b=Math.max(...numbers[after]),maximum=Math.max(a,b);
+  // Both sides must remain legible on the same 176-unit zero baseline.
+  if(maximum<=0||Math.min(a,b)<maximum/2||
+    [before,after].some(col=>numbers[col].some(x=>x<0||x>0&&x/maximum*176<2)))return;
+  const focus=pairedFocus(heading,rows.map((r,i)=>({label:r[name],before:numbers[before][i],after:numbers[after][i]})));
+  if((focus.mode!=="increase"&&focus.mode!=="decrease")||focus.labels.length!==1)return;
+  const row=rows.findIndex(r=>r[name]===focus.labels[0]);
+  if(row<0)return;
+  return {row,maximum};
+}
+
+export function pairedComposition(){
+  return obligations(pairRecipe,[...pairEvidence,"common-zero-scale","same-focus","both-sides","slot:side-a","slot:side-b"]);
 }
 
 export function chooseVisuals(p: DataProfile, input: readonly VisualizationSpec[], context: string, mode: SelectionMode): Decision {
@@ -59,14 +118,20 @@ export function chooseVisuals(p: DataProfile, input: readonly VisualizationSpec[
   const order=[...input].sort((a,b)=>b.score-a.score||cmp(a.kind,b.kind)||cmp(a.task,b.task)||cmp(a.reason,b.reason));
   const seen=new Set<string>();
   const block=summaryRow(p.rows,c.label??0);
-  const facet=forms&&facetSafe(p)&&!simultaneous.test(context)&&(grouped>=4||split.test(context));
+  const pair=forms&&!block&&c.before!=null?pairedPlan(p,context):undefined;
+  const canFacet=forms&&facetSafe(p);
+  const focus=canFacet&&o?trendFocus(context,o.series.map(([label],j)=>({
+    label,values:o.per.map(ids=>values[ids[j]])
+  })),o.times):undefined;
+  const directed=focus?.mode==="all"||focus?.mode==="last";
+  const facet=canFacet&&!simultaneous.test(context)&&(grouped>=4||split.test(context)||directed);
 
   const sorted=[...values].sort((a,b)=>a-b);
   const close=sorted.some((x,i)=>i>0&&x-sorted[i-1]<2);
   const facts=profileFacts(p,intent,percent,close);
   const reviews=new Map([...new Set(order.map(x=>chartTypes[x.kind]).filter((v):v is string=>!!v))].map(id=>[id,evaluate(id,facts)]));
   // Keep unsupported alternatives in advice only. A horizontal mark cannot grant vertical capability.
-  if(forms&&facetSafe(p))reviews.set("small-multiples",evaluate("small-multiples",facts));
+  if(canFacet)reviews.set("small-multiples",evaluate("small-multiples",facts));
   if(rules){
     answer.checks=[...reviews.values()].flatMap(v=>v.decisions).sort((a,b)=>a.id-b.id);
     answer.advice=[...new Set([...reviews.values()].flatMap(r=>r.active.map(x=>x.target)))].sort();
@@ -102,7 +167,7 @@ export function chooseVisuals(p: DataProfile, input: readonly VisualizationSpec[
       if(k==="bullet"&&c.target!=null)bonus=32;
       if(k==="dumbbell"&&question==="gap")bonus=20;
       if(k==="slope"&&askDirection&&n<=6)bonus=25;
-      if(k==="line"&&periods>=3&&c.target==null&&(trend.test(context)||grouped>=3))bonus=20;
+      if(k==="line"&&periods>=3&&c.target==null&&(trend.test(context)||grouped>=3||directed))bonus=20;
       if(k==="bar"&&(!common||close||n>=6))bonus=16;
       if(k==="segmented"&&common&&n>=6)bonus=12;
     }
@@ -111,7 +176,8 @@ export function chooseVisuals(p: DataProfile, input: readonly VisualizationSpec[
       continue;
     }
     if(rules)bonus-=review?.cost??0;
-    answer.ordered.push({...candidate,score:candidate.score+bonus,facets,
+    const paired=k==="dumbbell"&&pair;
+    answer.ordered.push({...candidate,score:candidate.score+bonus,facets,...(paired?{pair:paired}:{}),
       reason:candidate.reason+(facets?" · 동일 축 소형 추이":bonus?" · "+question:"")});
   }
   // Dictionary alternatives must independently survive the local evidence gates.
@@ -135,7 +201,25 @@ export function chooseVisuals(p: DataProfile, input: readonly VisualizationSpec[
     }
     answer.ordered.sort((a,b)=>b.score-a.score||cmp(a.kind,b.kind)||cmp(a.task,b.task));
   }
-  if (answer.ordered[0]?.facets && recipes["segment-compare-multiples"].steps.some(s=>s.piece==="small-multiples-lines"))answer.recipe="segment-compare-multiples";
-  else if (answer.ordered[0]?.kind==="bullet")answer.recipe="gap-to-target";
+  if(pair){
+    const index=answer.ordered.findIndex(item=>item.pair);
+    if(index>=0){
+      const [primary]=answer.ordered.splice(index,1);
+      answer.ordered.unshift(primary);
+      answer.recipeCheck=obligations(pairRecipe,pairEvidence);
+    }
+  }
+  if(answer.ordered.some(option=>option.facets))answer.focus=focus;
+  if(answer.ordered[0]?.facets){
+    const proved=["common-scale","common-periods","comparable-units"];
+    if(grouped>=3)proved.push("groups>=3");
+    if(canSum)proved.push("additive-measure");
+    answer.recipeCheck=obligations("segment-compare-multiples",proved);
+  }else if(answer.ordered[0]?.kind==="bullet"){
+    const proved=[];
+    if(c.target!=null&&v!=null&&p.unit[c.target]===p.unit[v])proved.push("comparable-units");
+    if(!o&&n>=3&&n<=5)proved.push("targets-3..5");
+    answer.recipeCheck=obligations("gap-to-target",proved);
+  }
   return answer;
 }

@@ -445,3 +445,21 @@ export function defineRules(edges,hash){
   return {id:i+1,from,to,when,facets,expr,terms,status:"compiled"};
  });
 }
+
+// Only producers which have an observation path may be advertised. Everything
+// else remains inspectable and evaluates to unknown in automatic selection.
+export function factProducers(rules){
+ const producers=new Map();
+ const bind=(phase,names)=>{
+  for(const name of names.split(/\s+/)){
+   if(producers.has(name))throw Error("duplicate producer "+name);
+   producers.set(name,phase);
+  }
+ };
+ bind("profile","observations categories subjects series times groups indicators parts timeOrder intrinsicOrder nonTemporalCategories unorderedCategories noTargetOrBands actualTarget pairPerCategory valuePerCategory notWhole similarShares subPercent allPositive negative fractional nodes edges twoWayFlows branches absoluteRegionalTotal rateOrDensity repeatedOvershoot sameUnit mixedUnits twoCategories thousands tensOfThousands hundredsOfCells");
+ bind("reading","peerPoints noImage numericComparison trend direction overlay separateTrends rank gap distribution exactValues composition ownership handoff criticalPath showHierarchy proceduralOrder stateChange messageOrder compareGroups compareIndicators compareMagnitude finalScores timeChange attainmentTrend gapOnly ranksOnly exactQuantiles exactRegionalRank rankOverLocation distributionShape scoreTrend compareConversion beforeAfter performanceBands correlation");
+ bind("render","thinBars lineOverlap tinyCells overlapPoints");
+ bind("output","presentation staticOutput");
+ const used=[...new Set(rules.flatMap(r=>r.terms.flat().map(t=>t[0])))].sort();
+ return Object.fromEntries(used.map(name=>[name,producers.get(name)??"unavailable"]));
+}
