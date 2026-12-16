@@ -9,13 +9,14 @@ await withRenderer(async page=>{
       "Returns are counted at the desk. 가방은 남쪽 입구에 둔다.",
     ];
     const result=[];
+    for (const layoutEngine of ["blocks","semantic"])
     for(const density of ["adaptive","dense","sparse"]) for(const size of [16,27,40]){
-      const d=await render(rich.join("\n\n"),{},{},{density,baseFontSize:size,autoDiagrams:false});
+      const d=await render(rich.join("\n\n"),{},{},{layoutEngine,density,baseFontSize:size,autoDiagrams:false});
       const html=d.preview.pages.map(p=>p.html).join("");
       const parsed=new DOMParser().parseFromString(html,"text/html");
       const ordered=["technician","West shelf","East shelf","Terrace","Pine","Dune","Rain","남쪽"].map(x=>parsed.body.textContent.indexOf(x));
-      result.push({density,size,ordered,plain:parsed.querySelectorAll(".v4-source").length,auto:parsed.querySelectorAll("[data-auto]").length,
-        tracked:!!parsed.querySelector(".v4-source ol[start='5']"),count:parsed.querySelectorAll("tbody tr").length,
+      result.push({layoutEngine,density,size,ordered,plain:parsed.querySelectorAll(layoutEngine==="blocks"||density==="sparse"?".v4-source":".v4-source, .s51, .s52").length,auto:parsed.querySelectorAll("[data-auto]").length,
+        tracked:!!parsed.querySelector(layoutEngine==="blocks"?".v4-source ol[start='5']":".area ol[start='5']"),count:parsed.querySelectorAll("tbody tr").length,
         labels:d.plans.map(p=>p.decision.grammar),maxTrials:Math.max(...d.plans.map(p=>p.decision.measured))});
     }
     return result;

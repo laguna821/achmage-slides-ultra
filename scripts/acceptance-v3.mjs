@@ -112,7 +112,8 @@ const digest = async (input) =>
     const deck = await compose(
       md,
       {},
-      { ...defaults, ...settings },
+      // The shape assertions below name the block compositor’s layouts.
+      { ...defaults, layoutEngine: "blocks", ...settings },
       {},
       {
         title: "해온권 2032",
@@ -412,6 +413,15 @@ try {
     ])
       assert.ok(hybrid.shapes.includes(kind), kind);
     assert.ok(by("dense").shapes.includes("exchange"));
+  }
+  // Exercise the same full report in the document compositor. Check the
+  // source and the authored diagrams separately from legacy shape names.
+  for (const density of policies) {
+    const doc = await digest({md: fixture, settings: {defaultTheme:"signature",density,layoutEngine:"semantic"}});
+    assert.equal(doc.rows,doc.sourceRows);
+    assert.deepEqual(doc.mismatches,[]);
+    assert.equal(doc.headings,0);
+    assert.ok(doc.figs>=22 && doc.charts>=2 && doc.progress.length>1);
   }
   const times = [checks[0].ms];
   for (let i = 1; i < 10; i++) {

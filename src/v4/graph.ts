@@ -1,3 +1,9 @@
+import type {Arm} from "../v6/experiment";
+import {indexTables} from "../v6/readings";
+import {triangulate,type Observations} from "../v6/triangulation";
+import { framePassage } from "../v6/clauses";
+import { resolveSection } from "../v6/resolve";
+import { liftProposition } from "../v6/spans";
 import {inlineOffset} from "../v5/semantic";
 import type { Block, Group } from "../v2/source";
 import type { SemanticSpan, RelationEvidence } from "./evidence";
@@ -8,7 +14,6 @@ import {
   align,
   assemble,
   interpret,
-  hasArguments,
   type Passage,
 } from "./binding";
 import { tagPassages, LEX_VERSION, type Lexeme } from "./language";
@@ -52,14 +57,8 @@ async function analyze(passages: Passage[], signal?: AbortSignal) {
   for (const u of passages) {
     const key = u.value;
     if (!key || u.fenced || u.task === false || !/\p{L}/u.test(key)) continue;
-    if (
-      !hasArguments(key) &&
-      !refutation.test(key) &&
-      !/[→⇒]/u.test(key) &&
-      !/[:：]$/u.test(key) &&
-      !(u.item !== undefined && key.length <= 48)
-    )
-      continue;
+    // Visibility and protection are the input boundary. An earlier detector
+    // cannot predict which units carry arguments for a subsequent clause.
     const hit = cache.get(key);
     if (hit) results.set(key, hit);
     else fresh.add(key);
@@ -196,6 +195,7 @@ type Input = {
   owner?: number;
   callout?: string;
 };
+const captionOnly = new WeakSet<Passage>();
 export function structure(
   input: Input,
   block: number,
@@ -216,11 +216,9 @@ export function structure(
     const clip = Math.max(u.start, region?.start ?? 0);
     const x = lift(u, clip);
     if (!x.value) continue;
-    const fenced =
-      region?.protected ||
-      u.kind === "cell" ||
-      u.kind === "caption" ||
+    const opaque = region?.protected || u.kind === "cell" ||
       (b.node?.role === "quote" && !input.callout);
+    const fenced = opaque || u.kind === "caption";
     let scope = guard(x.value);
     if (scope === "qualified" && /\bmay\b/iu.test(x.value)) {
       let raw = x.value;
@@ -246,7 +244,9 @@ export function structure(
     };
     if (region?.parent !== undefined)
       result.links.push({ from: region.parent, to: clip, type: "member" });
-    result.units.push(...splitPassage(unit));
+    const split=splitPassage(unit);
+    if(!opaque&&u.kind==="caption")for(const part of split)captionOnly.add(part);
+    result.units.push(...split);
   }
   if (b.kind === "list" && b.semantics) {
     // A list marker is structural metadata. Feed the original Markdown
@@ -319,11 +319,7 @@ function whole(p: Passage, source: SourceNode) {
     item: p.item === undefined ? undefined : cv(p.item),
     parent: p.parent === undefined ? undefined : cv(p.parent),
     roots: p.roots.map(cv),
-    clauses: p.clauses.map((c) => ({
-      ...c,
-      start: cv(c.start),
-      end: cv(c.end),
-    })),
+    clauses: p.clauses.map((c) => liftProposition(c,offset)),
   };
 }
 
@@ -377,13 +373,25 @@ function qualify(g: Group) {
     }
   }
 }
-export async function analyzeGroups(groups: Group[], signal?: AbortSignal) {
+export async function analyzeGroups(groups: Group[], signal?: AbortSignal, source?: string, arm:Arm="A") {
   for (const g of groups) attributeQuotes(g);
+  const pool:Observations|undefined=arm==="A"||source===undefined?undefined:
+    {surface:new Map(),grounded:new Map(),index:new Map(),joins:[],captions:new Set()};
   const all = groups.flatMap((g) =>
     g.blocks.flatMap((b) => b.semantics?.graph?.units ?? []),
   );
   try {
-    await analyze(all, signal);
+    // While the language worker tags passages, collect evidence with no lexical dependency.
+    const tagged=analyze(all,signal);
+    if(pool){
+      if(arm==="D"){
+        pool.index=indexTables(groups,source!);
+        for(const u of all)if(captionOnly.has(u))pool.captions.add(u);
+      }
+      for(const g of groups)for(const b of g.blocks)
+        if(b.semantics?.relations.length)pool.surface.set(b,structuredClone(b.semantics.relations));
+    }
+    await tagged;
   } catch (e) {
     signal?.throwIfAborted();
     if (e instanceof Error && e.name === "AbortError") throw e;
@@ -407,6 +415,7 @@ export async function analyzeGroups(groups: Group[], signal?: AbortSignal) {
           embeddedQuestion.test(u.value) &&
           u.terms.some((t) => /^(SCONJ|VERB|VV|EC|AUX)$/u.test(t.tag));
         if (dependent) u.guard = "dependent";
+        if (source!==undefined && b.node) u.frames=framePassage(u,b.node.source.start);
         if (!u.guard && !u.fenced && u.task !== false && u.terms.length)
           coordinate(u, sem.relations);
         if (!u.guard && !u.fenced && u.task !== false) continue;
@@ -563,6 +572,11 @@ export async function analyzeGroups(groups: Group[], signal?: AbortSignal) {
           ...(hi.block > lo.block ? { through: hi.block - lo.block } : {}),
         };
         if (review) suggest(fact, review);
+        if(pool){
+          const items=pool.grounded.get(b)??[];
+          items.push(structuredClone(fact));
+          pool.grounded.set(b,items);
+        }
         // Compare on the document axis. A later block can own an earlier
         // local match, a protected assertion or an incompatible witness.
         const occupied = g.blocks
@@ -708,5 +722,8 @@ export async function analyzeGroups(groups: Group[], signal?: AbortSignal) {
     }
     connectTrees(g);
     bindTableWitnesses(g);
+    if(pool)triangulate(g,groups.indexOf(g),source!,arm,pool);
+    else if(source!==undefined)resolveSection(g,source);
   }
+  return pool?.joins;
 }

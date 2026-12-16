@@ -222,7 +222,7 @@ function transition(a: Sequence, b: Sequence, x: Surface, y: Surface) {
 }
 // Exact DP over every contiguous run of interchangeable pages. A split, edit
 // lock or divider ends a run. Only measured equal-boundary variants compete.
-export function settle(pages: Page[]) {
+export function settle(pages: Page[], verify?: (page: Page, html: string, frame: string) => boolean) {
   for (let i = 0; i < pages.length; ) {
     if (!pages[i].plan?.sequence) {
       i++;
@@ -255,18 +255,26 @@ export function settle(pages: Page[]) {
     for (; end >= 0; end--) {
       const p = pages[start + end],
         row = run[end],
-        chosen = row.alternatives[j],
         cell = dp[end][j];
+      let chosen = row.alternatives[j], delta = cell.delta;
       const changed = p.html.replace(
         /data-frame="[a-z-]+"/,
         'data-frame="' + chosen.frame + '"',
       );
       if (changed !== p.html) {
-        p.html = changed;
-        p.legacyHash = undefined;
+        if (verify && !verify(p, changed, chosen.frame)) {
+          p.plan!.decision.rejected.push(chosen.frame + " · 최종 검증에서 기존 배치 유지");
+          const original = row.alternatives.find(a => p.html.includes('data-frame="' + a.frame + '"'));
+          if (!original) throw Error("No previously validated frame for this page");
+          chosen = original;
+          delta = 0;
+        } else {
+          p.html = changed;
+          p.legacyHash = undefined;
+        }
       }
       row.selected = chosen.frame;
-      row.transition = cell.delta;
+      row.transition = delta;
       p.plan!.decision.rule =
         row.reason +
         " · " +
@@ -276,9 +284,9 @@ export function settle(pages: Page[]) {
         "% · 최소 " +
         chosen.min +
         "px" +
-        (cell.delta > 0
+        (delta > 0
           ? " · 이전 비교 축 유지"
-          : cell.delta < 0
+          : delta < 0
             ? " · 정보량 우선"
             : "");
       j = cell.prev;

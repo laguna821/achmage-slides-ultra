@@ -4,8 +4,9 @@ import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 
+const v6=process.argv[2]==="--v6";
 const v5=process.argv[2]==="--v5";
-const directory = process.argv[v5?3:2];
+const directory = process.argv[v6||v5?3:2];
 const read = (path) => readFileSync(path, "utf8").replaceAll("\r\n", "\n");
 const sha = (data) => createHash("sha256").update(data).digest("hex");
 const files = ["main.js", "manifest.json", "styles.css"];
@@ -13,7 +14,7 @@ if (directory) assert.deepEqual(readdirSync(directory).sort(), files);
 const meta = JSON.parse(read("manifest.json"));
 const lock = JSON.parse(read("package-lock.json"));
 assert.equal(meta.id, "achmage-slides-ultra");
-assert.match(meta.version, v5 ? /^5\.\d+\.\d+$/ : /^4\.\d+\.\d+$/);
+assert.match(meta.version, v6 ? /^6\.\d+\.\d+$/ : v5 ? /^5\.\d+\.\d+$/ : /^4\.\d+\.\d+$/);
 assert.equal(meta.isDesktopOnly, true);
 assert.equal(JSON.parse(read("versions.json"))[meta.version], meta.minAppVersion);
 for (const pkg of [JSON.parse(read("package.json")), lock, lock.packages[""]])

@@ -1,6 +1,6 @@
 {
   "name": "achmage-slides-ultra",
-  "version": "5.0.1",
+  "version": "5.1.0",
   "description": "Offline, adaptive Markdown presentations for Obsidian.",
   "main": "main.js",
   "scripts": {
@@ -32,7 +32,7 @@
     "acceptance:video-export": "node scripts/video-export-acceptance.mjs",
     "acceptance:video-stress": "node scripts/video-stress.mjs",
     "acceptance:review": "node scripts/acceptance-review.mjs",
-    "acceptance:all": "npm run typecheck && npm run build && npm run acceptance:review && npm run acceptance:build-determinism && npm run acceptance:scorecard-refactor && npm run acceptance:slider && npm run acceptance:overflow && npm run acceptance:navigation && npm run acceptance:video && npm run acceptance:video-artifact && npm run acceptance:video-visual && npm run acceptance:video-encoder && npm run acceptance:video-export && npm run acceptance:video-stress && npm run acceptance:v2 && npm run acceptance:v3 && npm run acceptance:four && npm run acceptance:v5",
+    "acceptance:all": "npm run typecheck && npm run build && npm run acceptance:review && npm run acceptance:build-determinism && npm run acceptance:scorecard-refactor && npm run acceptance:slider && npm run acceptance:overflow && npm run acceptance:navigation && npm run acceptance:video && npm run acceptance:video-artifact && npm run acceptance:video-visual && npm run acceptance:video-encoder && npm run acceptance:video-export && npm run acceptance:video-stress && npm run acceptance:v2 && npm run acceptance:v3 && npm run acceptance:four && npm run acceptance:v5 && npm run acceptance:v6 && npm run acceptance:tri && npm run acceptance:integrated",
     "acceptance:four": "npm run acceptance:language && npm run acceptance:contextual && npm run acceptance:privacy && npm run acceptance:v4 && npm run acceptance:source-layout && node scripts/acceptance-assets.mjs",
     "acceptance:source-layout": "node scripts/acceptance-ledger.mjs && node scripts/acceptance-grounding.mjs && node scripts/acceptance-approval.mjs && node scripts/acceptance-structure.mjs && node scripts/acceptance-joint-layout.mjs",
     "acceptance:release4": "node scripts/acceptance-release4.mjs",
@@ -48,7 +48,11 @@
     "acceptance:matrix": "cross-env ASU_MATRIX=1 node scripts/acceptance-v2.mjs",
     "acceptance:v5": "node scripts/acceptance-v5.mjs && node scripts/check-blind-v5.mjs && node scripts/acceptance-density.mjs && node scripts/acceptance-v5-view.mjs",
     "acceptance:release5": "node scripts/acceptance-release4.mjs --v5",
-    "review:compare5": "node scripts/compare-v5.mjs"
+    "review:compare5": "node scripts/compare-v5.mjs",
+    "acceptance:tri": "node scripts/tri-test.mjs && node scripts/triangulation-test.mjs && node scripts/tri-coverage.mjs && node scripts/tri-layout.mjs",
+    "acceptance:v6": "node scripts/acceptance-v6.mjs && node scripts/acceptance-v6-layout.mjs && node scripts/acceptance-v6-media.mjs",
+    "acceptance:release6": "node scripts/acceptance-release4.mjs --v6",
+    "acceptance:integrated": "node scripts/acceptance-reader51.mjs && node scripts/acceptance-license51.mjs && node scripts/acceptance-series.mjs"
   },
   "keywords": [
     "obsidian",

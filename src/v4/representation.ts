@@ -14,6 +14,7 @@ export function expressions(plan: ReadingPlan, charts: boolean) {
   const options: Expression[] = [];
   for (const unit of plan.units) {
     const f = unit.fact;
+    if(f.excerpt&&!unit.approved)continue;
     const spec = diagramFrom(unit.approved ? f.option : f);
     if (!spec || (!charts && (spec.family === "bar" || spec.family === "pie")))
       continue;

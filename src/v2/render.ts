@@ -1,3 +1,16 @@
+import {resolvedPrefix} from "../../studies/reading/ready";
+import {arm as variant} from "../../studies/document/ownership";
+import {prepare} from "../../studies/document/projection";
+import {spreadStyle} from "../../studies/reading/spread";
+import {readingStyle} from "../../studies/reading/transaction";
+import {sourceGridCss} from "../../studies/reading/sourcegrid";
+import {css as reading52} from "../../studies/reading/options";
+import {excerptCss,panelRestored} from "../../studies/reading/excerpt";
+import {sectionCss} from "../../studies/section/measure";
+import {attachSections} from "../../studies/section/cues";
+import {style50} from "../../studies/document/presentation";
+import { attachDestinations } from "../v6/provenance";
+import { mediaReport, type MediaAsset } from "../v6/media";
 import { makeElement } from "./dom";
 import { atlasCss } from "../v3/panels";
 import { legacyArea } from "../v3/routes";
@@ -13,7 +26,10 @@ import type {
 } from "../engine/slideRenderer";
 import type { AchmageSettings } from "../settings";
 import { buildVideoDeckArtifactDraft } from "../video/videoTypes";
-import { parseNote } from "./source";
+import { parseNote, type Group } from "./source";
+import { meaningArm, layoutArm, controlReading } from "../v6/experiment";
+import { smallest } from "../../studies/document/ownership";
+import { inspectable, suggest } from "../v4/evidence";
 import { videoCss } from "../v5/videoLinks";
 import { calloutCss } from "../v5/callouts";
 import { presetFor } from "../settingsDefaults";
@@ -22,7 +38,15 @@ import { paginate, type Page } from "./layout";
 import { FigureBook } from "./edits";
 import { player, type PlayerState } from "./player";
 
+/** A lease on one fully resolved source. Never serialized into a deck, a
+ * presentation preference, or the persistent layout cache. */
+export interface ResolvedDocument {
+  matches(md:string,vault:Vault,input:string):boolean;
+  copy():{groups:Group[];media:MediaAsset[]};
+}
 interface RenderOptions extends SlideRendererRenderOptions {
+  resolvedDocument?: ResolvedDocument;
+  onResolved?: (result:ResolvedDocument)=>void;
   /** Keep HTML lazy only for the live, same-origin preview. */
   livePreview?: boolean;
   onFirstSection?: (state: PlayerState) => void | Promise<void>;
@@ -44,8 +68,18 @@ export async function compose(
   const path = options.sourcePath ?? "";
   const prefs = s.groupPreferences?.[path] ?? {};
   const slideEdits = s.slideEdits?.[path] ?? {};
+  if (layoutArm(s)!=="A" && Object.keys(slideEdits).length)
+    Object.assign(s,{__tri6:{meaning:meaningArm(s),layout:"A"}});
+  if(s.layoutEngine==="v2")
+    Object.assign(s,{__doc50:"A"});
+  Object.assign(s,{__doc50:variant(s)});
+  const snapshot=options.resolvedDocument;
+  const isolated=!!(snapshot||options.onResolved);
+  const parseKey=isolated?JSON.stringify([(s as {__section51?:boolean}).__section51,(s as {__cues51?:boolean}).__cues51,variant(s),meaningArm(s),controlReading(s),s.layoutEngine,s.headingDivider,
+    s.externalImages!==false,path,options.title,options.titleOrigin]):"";
+  if(snapshot&&!snapshot.matches(markdown,vault,parseKey))throw Error("Incompatible source snapshot");
   if (s.layoutEngine !== "v2") d.css += semanticCss + atlasCss;
-  d.css += videoCss + calloutCss(presetFor(s.defaultTheme));
+  d.css += videoCss + calloutCss(presetFor(s.defaultTheme));if(variant(s)!=="A")d.css+=variant(s)==="B"?style50.slice(style50.indexOf(".sheet .doc-board{")):style50;d.css+=sectionCss+reading52+sourceGridCss+excerptCss+readingStyle+spreadStyle;
   if (automatic(s))
     d.css += ".sheet{--direct-body-floor:" + bodyMinimum(d.base) + "px}";
   const live = !!(
@@ -66,13 +100,18 @@ export async function compose(
   const frame = Math.max(0, options.restoreFrame ?? 0);
   let sectionCount = 0;
   const cache = new LayoutCache();
-  const hit = await cache.lookup(markdown, vault, s, assets, options);
+  const hit = isolated ? undefined : await cache.lookup(markdown, vault, s, assets, options);
+  const assetsUsed: MediaAsset[] = [];
+  let media = hit?.media;
+  if (media) media.local.cached = media.local.loaded;
   options.signal?.throwIfAborted();
   const book = new FigureBook(s.figureEdits?.[options.sourcePath ?? ""] ?? {});
   const base = await (async () => {
     if (hit) return hit.pages;
     let remaining:Promise<void>|undefined;
-    const groups = await parseNote(
+    const replay=snapshot?.copy();
+    if(replay)assetsUsed.push(...replay.media);
+    const groups = replay?.groups ?? await parseNote(
       markdown,
       vault,
       s,
@@ -80,10 +119,46 @@ export async function compose(
       options.sourcePath,
       options.titleOrigin,
       options.signal,
-      !cache.warm && (live || options.onPartial) ? task=>{remaining=task} : undefined,
+      variant(s)==="A" && !isolated && !cache.warm && (live || options.onPartial) ? task=>{remaining=task} : undefined,
+      assetsUsed,
     );
     options.signal?.throwIfAborted();
     if (!groups.length) throw new Error("The note has no slides.");
+    if(options.onResolved){
+      const data=structuredClone({groups,media:assetsUsed});
+      options.onResolved(Object.freeze({
+        matches:(md:string,other:Vault,input:string)=>md===markdown&&other===vault&&input===parseKey,
+        copy(){
+          const copy=structuredClone(data);
+          for(const group of copy.groups)for(const block of group.blocks)
+            block.semantics?.relations.forEach(inspectable);
+          return copy;
+        },
+      }));
+    }
+    // Preserve what the parser recognized. A claim about one item cannot
+    // authorize a chart of the entire list. Apply the same display policy to
+    // fresh, provisional and replayed groups before resolving any prefix.
+    if (variant(s) === "E") for (const group of groups) for (const block of group.blocks) {
+      if (block.kind !== "list") continue;
+      for (const fact of block.semantics?.relations ?? []) {
+        if (fact.kind !== "comparison") continue;
+        const doc = block.node?.source, proof = fact.proof, n = block.items.length;
+        const aligned = !block.restricted && !block.branches && !block.superseded &&
+          !block.clips?.length && !block.media?.length && doc && proof && n > 1 &&
+          fact.binding?.state === "bound" && fact.binding.rows.length === n &&
+          proof.values.length === n && proof.labels.length === n &&
+          proof.values.every((value, k) => !!value && smallest(doc, value)?.index === k &&
+            smallest(doc, proof.labels[k])?.index === k);
+        if (!aligned) suggest(fact, "목록 범위 확인");
+      }
+    }
+    const complete = variant(s)==="E" ? resolvedPrefix(groups,markdown) :
+      groups.some(g=>g.semantic?.provisional) ? undefined : {groups,raw:markdown};
+    if(complete){
+      await prepare(complete.groups,complete.raw,s,options.signal);
+      if(variant(s)==="E")await attachSections(complete.groups,s,options.signal);
+    }
     sectionCount = groups.length;
     if(!remaining)await cache.prepare(groups);
     options.signal?.throwIfAborted();
@@ -153,8 +228,10 @@ export async function compose(
       }),
     );
     options.signal?.throwIfAborted();
+    attachDestinations(pages,groups);
+    media = mediaReport(assetsUsed, pages, s.externalImages !== false);
     if (!groups.some((g) => g.semantic?.provisional))
-      await cache.save(pages, book.entries, options.signal);
+      await cache.save(pages, book.entries, options.signal, media);
     return pages;
   })();
   options.signal?.throwIfAborted();
@@ -220,6 +297,7 @@ export async function compose(
       patch.focus != null;
     if (!requiresGraphic) return false;
     const marker = 'data-figure="' + entry.key + '"';
+    if(entry.original.assertion?.startsWith("paired-copy:"))return !panelRestored(base,entry);
     const graphics = base.flatMap((page) =>
       page.html.includes(marker)
         ? Array.from(page.html.matchAll(/(<figure\b[^>]*>)[\s\S]*?<\/figure>/g))
@@ -263,8 +341,18 @@ export async function compose(
   );
   options.signal?.throwIfAborted();
   const blockedEdits = blocked.filter((k) => slideEdits[k]);
-  const heldKeys = [...pending, ...orphanFigures, ...blockedEdits];
-  cache.stats.held = held + orphanFigures.length + blockedEdits.length;
+  const offered = new Map<string, Set<string>>();
+  for (const {plan} of base) {
+    if (!plan?.groupId || plan.locked || plan.provisional) continue;
+    const keys = offered.get(plan.groupId) ?? new Set<string>();
+    for (const proposal of plan.proposals ?? [])
+      if ("applied" in proposal && proposal.applied===true) keys.add(proposal.key);
+    offered.set(plan.groupId, keys);
+  }
+  const orphanPreferences = Object.keys(prefs).filter(key =>
+    !offered.has(key) || prefs[key].approved?.some(id => !offered.get(key)?.has(id)));
+  const heldKeys = [...pending, ...orphanFigures, ...blockedEdits, ...orphanPreferences];
+  cache.stats.held = held + orphanFigures.length + blockedEdits.length + orphanPreferences.length;
   if (!pages.length) throw new Error("No displayable content was found.");
   // Resolve split tables even when loading cached RC2 pages. Mark only the
   // presentation copy, after stable edit addresses have been assigned.
@@ -304,7 +392,22 @@ export async function compose(
         ? { prefs, held: heldKeys }
         : undefined,
   };
+  // Design assets are separate roles from note images. Count only actual
+  // user-provided assets, outside the cached note media report.
+  if (media) {
+    const custom = assets[presetFor(s.defaultTheme)];
+    const plate = !!custom && d.background === 'url("' + custom + '")';
+    const logo = d.h && !!assets.mark;
+    if (plate || logo) {
+      const local = { ...media.local };
+      local.loaded += Number(plate) + Number(logo);
+      local.included += Number(plate && pages.some(p => p.html.includes("data-backdrop=")))
+        + Number(logo && pages.some(p => p.html.includes('<img alt="" src="' + assets.mark + '"')));
+      media = { ...media, local };
+    }
+  }
   const deck: MeasuredDeck = {
+    media,
     slideCount: pages.length,
     editorEntries: entries,
     pageKeys: base.map((p) => p.key),

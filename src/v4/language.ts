@@ -23,12 +23,12 @@ interface Korean {
   analyze(text: string): { tokens: Morpheme[] };
   free(): void;
 }
-type English = (text: string) => { values: string[]; tags: string[]; lemmas: string[] };
+type English = (text: string, entities?:boolean) => { entities?:[string,number][]; values: string[]; tags: string[]; lemmas: string[] };
 type KoFactory = (module: WebAssembly.Module, bytes: Uint8Array) => Korean;
 type EnFactory = (models: unknown) => English;
 type Model = keyof typeof languageData;
 type Models = Partial<Record<Model, Uint8Array<ArrayBuffer>>>;
-type Input = { texts: string[]; models: Models };
+type Input = { recognize?:boolean; texts: string[]; models: Models };
 
 async function unpack(id: Model, encoded: string) {
   if (encoded.startsWith("dict91:")) return expandModel(id, unpackDictionary(encoded));
@@ -42,7 +42,7 @@ async function unpack(id: Model, encoded: string) {
 // the worker and the in-thread fallback. All data enters as ordinary arguments.
 function analyzer(korean: KoFactory, english: EnFactory) {
   let ko: Korean | undefined;
-  let en: English | undefined;
+  let en: English | undefined,recognize=false;
   let closed = false;
   const hangul = /\p{Script=Hangul}/u;
   const latin = /\p{Script=Latin}/u;
@@ -154,7 +154,7 @@ function analyzer(korean: KoFactory, english: EnFactory) {
 
   function tagEnglish(text: string, base: number, out: Lexeme[]) {
     if (!en) throw new Error("English analyzer unavailable");
-    const { values, tags, lemmas } = en(text);
+    const { values, tags, lemmas, entities } = en(text,recognize);
     let offset = 0;
     for (let i = 0; i < values.length; i++) {
       const value = values[i];
@@ -165,7 +165,7 @@ function analyzer(korean: KoFactory, english: EnFactory) {
       offset = a + value.length;
       out.push({
         start: base + a, end: base + offset, text: value,
-        tag: tags[i], lemma: lemmas[i], language: "en",
+        tag: tags[i], lemma: lemmas[i], language: "en", ...(entities?.[i]?{entity:entities[i][0],entityId:entities[i][1]}:{}),
       });
     }
     if (/\S/u.test(text.slice(offset))) throw new Error("Incomplete English token offsets");
@@ -217,7 +217,7 @@ function analyzer(korean: KoFactory, english: EnFactory) {
   }
 
   return {
-    async tag({ texts, models }: Input) {
+    async tag({ texts, models,recognize:ner }: Input) { recognize=!!ner;
       if (!ko && models.wasm && models.ko) {
         const wasm = await WebAssembly.compile(models.wasm);
         if (!closed) ko = korean(wasm, models.ko);
@@ -271,7 +271,7 @@ function openWorker() {
   }
 }
 
-interface Request {
+interface Request { recognize?:boolean;
   texts: string[];
   signal?: AbortSignal;
   abort: () => void;
@@ -343,10 +343,10 @@ async function send(request: Request, fail: () => void) {
   if (worker) {
     worker.onmessage = (event: MessageEvent<Answer>) => settle(request, event.data);
     worker.onerror = worker.onmessageerror = fail;
-    worker.postMessage({ texts, models }, Object.values(models).map((bytes) => bytes.buffer));
+    worker.postMessage({ texts, models,recognize:request.recognize }, Object.values(models).map((bytes) => bytes.buffer));
   } else {
     local ??= analyzer(createKorean, createEnglish);
-    const result = await local.tag({ texts, models });
+    const result = await local.tag({ texts, models,recognize:request.recognize });
     settle(request, { result });
   }
 }
@@ -356,12 +356,12 @@ function cancel(request: Request) {
   request.reject(new DOMException("Language analysis canceled", "AbortError"));
 }
 
-export async function tagPassages(texts: string[], signal?: AbortSignal): Promise<Lexeme[][]> {
+export async function tagPassages(texts: string[], signal?: AbortSignal,recognize=false): Promise<Lexeme[][]> {
   if (signal?.aborted) throw new DOMException("Language analysis canceled", "AbortError");
   if (!texts.length) return [];
   return new Promise((resolve, reject) => {
     const request: Request = {
-      texts: texts.slice(), signal, resolve, reject,
+      texts: texts.slice(), signal, resolve, reject, recognize,
       abort() {
         if (active === request) {
           active = undefined;

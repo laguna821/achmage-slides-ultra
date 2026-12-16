@@ -8,7 +8,8 @@ const bundle = await build({
   stdin: {
     contents: `import { compose } from './src/v2/render';
     import {DEFAULT_SETTINGS as defaults, migrate, swapSnapshot} from "./src/settingsDefaults";
-    import { clearLayoutCache } from './src/v2/cache';
+    import { clearLayoutCache, digest } from './src/v2/cache';
+    window.digest = digest;
     import {PretextMeasurementEngine} from "./src/measurement/PretextMeasurementEngine";
     import {prepare,layout,prepareWithSegments,measureNaturalWidth,measureLineStats} from "./src/vendor/pretext/layout";
     Object.assign(window,{PretextMeasurementEngine,prepare,layout,prepareWithSegments,measureNaturalWidth,measureLineStats});
@@ -95,6 +96,22 @@ await page.addStyleTag({ content: readFileSync("styles.css", "utf8") });
 await page.addScriptTag({ content: bundle.outputFiles[0].text });
 
 try {
+  const oldCount = await page.evaluate(async () => {
+    const vault = { getName: () => "pre-upgrade-cache" };
+    const read = req => new Promise((resolve, reject) => {
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    const req = indexedDB.open("asu-layout-" + await digest(vault.getName()), 1);
+    req.onupgradeneeded = () => req.result.createObjectStore("notes", { keyPath: "id" }).createIndex("age", "at");
+    const db = await read(req);
+    try {
+      await read(db.transaction("notes", "readwrite").objectStore("notes").put({ id: "old", engine: "5.0.1" }));
+      await clearLayoutCache(vault);
+      return await read(db.transaction("notes").objectStore("notes").count());
+    } finally { db.close(); }
+  });
+  assert.equal(oldCount, 0, "clearing the cache left pre-upgrade notes in IndexedDB");
   // The file name is a fallback, whereas a supplied title is intentional.
   // Exercise the same note with and without the host's name and compare the
   // committed source ranges in preview, offline HTML and the movie path.
@@ -173,7 +190,8 @@ try {
       const input = [headings, headings.map(() => "---"), ...rows]
         .map((row) => "|" + row.join("|") + "|")
         .join("\n");
-      const settings = { ...defaults, cacheLayouts: false };
+      // Exercise the block-level chart ranker independently of document authorization.
+      const settings = { ...defaults, layoutEngine: "blocks", cacheLayouts: false };
       const opts = { sourcePath: "fixture.md", editable: true };
       let result = await compose(input, {}, settings, {}, opts);
       if (pick) {
@@ -413,7 +431,7 @@ try {
         throw Error("provisional mismatch " + text);
     }
     const slug = "Field-test.md";
-    for (const v of [9, 10, 11, 12]) {
+    for (const v of [9, 10, 11, 12, 13]) {
       const item = {
         settingsVersion: v,
         baseFontSize: 33,
@@ -422,7 +440,7 @@ try {
       };
       const state = migrate(item);
       if (
-        state.settingsVersion !== 13 ||
+        state.settingsVersion !== 14 ||
         state.typographyMode !== "auto" ||
         state.upgradeSnapshot?.baseFontSize !== 33
       )
@@ -524,7 +542,9 @@ try {
       const d = await compose(
         "## 운영 추이\n\n" + sentence + "\n\n" + table,
         {},
-        { ...defaults, cacheLayouts: false, density: "dense" },
+        // A document can show an independently licensed chart of all table rows.
+        // This assertion isolates the legacy prose-derived caption.
+        { ...defaults, layoutEngine: "blocks", cacheLayouts: false, density: "dense" },
         {},
         { editable: true, livePreview: true },
       );

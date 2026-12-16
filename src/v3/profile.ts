@@ -1,3 +1,6 @@
+import { seriesDomain, type SeriesDomain } from "./domain";
+import { literalUnit } from "../../studies/event/units";
+
 // Explicit channel contracts. Cell text is preserved independently of its number.
 export const chartNames = {
   pie: "구성비",
@@ -121,6 +124,8 @@ export interface VisualizationSpec {
   task: string;
 }
 export interface DataProfile {
+  observations?: SeriesDomain;
+  sourceRoles: (Role | undefined)[];
   head: string[];
   rows: string[][];
   types: Role[];
@@ -236,7 +241,21 @@ export function profile(
   rows: string[][],
   override?: Role[],
   place?: (s: string) => string | undefined,
+  sourceMeasurement = false,
 ): DataProfile | undefined {
+  return analyzeTable(head, rows, override, place, sourceMeasurement)?.current;
+}
+
+// The 5.0.1 editor stored all row names with a channel change. Keep the
+// source column used by that editor separate from today's chart permission.
+// An absent original column means the editor fell back to the first cell.
+export function analyzeTable(
+  head: string[],
+  rows: string[][],
+  override?: Role[],
+  place?: (s: string) => string | undefined,
+  sourceMeasurement = false,
+): { current?: DataProfile; originalColumn?: number } | undefined {
   if (
     !head.length ||
     !rows.length ||
@@ -249,6 +268,7 @@ export function profile(
     numbers: number[][] = [],
     cols: DataProfile["cols"] = {},
     metrics: number[] = [],
+    sourceRoles: DataProfile["sourceRoles"] = [],
     types: Role[] = [],
     candidates: VisualizationSpec[] = [];
   for (let i = 0; i < head.length; i++) {
@@ -262,10 +282,9 @@ export function profile(
         ? vs.map((x) => x!.n)
         : [],
     );
-    let role: Role =
-      override?.[i] ??
-      (Object.keys(tests) as Role[]).find((k) => tests[k]!.test(h)) ??
-      (numbers[i].length ? "metric" : "label");
+    const sourceRole = (Object.keys(tests) as Role[]).find((k) => tests[k]!.test(h));
+    sourceRoles.push(sourceRole);
+    let role: Role = override?.[i] ?? sourceRole ?? (numbers[i].length ? "metric" : "label");
     if (!override && /^(관측ID|번호|관리번호)$/i.test(h) && head.length > 2)
       role = "ignore";
     if (!override && role === "to" && !head.some((t) => tests.from!.test(t)))
@@ -277,6 +296,10 @@ export function profile(
       cols.from != null
     )
       role = "to";
+    // A duration with an explicit unit is measured, not a calendar key.
+    if (sourceMeasurement && !override && role === "time" && u && literalUnit(u) &&
+        numbers[i].length && rows.every((r) => !Number.isFinite(dateKey(r[i]))))
+      role = "metric";
     if (!override && role === "group" && i === 0 && head.length === 2)
       role = "label";
     if (
@@ -317,6 +340,7 @@ export function profile(
   const add = (kind: ChartKind, score: number, task: string, reason: string) =>
     candidates.push({ kind, score, task, reason });
   const label = c.label ?? c.region ?? c.group;
+  let originalColumn: number | undefined = label ?? c.time ?? 0;
   const vals = v === undefined ? [] : numbers[v];
   const positive =
     vals.length > 0 && vals.every((x) => x >= 0) && vals.some((x) => x > 0);
@@ -324,6 +348,7 @@ export function profile(
   const isDate = (i: number) =>
     rows.every((r) => Number.isFinite(dateKey(r[i])));
   const series = c.label ?? c.group;
+  let observations: SeriesDomain | undefined;
   if (has("from", "to")) {
     const a = c.from!,
       b = c.to!;
@@ -402,31 +427,40 @@ export function profile(
       add("cohort", 99, "집단", "집단과 경과 기간별 잔존 비율");
   } else if (c.time != null) {
     const t = c.time,
-      periods = distinct(t),
       multi = series != null ? distinct(series) : 1;
+    // Reconstruct only the old source evidence. The stored defaults used
+    // literal period strings, including distinct spellings of one date.
+    const rawPeriods = distinct(t);
     const complete =
-      periods * multi === n && (series == null ? unique(t) : unique(t, series));
-    if (!complete || periods < 2) {
-      if (
-        c.group != null &&
-        c.period != null &&
-        vals.length &&
-        n >= 6 &&
-        number("period") &&
-        unique(c.group, t, c.period)
-      ) {
-        add("box", 94, "분포", "구역별 반복 관측 · " + head[v]);
-        add("histogram", 89, "빈도", "관측값의 구간별 분포");
-      }
-      if (!candidates.length) return;
-      return { head, rows, cols, types, metrics, unit, numbers, candidates };
+      rawPeriods >= 2 && rawPeriods * multi === n &&
+      (series == null ? unique(t) : unique(t, series));
+    const rank = number("rank") && series != null &&
+      numbers[c.rank!].every((x) => Number.isInteger(x) && x > 0);
+    const repeated =
+      !complete && c.group != null && c.period != null && vals.length &&
+      n >= 6 && number("period") && unique(c.group, t, c.period);
+    if (!(complete ? rank || vals.length : repeated)) originalColumn = undefined;
+
+    // A temporal comparison and a row-to-row baseline use different
+    // axes. Keep the table until the editor selects just one of them.
+    if (c.before != null) return { originalColumn };
+    if (series != null && multi > 1 && c.period == null) {
+      const calendar = seriesDomain(rows, t, series, dateKey);
+      if (calendar === null) return { originalColumn };
+      observations = calendar;
+    }
+    const periods = observations?.times.length ?? rawPeriods;
+    if (!observations && !complete) {
+      if (!repeated) return;
+      add("box", 94, "분포", "구역별 반복 관측 · " + head[v]);
+      add("histogram", 89, "빈도", "관측값의 구간별 분포");
+      return {
+        current: { head, rows, cols, sourceRoles, types, metrics, unit, numbers, candidates },
+        originalColumn,
+      };
     }
     const why = "시점 " + head[t] + " · " + multi + "개 계열";
-    if (
-      number("rank") &&
-      series != null &&
-      numbers[c.rank!].every((x) => Number.isInteger(x) && x > 0)
-    )
+    if (rank && (!observations || !unit[c.rank!]))
       add("bump", 99, "순위", why + " · 명시된 순위");
     if (vals.length) {
       if (number("target") && equal(c.target!, v))
@@ -460,6 +494,7 @@ export function profile(
       }
       add("line", multi > 7 ? 68 : 93, "추이", why);
     }
+    if (!candidates.length) return { originalColumn };
   } else if (
     c.axis != null &&
     positive &&
@@ -579,5 +614,8 @@ export function profile(
   }
   if (!candidates.length) return;
   candidates.sort((a, b) => b.score - a.score || (a.kind < b.kind ? -1 : 1));
-  return { head, rows, cols, types, metrics, unit, numbers, candidates };
+  return {
+    current: { head, rows, cols, sourceRoles, types, metrics, unit, numbers, candidates, observations },
+    originalColumn,
+  };
 }

@@ -1,3 +1,5 @@
+// Pin the block compositor for its geometry and attribution contracts.
+// The document compositor runs in acceptance-reader51 and the default browser matrix.
 import { build } from "esbuild";
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
@@ -157,7 +159,7 @@ try {
       const trial = await compose(
         src,
         {},
-        { ...defaults, autoChart: i !== 3 },
+        { ...defaults, layoutEngine: "blocks", autoChart: i !== 3 },
         {},
         { title: "보조 자료" },
       );
@@ -171,7 +173,7 @@ try {
       compose(
         src,
         use ? cache : {},
-        { ...defaults, density: "dense" },
+        { ...defaults, layoutEngine: "blocks", density: "dense" },
         {},
         { sourcePath: "review.md", title: "가상 실증" },
       );
@@ -299,7 +301,7 @@ try {
           const deck = await compose(
             md,
             {},
-            { ...defaults, density, defaultTheme: theme },
+            { ...defaults, layoutEngine: "blocks", density, defaultTheme: theme },
             {},
             { title: "해온권 2032", sourcePath: "haeon-2032.md" },
           );

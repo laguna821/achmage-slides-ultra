@@ -60,7 +60,7 @@ export function choosePreset(s: AchmageSettings, theme: string, reset = false) {
   }
 }
 export const DEFAULT_SETTINGS: AchmageSettings = {
-  settingsVersion: 13,
+  settingsVersion: 14,
   layoutEngine: "semantic",
   density: "adaptive",
   typographyMode: "auto",
@@ -91,26 +91,93 @@ export const DEFAULT_SETTINGS: AchmageSettings = {
   cacheLayouts: true,
 };
 
+export function layoutTarget(s: AchmageSettings) {
+  if (s.layoutEngine !== "v2") return "v2";
+  return s.legacyLayout?.layoutEngine === "blocks" ? "blocks" : "semantic";
+}
+
+export function swapLayout(s: AchmageSettings) {
+  const layoutEngine = layoutTarget(s);
+  const {
+    legacyLayout,
+    externalImages,
+    olderUpgradeSnapshots,
+    priorUpgradeSnapshot,
+    upgradeSnapshot,
+    slideEdits,
+    figureEdits,
+    groupPreferences,
+    previousSettings,
+    ...saved
+  } = s;
+  if (legacyLayout) Object.assign(s, legacyLayout);
+  Object.assign(s, {
+    legacyLayout: saved,
+    externalImages,
+    olderUpgradeSnapshots,
+    priorUpgradeSnapshot,
+    upgradeSnapshot,
+    slideEdits,
+    figureEdits,
+    groupPreferences,
+    previousSettings,
+    layoutEngine,
+    settingsVersion: DEFAULT_SETTINGS.settingsVersion,
+  });
+}
+
 /** This copy includes the note edits. It must never alias active objects or
  * recursively include the other side of the reversible swap. */
 function snapshot(input:Partial<AchmageSettings>) {
   const copy={...input};
   delete copy.upgradeSnapshot;
   delete copy.priorUpgradeSnapshot;
+  delete copy.olderUpgradeSnapshots;
   return JSON.parse(JSON.stringify(copy)) as Partial<AchmageSettings>;
 }
-export function swapSnapshot(input:AchmageSettings,earlier=false) {
-  const other=earlier?input.priorUpgradeSnapshot:input.upgradeSnapshot;
+export function upgradeBackups(input: Partial<AchmageSettings>) {
+  return [input.upgradeSnapshot, input.priorUpgradeSnapshot, ...(input.olderUpgradeSnapshots ?? [])]
+    .filter((item): item is Partial<AchmageSettings> => !!item);
+}
+function backupFields([upgradeSnapshot, priorUpgradeSnapshot, ...older]: Partial<AchmageSettings>[]) {
+  return { upgradeSnapshot, priorUpgradeSnapshot, olderUpgradeSnapshots: older.length ? older : undefined };
+}
+export function swapSnapshot(input: AchmageSettings, earlier: boolean | number = false) {
+  const backups = upgradeBackups(input);
+  const index = Number(earlier);
+  const other = backups[index];
   if (!other) return input;
-  return migrate({...snapshot(other),settingsVersion:13,externalImages:input.externalImages!==false,
-    upgradeSnapshot:earlier?input.upgradeSnapshot:snapshot(input),
-    priorUpgradeSnapshot:earlier?snapshot(input):input.priorUpgradeSnapshot});
+  backups[index] = snapshot(input);
+  return migrate({
+    ...snapshot(other),
+    ...backupFields(backups),
+    settingsVersion: DEFAULT_SETTINGS.settingsVersion,
+    externalImages: input.externalImages !== false,
+  });
+}
+// Experiment flags are render-local even if an old settings file or
+// one of its restoration slots contains the same unknown property.
+// Leave edit dictionaries alone. A note can itself be named "__tri6".
+function persisted(input:Partial<AchmageSettings>):Partial<AchmageSettings>{
+  const copy:Partial<AchmageSettings>&{__tri6?:unknown}={...input};
+  delete copy.__tri6;
+  for(const key of ["previousSettings","legacyLayout","upgradeSnapshot","priorUpgradeSnapshot"] as const){
+    const backup=copy[key];
+    if(backup)copy[key]=persisted(backup);
+  }
+  if(copy.olderUpgradeSnapshots)copy.olderUpgradeSnapshots=copy.olderUpgradeSnapshots.map(persisted);
+  return copy;
 }
 export function migrate(
   input: Partial<AchmageSettings> | null,
   restore = false,
 ): AchmageSettings {
+  if(input)input=persisted(input);
   const old = restore ? input?.previousSettings : input;
+  const backups = input ? upgradeBackups(input) : [];
+  if (input && (input.settingsVersion ?? 0) < DEFAULT_SETTINGS.settingsVersion) {
+    backups.unshift(input);
+  }
   const previousSettings =
     input?.previousSettings ??
     (old && (old.settingsVersion ?? 0) < 10
@@ -121,9 +188,8 @@ export function migrate(
     ...old,
     externalImages:input?.externalImages!==false,
     previousSettings,
-    priorUpgradeSnapshot:input?.priorUpgradeSnapshot ?? (input?.upgradeSnapshot && (input.settingsVersion ?? 0) < 13 ? snapshot(input.upgradeSnapshot) : undefined),
-    upgradeSnapshot:input && (input.settingsVersion ?? 0) < 13 ? snapshot(input) : input?.upgradeSnapshot,
-    settingsVersion: 13,
+    ...backupFields(backups.map(snapshot)),
+    settingsVersion: DEFAULT_SETTINGS.settingsVersion,
     legacyLayout:
       input?.legacyLayout ??
       (old?.settingsVersion === 10
@@ -134,6 +200,7 @@ export function migrate(
             previousSettings: undefined,
             upgradeSnapshot: undefined,
             priorUpgradeSnapshot: undefined,
+            olderUpgradeSnapshots: undefined,
           }
         : undefined),
   };

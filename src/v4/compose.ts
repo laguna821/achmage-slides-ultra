@@ -1,17 +1,18 @@
 import {hierarchy} from "../v5/hierarchy";
+import { chooseComposition, chooseFrontier } from "../v6/composition";
+import type { FrontierArm, SourceOption } from "../v6/frontier";
 import {rowsAtFloor} from "../v5/measure";
 import { stable } from "./reading";
 import { measurementSession } from "./measurement";
-import { summaryRow } from "../v3/profile";
 import { distribute, separateNotes, type Variant } from "./distribution";
-import { type Block, plain, escape } from "../v2/source";
+import { type Block, plain } from "../v2/source";
 import { type FigureBook } from "../v2/edits";
-import { chart, diagrams } from "../v2/figures";
+import { diagrams } from "../v2/figures";
 import { type DiagramSpec } from "../v2/atlas";
 import type { Design } from "../v2/presets";
 import type { Policy } from "../v3/planner";
 import type { Representation } from "../v3/representation";
-import { prepareCharts } from "../v3/panels";
+import { comparisonFigure, prepareCharts } from "../v3/panels";
 import { keepUnits, bodyMinimum, gridRoles } from "./typography";
 
 type Table = Extract<Block, { kind: "table" }>;
@@ -36,6 +37,12 @@ type Run = {
   before: number;
 };
 type Condition = {
+  arm?: FrontierArm;
+  trialSuffix?: (html: string) => boolean;
+  source?: (limit: number, release?: number, table?: { index: number; tag: string }, from?: number) =>
+    SourceOption[];
+  boards?: boolean;
+  previous?: import("../v3/planner").LayoutPlan;
   blocks: Block[];
   start: number;
   width: (html: string) => number;
@@ -61,7 +68,7 @@ type Condition = {
 // A row label or a pair of numbers alone is not an axis. Use the name
 // already present in the source only if all observations identify a unique
 // series. Empty units in a table borrow the literal unit in the sentence.
-function namedSeries(t: Table | undefined, mark: Mark) {
+export function namedSeries(t: Table | undefined, mark: Pick<Mark, "spec">) {
   const { labels, values } = mark.spec;
   if (
     !t ||
@@ -98,48 +105,7 @@ function namedSeries(t: Table | undefined, mark: Mark) {
   if (matches.length === 1) return matches[0];
 }
 
-export function comparisonFigure(
-  spec: DiagramSpec,
-  id: string,
-  metric = "비교",
-) {
-  if (spec.family !== "bar" || !spec.values) return "";
-  if (!spec.values.length)
-    return (
-      '<figure class="relation-figure v4-values">' +
-      spec.labels
-        .map((t) => "<div><strong>" + escape(t) + "</strong></div>")
-        .join("") +
-      "</figure>"
-    );
-  if (spec.values.length !== spec.labels.length) return "";
-  const raw = spec.values;
-  const rows = spec.labels.map((s, i) => [s, raw[i]]);
-  const graph = summaryRow(rows)
-    ? ""
-    : chart(
-        ["항목", metric],
-        rows.map((r) => r.map(escape)),
-        id,
-      );
-  if (graph) return graph;
-  // Identical dimensions are required by the detector. For unsupported
-  // measures use a labelled pair, without inventing a numeric scale.
-  return (
-    '<figure class="relation-figure v4-values">' +
-    spec.labels
-      .map(
-        (s, i) =>
-          "<div><span>" +
-          escape(s) +
-          "</span><strong>" +
-          escape(raw[i]) +
-          "</strong></div>",
-      )
-      .join("") +
-    "</figure>"
-  );
-}
+export { comparisonFigure };
 
 export function collect(c: Condition) {
   const input = c.blocks;
@@ -155,6 +121,7 @@ export function collect(c: Condition) {
     const b = input[j];
     if (
       b.kind === "flow" &&
+      !b.superseded &&
       /^<p[ >]/.test(b.html) &&
       !/<(?:img|math|video|audio)\b/.test(b.html)
     ) {
@@ -197,6 +164,7 @@ export function collect(c: Condition) {
       run.parts.push(b.html);
     } else if (
       b.kind === "table" &&
+      !b.restricted && !b.superseded &&
       !run.table &&
       b.rows.length >= 1 &&
       b.rows.length <= (c.auto?rowsAtFloor(c.available):14) &&
@@ -248,6 +216,14 @@ export function collect(c: Condition) {
       mark.benefit < 1000
     )
       mark.benefit = Math.min(mark.benefit, 6);
+    // Competing illustrations may be equally well formed. Prefer the one
+    // whose independent labels are actually named in the adjacent evidence.
+    if (run.table && !mark.repeated && mark.benefit < 1000) {
+      const cells = run.table.rows.flat().map(plain);
+      const grounded = new Set(mark.spec.labels.filter(label =>
+        label.trim().length >= 2 && cells.some(cell => cell.includes(label))));
+      if (grounded.size > 1) mark.benefit += Math.min(3, grounded.size) * 16;
+    }
     const base = eligible({ ...run, chart: mark });
     if (!base || base.end < mark.requiredEnd) continue;
     runs.push(base);
@@ -480,6 +456,7 @@ export function verifiedGrid(area: HTMLElement) {
 type Search = {
   measures: ReturnType<typeof measurementSession>;
   pictures: Map<Mark, ReturnType<typeof diagrams>>;
+  marks: Mark[];
 };
 async function prepare(c: Condition, run: Run, limit: number, search: Search) {
   if (!run.chart) return;
@@ -499,8 +476,23 @@ async function prepare(c: Condition, run: Run, limit: number, search: Search) {
     );
     if (ink > (c.available - (c.hasHeader ? 134 : 0)) / 3) return;
   }
-  const entry = await draft.add(mark.spec, c.heading, mark.source, c.page);
-  if (entry.hidden) return;
+  // A hidden sibling still owns its ordinal and its undo handle. Speculative
+  // alternatives stay isolated, including other projections of the same fact.
+  let entry: Awaited<ReturnType<FigureBook["add"]>> | undefined;
+  for (const sibling of search.marks) {
+    if (sibling.index >= run.end || sibling.requiredEnd > run.end) continue;
+    const fork = draft.trial();
+    const candidate = await fork.add(sibling.spec, c.heading, sibling.source, c.page);
+    if (sibling === mark) {
+      if (candidate.hidden) return;
+      entry = candidate;
+    } else if (!candidate.hidden) {
+      if (Object.keys(fork.options(candidate.key)).some(k => k !== "hidden")) return;
+      continue;
+    }
+    draft.accept(fork);
+  }
+  if (!entry) return;
   let image = "";
   let graphic = {
     width: Math.max(360, d.base * 16),
@@ -523,16 +515,19 @@ async function prepare(c: Condition, run: Run, limit: number, search: Search) {
     }
   if (!image) return;
   const auto = entry.original.family !== "mermaid";
+  const owner = (index: number) => c.arm ? ' data-read-index="' + index + '"' : "";
+  const indices = c.blocks.slice(run.first, run.end).flatMap((b, i) =>
+    b.kind === "flow" ? [run.first + i] : []);
   const visual = image.replace(
     "<figure ",
-    '<figure data-figure="' +
+    '<figure' + (auto ? "" : owner(mark.index)) + ' data-figure="' +
       entry.key +
       '" ' +
       (auto ? 'data-auto="' + entry.original.family + '" ' : ""),
   );
   const rowId = c.blockId(run.tableAt);
   const charts =
-    table && c.charts && c.choices.get(table)?.mode === "paired"
+    table && !table.restricted && !table.superseded && c.charts && c.choices.get(table)?.mode === "paired"
       ? await prepareCharts(
           table,
           rowId,
@@ -614,7 +609,7 @@ async function prepare(c: Condition, run: Run, limit: number, search: Search) {
     first
       .map(
         (p,i) =>
-          '<div class="' + (emphasis?.focus===i?"v5-anchor ":"") +
+          '<div' + owner(indices[i]) + ' class="' + (emphasis?.focus===i?"v5-anchor ":"") +
           (c.width(p) < d.width * 0.81
             ? "summary"
             : c.width(p) > d.width * 2
@@ -627,7 +622,8 @@ async function prepare(c: Condition, run: Run, limit: number, search: Search) {
       .join("") +
     "</div>";
   const label = tail.length
-    ? '<div class="v4-notes">' + tail.map(keepUnits).join("") + "</div>"
+    ? '<div class="v4-notes">' + tail.map((p, i) =>
+      keepUnits(p).replace(/^<p(?=[ >])/, "<p" + owner(indices[first.length + i]))).join("") + "</div>"
     : "";
   const plot =
     (table && c.auto && entry.current.family === "bar" && !entry.custom
@@ -638,7 +634,7 @@ async function prepare(c: Condition, run: Run, limit: number, search: Search) {
     visual +
     "</div>";
   const pinned =
-    keepChart ||
+    keepChart || !!charts?.entry.hidden ||
     Object.keys(draft.options(entry.key)).some((k) => k !== "hidden");
   return {
     count,
@@ -650,7 +646,7 @@ async function prepare(c: Condition, run: Run, limit: number, search: Search) {
     why: charts?.why[0],
     build(v: Variant) {
       const tab = table
-        ? '<div class="v4-data">' +
+        ? '<div' + owner(run.tableAt) + ' class="v4-data">' +
           record(table, rowId, charts?.tag ?? "", v.columns) +
           "</div>"
         : "";
@@ -694,183 +690,131 @@ async function prepare(c: Condition, run: Run, limit: number, search: Search) {
   };
 }
 
+// A numerical lookup can own its original row handles without a chart.
+// Protect an established comparison axis and any user-selected encoding.
+async function lookupAlternative(c: Condition) {
+  const { start, blocks } = c;
+  if (!c.source || !c.charts || blocks.length - start < 4) return;
+  for (let index = start; index < Math.min(blocks.length, start + 12); index++) {
+    const b = blocks[index];
+    if (b.media?.length || b.kind === "code" || c.choices.get(b)?.spec) return;
+    if (b.kind !== "table") continue;
+    if (index === start || b.restricted || b.superseded || b.node?.observation?.axis ||
+        c.choices.get(b)?.mode !== "paired" || b.rows.length > rowsAtFloor(c.available)) return;
+    const draft = c.book.trial();
+    const charts = await prepareCharts(b, c.blockId(index), draft, c.heading, c.page, c.policy.density);
+    if (charts && Object.keys(draft.options(charts.entry.key)).some(k => k !== "hidden")) return;
+    return { index, draft, tag: charts?.tag ?? "" };
+  }
+}
+
 export async function mixedPlan(c: Condition) {
-  const windows = collect(c);
-  if (!windows?.length) return;
-  type Prepared = NonNullable<Awaited<ReturnType<typeof prepare>>>;
-  type Attempt = { p: Prepared; v: Variant; ceiling: number; key: string };
-  const choices: Attempt[] = [];
-  const d = c.design;
+  const windows = c.boards === false ? [] : collect(c) ?? [];
   const search: Search = {
-    measures: c.measures ?? measurementSession(d.font),
+    measures: c.measures ?? measurementSession(c.design.font),
     pictures: new Map(),
+    marks: [...new Set(windows.map(w => w.chart!))].sort((a,b) => a.index - b.index),
   };
-  let considered = 0;
-  const reference = Math.max(...windows.map((w) => w.end));
-  const suffix = windows.some((w) => w.end !== reference)
-    ? c.continuation(reference)
-    : 0;
-  // Reserve ends before cutting the search to eight trials. One long
-  // interval can have more alternatives than the entire DOM budget.
   const ends = new Set<number>();
   const tasks = new Set<string>();
-  const front = windows.filter((w) => {
+  const front = windows.filter(w => {
     if (ends.has(w.end)) return false;
     ends.add(w.end);
     return true;
   });
-  // One next-page measurement per competing boundary. These probes consume
-  // the same DOM budget as this page. No speculative editor entry is saved.
-  const probes = new Map<number,NonNullable<ReturnType<NonNullable<Condition["probe"]>>>>();
-  if(front.length>1 && c.probe) {
-    for (const w of front) {
-      if (probes.size>=2) break;
-      const proof=c.probe(w.end);
-      if (proof) probes.set(w.end,proof);
-    }
-  }
-  function remaining(end:number) {
-    const follow=probes.get(end);
-    if(!follow) return c.continuation(end);
-    const unused=Math.max(0,.48-follow.height/c.available);
-    return follow.fit ? 125 + Math.round(60*unused) + c.continuation(follow.end)
-      : c.continuation(end) + 125;
-  }
-  const distinct = windows.filter((w) => {
+  const distinct = windows.filter(w => {
     const id = w.chart!.index + "/" + w.chart!.id;
     if (tasks.has(id)) return false;
     tasks.add(id);
     return true;
   });
-  for (const window of [...new Set([...front, ...distinct, ...windows])].slice(
-    0,
-    8,
-  )) {
-    const p = await prepare(
-      c,
-      window,
-      Math.floor(64 / Math.min(8, windows.length)),
-      search,
-    );
+  // Only a complete, automatically repeated comparison can release its
+  // source table to the text compositor. Other reading goals stay attached.
+  const repeated = !!c.source && windows.length > 0 && windows.every(w =>
+    !!w.table && w.chart?.repeated && !w.chart.approved && w.chart.spec.family !== "mermaid");
+  const pool = [...new Set([...front, ...distinct, ...windows])].slice(0, 8);
+  const capacity = c.arm === "D" && c.source && c.blocks.length - c.start >= 3 ? 44 : 64;
+  const budget = repeated ? (c.arm ? Math.floor(capacity * .6) : 40) : capacity;
+  let considered = 0;
+  const prepared = [];
+  for (const window of pool) {
+    const p = await prepare(c, window, Math.floor(budget / pool.length), search);
     if (!p) continue;
     considered += p.count;
-    const pressure = remaining(window.end) - suffix;
-    for (const v of p.shortlist) {
-      const key = JSON.stringify([
-        p.mark.id,
-        window.end,
-        v.frame,
-        v.size,
-        v.share,
-        v.extra,
-      ]);
-      choices.push({
-        p,
-        v,
-        key,
-        ceiling: v.score + p.mark.benefit * 8 - pressure,
-      });
-    }
+    prepared.push(p);
   }
-  const hasPatch = choices.some((o) => o.p.pinned);
-  const ranked = choices
-    .filter((o) => !hasPatch || o.p.pinned)
-    .sort(
-      (a, b) =>
-        b.ceiling - a.ceiling ||
-        b.p.run.end - a.p.run.end ||
-        stable(a.key, b.key),
-    );
-  // Reserve a seat for each distinct task and each page end. A surplus of
-  // one shape must not exhaust the measurement budget before its rival.
-  const seen = new Set<Prepared>();
-  const initial = ranked.filter((o) => {
-    if (seen.has(o.p)) return false;
-    seen.add(o.p);
-    return true;
-  });
-  const sampled = new Set<string>();
-  const shortlist = [...new Set([...initial, ...ranked])].slice(0, 8-probes.size);
-  const rejected: string[] = [];
-  let measured = probes.size;
-  let best: (Attempt & { markup: string; score: number }) | undefined;
-  for (const attempt of shortlist) {
-    const family = attempt.p.mark.spec.family;
-    if (best && best.score >= attempt.ceiling && sampled.has(family)) continue;
-    sampled.add(family);
-    const { v, p } = attempt;
-    const { table } = p.run;
-    // An isolated FigureBook trial is accepted only after its source range wins.
-    const markup = p.build(v);
-    measured++;
-    if (!c.trial(markup)) {
-      rejected.push(v.frame + " " + v.size + "px · 공간 또는 최소 글자 크기");
-      continue;
-    }
-    const copyEl = c.area.querySelector<HTMLElement>(".v4-copy")!;
-    const fill =
-      Array.from(copyEl.querySelectorAll("p")).reduce(
-        (a, p) => a + p.getBoundingClientRect().height,
-        0,
-      ) / Math.max(1, copyEl.clientHeight);
-    let penalty = 65 * Math.max(0, 0.48 - fill, fill - 0.89);
-    if (table) {
-      // Use the already validated layout. Wrapped cells, notes and labels can
-      // change how much of the board is lost to a single empty rectangle.
-      const board = copyEl.parentElement!;
-      const grid = board.querySelector<HTMLElement>(".v4-data table")!;
-      const figure = board.querySelector<HTMLElement>(".v4-plot>figure")!;
-      const slack = (el: HTMLElement, target: number) =>
-        Math.max(0, el.parentElement!.clientHeight * target - el.clientHeight) *
-        el.clientWidth;
-      // Leave ordinary breathing room alone so that small differences in
-      // wrapping don't trigger more layout trials. Beyond a tenth of the
-      // board, charge the same excess cost as the capacity model.
-      const vacant = slack(grid, 1) + slack(figure, 0.5);
-      const fraction = vacant / (board.clientHeight * board.clientWidth);
-      penalty += 500 * Math.max(0, fraction - 0.1);
-    }
-
-    const score = attempt.ceiling - Math.round(penalty);
-    if (!best || best.score < score) best = { ...attempt, markup, score };
+  const pinned = prepared.some(p => p.pinned);
+  const allow = repeated && !pinned && prepared.length === windows.length
+    ? Math.max(...ends) : undefined;
+  const lookup = !windows.length ? await lookupAlternative(c) : undefined;
+  const generated = c.source?.(capacity - considered, allow, lookup) ?? [];
+  considered += generated.length;
+  const source = allow === undefined ? generated : generated.filter(o => o.end >= allow);
+  const boards = prepared.filter(p => !pinned || p.pinned).flatMap(p =>
+    p.shortlist.map(v => ({
+      kind: "board" as const,
+      key: JSON.stringify([p.mark.id, p.run.end, v.frame, v.size, v.share, v.extra]),
+      grammar: "evidence-" + v.frame,
+      shape: v.frame,
+      family: p.mark.spec.family,
+      end: p.run.end,
+      floor: v.size <= bodyMinimum(c.design.base),
+      size: v.size,
+      ...(c.arm ? {
+        tracks: Object.values(v.geometry),
+        cellSize: v.cell,
+        repeated: p.mark.repeated && !p.pinned && !p.mark.approved,
+      } : {}),
+      priority: v.score + p.mark.benefit * 8,
+      build: () => p.build(v),
+      p, v,
+    })),
+  );
+  const winner = c.arm
+    ? chooseFrontier(c, c.arm, [...boards, ...source], considered,
+      c.source ? (from, limit) => c.source!(limit, undefined, undefined, from) : undefined)
+    : chooseComposition(c, [...boards, ...source]);
+  if (!winner) return considered ? { kind: "failed" as const, considered, measured: 0, rejected: [] } : undefined;
+  if ("considered" in winner) considered = winner.considered;
+  if (winner.failed) return { ...winner, kind: "failed" as const, considered };
+  const { option, markup, measured, rejected, sampled, probes, continuation } = winner;
+  const shared = { markup, considered, measured, rejected, through: option.end - 1, size: option.size,
+    frontier: "frontier" in winner ? winner.frontier : undefined };
+  if (option.kind === "source") {
+    const label = !c.arm || c.policy.density === "dense" ? "고밀도" : c.policy.density === "sparse" ? "저밀도" : "자동 밀도";
+    const reason = label + " · 원문 " + option.units + "개 구간 · " + option.rows + "행 · 본문 " + option.size + "px" +
+      (option.cellSize ? " · 원표 " + option.cellSize + "px" : "") +
+      (allow !== undefined ? " · 원표와 중복된 자동 도식 생략" : "");
+    const book = lookup && option.end > lookup.index ? lookup.draft : undefined;
+    return { ...shared, kind: option.kind, reason, book };
   }
-  if (!best) return;
-  const { p, v, markup } = best;
-  // Restore the winning geometry before the caller reads sizes/commits.
-  if (!c.trial(markup)) return;
+  const { p, v } = option;
   return {
-    ...v,
-    markup,
-    score: best.score,
+    ...shared,
+    kind: option.kind,
     book: p.draft,
-    through: p.run.end - 1,
-    considered,
-    measured,
-    rejected,
     proof: {
       from: p.run.first,
       to: p.run.end,
       figure: p.mark.index,
-      ends: [...new Set(initial.map((o) => o.p.run.end))].sort((a, b) => a - b),
-      alternatives: [...new Set(initial.map((o) => o.p.mark.spec.family))],
+      ends: [...new Set(boards.map(o => o.end))].sort((a, b) => a - b),
+      alternatives: [...new Set(boards.map(o => o.family))],
       chosen: p.mark.spec.family,
       repeated: !!p.mark.repeated,
-      measured: Array.from(sampled),
-      continuation: windows.length > 1 ? remaining(p.run.end) : 0,
-      probes: [...probes.values()],
+      measured: sampled,
+      continuation,
+      probes,
     },
     reason: [
       p.mark.reason,
       v.reason,
       v.extra ? p.why : "",
       "기준 " + v.size + "px",
-      v.display?"원문 강조 "+v.display+"px":"",
+      v.display ? "원문 강조 " + v.display + "px" : "",
       c.auto && p.run.table
-        ? "원표 " + (v.cell??gridRoles(d.base, v.size).cell) + "px"
+        ? "원표 " + (v.cell ?? gridRoles(c.design.base, v.size).cell) + "px"
         : "",
-      initial.length > 1 ? "표현·경계 " + initial.length + "개 비교" : "",
-    ]
-      .filter(Boolean)
-      .join(" · "),
+      prepared.length > 1 ? "표현·경계 " + prepared.length + "개 비교" : "",
+    ].filter(Boolean).join(" · "),
   };
 }

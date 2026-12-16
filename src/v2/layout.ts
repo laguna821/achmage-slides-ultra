@@ -1,4 +1,22 @@
-import {denseLayout,visualOwners,fitPassage} from "../v5/density";
+import {arm as variant, type DocumentGroup} from "../../studies/document/ownership";
+import {options as candidates50} from "../../studies/document/projection";
+import {footprint} from "../../studies/reading/spread";
+import {pace} from "../../studies/reading/pace";
+import {onScale,type Scale} from "../../studies/reading/band";
+import {panels} from "../../studies/reading/excerpt";
+import {transform} from "../../studies/reading/transaction";
+import {authorize,gridReceipt,permit,receipt} from "../../studies/reading/rights";
+import {allocate as search} from "../../studies/reading/search";
+import {allocate,geometry} from "../../studies/section/measure";
+import {combine,smallTable,type Lease} from "../../studies/section/compose";
+import type {Indexed} from "../../studies/section/ownership";
+import {comparisonFigure as compare50} from "../../src/v4/compose";
+import {titleLines} from "../../studies/reading/headline";
+import {refineTitle,insideBoard} from "../../studies/document/presentation";
+import {denseOptions,visualOwners,fitPassage} from "../v5/density";
+import { layoutArm, controlLayout } from "../v6/experiment";
+import { passageOptions, physicalFailure } from "../v6/frontier";
+import type { FrontierProof, RecoveryProof } from "../v6/composition";
 import { calloutBreaks } from "../v5/callouts";
 import { videoPanel } from "../v5/videoLinks";
 import { makeElement } from "./dom";
@@ -66,8 +84,10 @@ function readingSurface(b: Block): Block {
     b.items.map((text,j)=>'<span role="listitem"'+
       (b.start===null?'':' data-index="'+(b.start+j)+'"')+
       '>'+text.replace(/^<p>(.*)<\/p>$/s,"$1")+'</span>').join('')+'</span></p>';
-  return {kind:"flow",html,node:b.node,semantics:b.semantics};
+  return {kind:"flow",html,node:b.node,semantics:b.semantics,
+    restricted:b.restricted,superseded:b.superseded};
 }
+import {besideDiagram} from "../../studies/reading/authored";
 import { diagrams } from "./figures";
 import {
   depicts,
@@ -136,6 +156,8 @@ function rangeChart(
   return chart;
 }
 export interface Page {
+  allocation52?:import("../../studies/reading/search").SurfaceCost[];
+  direction52?:string;
   key: string;
   chapter: number;
   group: number;
@@ -218,6 +240,16 @@ function inBounds(area: HTMLElement) {
   );
 }
 
+function pageGeometry(content: HTMLElement) {
+  const rect = content.getBoundingClientRect();
+  const boxes = Array.from(content.children, el => {
+    const r = el.getBoundingClientRect();
+    return [r.left - rect.left, r.top - rect.top, r.width, r.height].map(v => Math.round(v * 100) / 100);
+  });
+  const height = boxes.length ? Math.ceil(boxes.at(-1)![1] + boxes.at(-1)![3] - boxes[0][1]) : 0;
+  return { rect, boxes, height };
+}
+
 function spans(n: number, weights: number[], hallym: boolean): number[] {
   const large = weights.indexOf(Math.max(...weights));
   const first = large === 0;
@@ -252,6 +284,7 @@ export async function paginate(
   progress?: (pages: Page[], group: number) => void | Promise<void>,
   joinAnalysis?: ()=>Promise<void>,
 ): Promise<Page[]> {
+  const arm = layoutArm(s);
   const probe = makeElement(host, "iframe");
   probe.className = "achmage-measure-plane";
   probe.setAttribute("aria-hidden", "true");
@@ -318,7 +351,7 @@ export async function paginate(
         signal?.throwIfAborted();
         links=cache?.references ?? documentEvidence(groups);
       }
-      const original = groups[group];
+      const original:DocumentGroup & Indexed = groups[group];
       const pref = preferenceFor(original,prefs);
       // An approved interval can start *before* the list that supplies
       // its operands. Keep the whole interval addressable in the same mode.
@@ -332,7 +365,7 @@ export async function paginate(
               if(original.blocks[j]?.kind==="list")listMembers.add(j);
         });
       }
-      const g=listMembers.size ? {...original,blocks:original.blocks.map((b,i)=>listMembers.has(i)?readingSurface(b):b)} : original;
+      let g=listMembers.size ? {...original,blocks:original.blocks.map((b,i)=>listMembers.has(i)?readingSurface(b):b)} : original;
       const modern = !!g.semantic;
       const policy = sectionPolicy(
         g,
@@ -343,7 +376,7 @@ export async function paginate(
       let decision = emptyDecision(policy);
       book.anchor = g.semantic?.duplicate ? undefined : g.semantic?.id;
       book.group = group;
-      if (cache?.reuse(group, chapter, pages, book.entries)) {
+      if (cache?.reuse(group, chapter, pages, book.entries, d)) {
         chapter =
           pages[pages.length - 1].chapter +
           (["cover", "divider"].includes(pages[pages.length - 1].kind) ? 1 : 0);
@@ -356,7 +389,12 @@ export async function paginate(
           pref?.approved?.includes(view.key) &&
           (s.autoChart !== false || !["bar", "pie"].includes(fact.option!.spec.family)),
         ).length === 1;
-      const paragraph = (b: Block) => b?.kind === "flow" &&
+      const copies=variant(s)==="E"&&s.autoDiagrams!==false&&s.autoChart!==false&&!policy.pref.hideAuto&&
+          !pref?.pinned&&!pref?.alternate&&!g.semantic?.duplicate?
+          await panels(g,book,b=>!hasApproval(b)&&!b.superseded):undefined;
+      const preserve = (b: Block) => (b.kind === "table" && !!b.restricted) ||
+        (!!b.superseded && !hasApproval(b));
+      const paragraph = (b: Block) => b?.kind === "flow" && !preserve(b) &&
         (isParagraph(b.html) || (b.node?.source.token.endsWith("_list_open") && b.html.includes("v4-evidence-list")) ||
           // Preserve explicit line breaks in the caption. Only the eligibility
           // test treats them as spaces, and only for a user-selected diagram.
@@ -384,19 +422,22 @@ export async function paginate(
             b,
             g.blocks[j + 1],
             policy.pref,
-            s.autoDiagrams !== false,
-            s.autoChart !== false,
+            s.autoDiagrams !== false && !preserve(b),
+            s.autoChart !== false && !preserve(b),
             evidenceTables.get(b),
           ),
         ]),
       );
       let section:ReturnType<typeof sectionCosts>|undefined;
       let proof:import("../v4/typography").ResolvedLayoutPlan["composition"];
+      let frontier: FrontierProof | undefined;
       let sequencePlan: Sequence | undefined;
       let typePlan: TypographyPlan | undefined;
       const canSize =
         modern && automatic(s) && !policy.pref.pinned && !policy.pref.alternate;
-      const reserved=canSize&&density==="dense"?visualOwners(g.blocks, b=>!!choices.get(b)?.spec||hasApproval(b),paragraph):undefined;
+      const experimental = arm !== "A" && canSize && s.proseLayout !== false &&
+        s.tier3BodyPolishing && !g.semantic?.provisional ? arm : undefined;
+      const reserved=canSize&&(density==="dense"||experimental)?visualOwners(g.blocks, b=>!!choices.get(b)?.spec||hasApproval(b),paragraph):undefined;
       let refs: string[] = [];
       const reserve = Math.max(0, Math.min(d.height * 0.4, shrink[group] ?? 0));
       const areaHeight = Math.floor(d.height - reserve);
@@ -425,20 +466,33 @@ export async function paginate(
           ? String(parseInt(g.semantic.id.slice(0, 12), 16))
           : String(group);
       const blockId = (index: number) => "g" + namespace + "b" + index;
+      const gridProofs=new Map<string,{key:string;proofs:import("../../studies/reading/claim").License[]}>();
+      const registerSeries=(id:string,p:Awaited<ReturnType<typeof prepareCharts>>)=>{
+        if(p?.certified.length&&p.candidates.length){
+          gridProofs.set(id,{key:p.entry.key,proofs:p.certified});
+          latestTrial=undefined;
+        }
+      };
       let latestTrial: string | undefined;
       let fits = false;
+      let recovery: RecoveryProof | undefined;
       const trial = (html: string) => {
         signal?.throwIfAborted();
         if (latestTrial === html) return fits;
         if (!latestTrial || !resizeBoard(area, latestTrial, html))
           area.replaceChildren(...Array.from(fragment(doc, html).childNodes));
         latestTrial = html;
-        fits = inBounds(area);
+        fits = inBounds(area)&&(!copies||!html.includes("data-pair-id=")||copies.trial(area))&&(!html.includes("data-grid-series=")||gridReceipt(area,gridProofs));
+        if (recovery) {
+          recovery.mandatory.trials++;
+          if (!fits) recovery.mandatory.rejected++;
+        }
         return fits;
       };
       // Companions go after the last frame containing their source. The
       // paragraph or list stays intact, even when it spans multiple pages.
       const companions = new Map<number, number>();
+      const ledger52:import("../../studies/reading/search").SurfaceCost[]=[];
       const startPage=pages.length;
       let inserting=false;
       const hasClips = g.blocks.some(b=>b.clips?.length&&!b.onlyClip);
@@ -450,10 +504,10 @@ export async function paginate(
         if (
           kind === "body" &&
           canSize &&
-          !typePlan &&
+          !recovery && !typePlan && !decision.measured &&
           s.tier3BodyPolishing &&
           !g.semantic?.provisional &&
-          only?.kind === "flow" &&
+          only?.kind === "flow" && !only.superseded &&
           only.html === html &&
           isParagraph(html) &&
           !choices.get(only)?.spec &&
@@ -467,9 +521,9 @@ export async function paginate(
           throw new Error(
             "Slide " + (pages.length + 1) + " exceeds its safe area.",
           );
-        if(kind==="body"&&canSize&&density==="dense"&&s.tier3BodyPolishing&&
+        if(!frontier&&!recovery&&kind==="body"&&canSize&&density==="dense"&&s.tier3BodyPolishing&&
            !g.semantic?.provisional){
-          const result=fitPassage(area,html,d.base,8-decision.measured,trial);
+          const result=fitPassage(area,html,d.base,Math.min(8-decision.measured,64-decision.considered),trial);
           if(result){
             html=result.html;
             decision.considered+=result.measured;
@@ -490,37 +544,34 @@ export async function paginate(
         if (kind !== "body") sheet.setAttribute("data-kind", kind);
         if (finalFrame.art && finalFrame.backdrop !== trialFrame.backdrop)
           sheet.setAttribute("data-backdrop", finalFrame.backdrop);
-        const heading = finalFrame.hero ? "" : meta;
+        const sectionTitles=original.structure50?.topics.filter(j=>j>=firstBlock&&j<=last).map(j=>{
+          const x=g.blocks[j];return x.kind==="flow"?plain(x.html):"";
+        }).filter(Boolean);
+        if(sectionTitles?.length)sheet.setAttribute("data-topic",sectionTitles.join(" · "));
+        else sheet.removeAttribute("data-topic");
+        const heading = finalFrame.hero ? "" : (original.sectionIndex&&sectionTitles&&sectionTitles.length>1?meta:(sectionTitles?.[0]??meta));
         if (running.textContent !== heading) running.textContent = heading;
         if (folio)
           folio.textContent = String(pages.length + 1).padStart(2, "0");
         if (reserve) area.removeAttribute("style");
         // Always validate the final classes, backdrop, folio and full area,
         // even if a previous trial succeeded under the same geometry.
-        if (!inBounds(sheet.querySelector<HTMLElement>(".area")!))
+        if (!inBounds(sheet.querySelector<HTMLElement>(".area")!)||!geometry(sheet.querySelector<HTMLElement>(".area")!))
           throw new Error(
             "Slide " + (pages.length + 1) + " failed the final bounds check.",
           );
+        if (recovery) {
+          recovery.mandatory.final++;
+          recovery.total = recovery.optional.measured + recovery.mandatory.trials + recovery.mandatory.final;
+          // An intact paragraph replaces the reserved restoration and final
+          // checks. Split and specialist costs stay explicit in recovery.
+          if (recovery.owner === "flow" && !recovery.split && recovery.optional.measured <= 6)
+            decision.measured = recovery.total;
+        }
         let plan: LayoutPlan | undefined;
         if (g.semantic) {
           const content = sheet.querySelector<HTMLElement>(".area")!;
-          const rect = content.getBoundingClientRect();
-          const boxes = Array.from(content.children, (el) => {
-            const r = el.getBoundingClientRect();
-            return [
-              r.left - rect.left,
-              r.top - rect.top,
-              r.width,
-              r.height,
-            ].map((v) => Math.round(v * 100) / 100);
-          });
-          const height = boxes.length
-            ? Math.ceil(
-                boxes[boxes.length - 1][1] +
-                  boxes[boxes.length - 1][3] -
-                  boxes[0][1],
-              )
-            : 0;
+          const { rect, boxes, height } = pageGeometry(content);
           const grammar =
             content.querySelector<HTMLElement>("[data-grammar]")?.dataset
               .grammar ??
@@ -537,7 +588,8 @@ export async function paginate(
                         ? "poster"
                         : decision.grammar)));
           const rows = Array.from(
-            content.querySelectorAll("[data-row]"),
+            content.querySelectorAll(content.querySelector("figure[data-grid-series]")
+              ? "table tr[data-row],.record[data-row]" : "[data-row]"),
             (el) => Number(el.getAttribute("data-row")!.split("-").pop()),
           );
           const to = last;
@@ -582,7 +634,14 @@ export async function paginate(
           };
           if (s.autoDiagrams !== false && !plan.locked && !plan.provisional) {
             const proposals = selected.flatMap((choice) => choice?.proposals ?? []);
-            if (proposals.length) plan.proposals = proposals;
+            if (proposals.length) {
+              // Only a graphic at this exact source can witness an approval.
+              // A failed visual trial can still leave its choices available.
+              const index=proof?.figure??(firstBlock===to?firstBlock:undefined);
+              const visible=index!==undefined&&content.querySelector("figure[data-auto]")?
+                choices.get(g.blocks[index])?.reading?.units.find(u=>u.approved)?.fact.option?.key:undefined;
+              plan.proposals=proposals.map(p=>({...p,applied:p.key===visible}));
+            }
           }
           const sample =
             content.querySelector<HTMLElement>(
@@ -593,7 +652,15 @@ export async function paginate(
           const style = doc.defaultView!.getComputedStyle(sample);
           const px = Number.parseFloat(style.fontSize);
           const textHeight = Number.parseFloat(style.lineHeight) || px * 1.45;
+          const occupancy = measureOccupancy(content, !!frontier);
+          if (frontier) {
+            const reason = physicalFailure(frontier.intent, frontier.envelope, occupancy);
+            if (reason) throw Error("Slide " + (pages.length + 1) + " failed final check · " + reason);
+            frontier.sources = occupancy.sources ?? [];
+          }
           plan.resolved = {
+            ...(frontier ? { frontier } : {}),
+            ...(recovery ? { recovery } : {}),
             stages: evidenceStages(g.blocks.slice(firstBlock,to+1), selected, content, plan.proposals?.length ?? 0),
             origin:
               g.headingSource?.start ?? g.semantic.nodes[0]?.source.start ?? 0,
@@ -604,7 +671,7 @@ export async function paginate(
               !!content.querySelector(".headline,.hero"),
             ),
             structure: grammar,
-            occupancy: measureOccupancy(content),
+            occupancy,
             composition: proof,
             components: proof || content.querySelector(".v4-source") ? Array.from(content.querySelectorAll<HTMLElement>(".v4-copy>div,.v4-plot,.v4-data table,.v4-notes,.v4-aux,.v4-cell"),el=>{
               const r=el.getBoundingClientRect();
@@ -639,12 +706,21 @@ export async function paginate(
                   }),
           };
           proof=undefined;
+          frontier=undefined;
+          // The original frontier is charged once. Each further page owns
+          // only its own mandatory trials and actual final-class validation.
+          if (recovery) recovery = {
+            ...recovery, continuation: true, total: 0, optional: { considered: 0, measured: 0 },
+            mandatory: { trials: 0, rejected: 0, final: 0 },
+          };
           typePlan = undefined;
           decision = emptyDecision(policy);
           sequencePlan = undefined;
           refs = [];
         }
         const page: Page = {
+          allocation52:pages.length===startPage?ledger52:undefined,
+          direction52:variant(s)==="E"&&kind==="body"?footprint(sheet.querySelector<HTMLElement>(".area")!):undefined,
           plan,
           key: "",
           chapter,
@@ -661,6 +737,7 @@ export async function paginate(
             if(item?.clips&&!item.onlyClip)companions.set(index,pages.length);
           }
         }
+        copies?.commit(area,pages.length);
         pages.push(page);
         firstBlock = Math.max(0, activeBlock);
         if (sheet.className !== trialFrame.classes)
@@ -711,6 +788,7 @@ export async function paginate(
       // A pathological paragraph may contain nested formatting. Clone DOM ranges at
       // grapheme boundaries. Markup on both sides remains balanced, even inside links.
       function split(html: string, kind: FrameKind = "body") {
+        if (recovery) recovery.split = true;
         const container = fragment(doc, html);
         const walker = doc.createTreeWalker(
           container,
@@ -795,6 +873,20 @@ export async function paginate(
         suffix = "",
       ) {
         const proposals = focalPlans(html, role, d, s);
+        if(role==="title"&&proposals.length&&variant(s)!=="A"&&variant(s)!=="B"){
+          const {best,measured}=refineTitle(proposals,p=>{
+            const panel=heading+focalMarkup(html,p)+suffix;
+            if(!trial(panel))return 0;
+            const el=area.querySelector<HTMLElement>("[data-focal]")!;
+            return titleLines(el,p);
+          });
+          if(best){
+            typePlan=best;decision.considered=decision.measured=measured;
+            decision.rule="제목 실측 "+best.fontSize+"px";
+            return heading+focalMarkup(html,best)+suffix;
+          }
+          return;
+        }
         for (const [n, proposal] of proposals.entries()) {
           const markup = heading + focalMarkup(html, proposal) + suffix;
           if (!trial(markup)) continue;
@@ -873,7 +965,7 @@ export async function paginate(
         canSize &&
         !g.headingClips && g.blocks.length === 1 &&
         /^<h1>/.test(g.heading) &&
-        subtitle?.kind === "flow" && !subtitle.clips &&
+        subtitle?.kind === "flow" && !subtitle.clips && !subtitle.superseded &&
         isParagraph(subtitle.html) &&
         !choices.get(subtitle)?.spec &&
         plain(subtitle.html).length <= 100 &&
@@ -914,6 +1006,7 @@ export async function paginate(
         atom: (i: number) => string,
         keep = false,
       ) {
+        if (recovery) recovery.split = true;
         let at = 0;
         carryHeading();
         while (at < total) {
@@ -964,9 +1057,9 @@ export async function paginate(
           "</div>"
         );
       }
-      function list(b: Extract<Block, { kind: "list" }>) {
+      function list(b: Extract<Block, { kind: "list" }>, fallback = false) {
         if (
-          modern &&
+          !fallback && modern &&
           b.branches &&
           b.start === null &&
           density !== "sparse" &&
@@ -1008,7 +1101,7 @@ export async function paginate(
           }
         }
         if (
-          modern &&
+          !fallback && modern &&
           density !== "sparse" &&
           !held &&
           !b.branches &&
@@ -1108,7 +1201,7 @@ export async function paginate(
             "</div>";
           return tiles;
         };
-        if (modern && s.tier2Layouts && b.items.length > 1) {
+        if (!fallback && modern && s.tier2Layouts && b.items.length > 1) {
           const weights = b.items.map((item) =>
             Math.max(1, width(item) / d.base),
           );
@@ -1274,7 +1367,7 @@ export async function paginate(
           );
           held +=
             pending +
-            (content !== feature && trial(held + pending + feature)
+            (!recovery && content !== feature && trial(held + pending + feature)
               ? feature
               : content);
           pending = "";
@@ -1294,6 +1387,7 @@ export async function paginate(
         id: string,
         after?: Block,
         leadList?: Extract<Block, { kind: "list" }>,
+        fallback = false,
       ) {
         const count = b.head.length;
         // Column widths are pinned for EVERY continuation of a given panel.
@@ -1313,6 +1407,7 @@ export async function paginate(
           panels.push(cols);
         }
         const prepared =
+          !preserve(b) &&
           (!modern || choices.get(b)?.mode === "paired") &&
           !policy.pref.hideAuto &&
           s.autoChart !== false &&
@@ -1328,8 +1423,11 @@ export async function paginate(
                 !modern,
               )
             : undefined;
+        registerSeries(id,prepared);
         let graph = prepared?.candidates.length
-          ? panelHtml(prepared.candidates)
+          ? prepared.certified.length>1&&prepared.certified.length===prepared.candidates.length
+            ? panelHtml(prepared.candidates).replace('class="viz-grid"','class="viz-grid complete-grid"')
+            : panelHtml(prepared.candidates)
           : "";
         if (prepared?.why.length) decision.rule = prepared.why.join(" · ");
         const canJoin =
@@ -1341,7 +1439,7 @@ export async function paginate(
           !/<(?:table|pre|blockquote|figure)|class="tiles/.test(held) &&
           plain(held).length < 290;
         const totalRule =
-          modern && s.tier3BodyPolishing && !policy.pref.alternate
+          modern && !preserve(b) && s.tier3BodyPolishing && !policy.pref.alternate
             ? totalBand(b, plain)
             : "";
         if ((graph && !canJoin) || (!modern && panels.length > 1))
@@ -1349,9 +1447,15 @@ export async function paginate(
         for (let panel = 0; panel < panels.length; panel++) {
           const cols = panels[panel];
           const sum = cols.reduce((a, i) => a + widths[i], 0);
-          const markup = (at: number, n: number) => {
+          // A column is numeric only when every body row is a witnessed
+          // quantity. For partial columns retain the existing cell alignment.
+          const approved = new Set(prepared?.certified.flatMap(p=>
+            (p.coordinates??[]).map(cell=>cell.row+":"+cell.column)));
+          const measures = new Set(cols.filter(i=>approved.size&&b.rows.length&&
+            b.rows.every((_,r)=>approved.has((r+1)+":"+i))));
+          const markup = (at: number, n: number, annotate=false) => {
             const head = cols
-              .map((i) => '<th scope="col">' + b.head[i] + "</th>")
+              .map((i) => '<th scope="col"'+(annotate&&measures.has(i)?' data-quantity=""':'')+'>' + b.head[i] + "</th>")
               .join("");
             const col = cols
               .map(
@@ -1373,7 +1477,7 @@ export async function paginate(
                   cols
                     .map(
                       (i) =>
-                        "<td" +
+                        "<td" + (annotate&&measures.has(i)?' data-quantity=""':'') +
                         (/^[\d%+,. -]+$/.test(plain(r[i] ?? ""))
                           ? ' class="num"'
                           : "") +
@@ -1402,7 +1506,7 @@ export async function paginate(
           // Measure the composite before consuming the table, list, or adjacent diagram.
           // Empty/rejected candidates must never advance edit ordinals.
           if (
-            modern &&
+            !fallback && modern &&
             density !== "sparse" &&
             !policy.pref.alternate &&
             panels.length === 1 &&
@@ -1410,7 +1514,7 @@ export async function paginate(
             !held &&
             !panel
           ) {
-            const figs = prepared?.candidates ?? [];
+            const figs = prepared?.board?.candidates ?? prepared?.candidates ?? [];
             const ref = prepared?.entry;
             const tab = markup(0, b.rows.length);
             const adjacent =
@@ -1481,7 +1585,13 @@ export async function paginate(
                 why: string;
               }[] = [];
               const max = Math.min(figs.length, diagram ? 1 : 3);
-              for (let use = max; use >= Math.max(0, max - 1); use--) {
+              const intact = canSize && !g.semantic?.provisional && !diagram && !cards && max >= 2 && max === figs.length &&
+                prepared?.certified.length === max && prepared.certified.every(l=>l.marks) &&
+                !Object.keys(ref?.visual?.patch ?? {}).length &&
+                figs.every(z=>z.includes('data-grid-series=')&&z.includes('class="chart"'));
+              const completeTable = intact ? markup(0,b.rows.length,true) : tab;
+              let attempted = 0;
+              for (let use = max; use >= (intact ? max : Math.max(0, max - 1)); use--) {
                 if (!use && figs.length) continue;
                 const charts = figs.slice(0, use),
                   matched = charts.every((z) =>
@@ -1497,8 +1607,14 @@ export async function paginate(
                   other.push(leadList ? tab : cards);
                 }
                 if (!other.length) continue;
-                for (const ratio of [0.5, 0.46, 0.55, 0.41]) {
-                  const html =
+                const partitions = [0.5, 0.46, 0.55, 0.41].map(ratio=>({ratio,scale:0}));
+                if(intact)for(const scale of [1.32,1.16,1,.88])partitions.push({ratio:.5,scale});
+                for (const {ratio,scale} of partitions) {
+                  attempted++;
+                  const html = scale ?
+                    pending +
+                    '<article class="atlas-board full-register" data-grammar="evidence-board" style="--series-count:' +
+                    use + ';--register-scale:' + scale + '">' + stack([completeTable]) + stack(charts) + '</article>' :
                     pending +
                     '<article class="atlas-board" data-grammar="evidence-board" style="--cols:minmax(0,' +
                     ratio +
@@ -1563,8 +1679,8 @@ export async function paginate(
                     score,
                     use,
                     why: [
-                      cards ? "목록과 원표" : "원표",
-                      ...(prepared?.why.slice(0, use) ?? []),
+                      scale ? "전체 너비 원표와 병렬 비교 · " + occupied.min + "px 이상" : cards ? "목록과 원표" : "원표",
+                      ...((prepared?.board ?? prepared)?.why.slice(0, use) ?? []),
                       diagram ? "인접 도식" : "",
                     ]
                       .filter(Boolean)
@@ -1577,7 +1693,7 @@ export async function paginate(
                 decision.rule = best.why;
                 decision.considered =
                   (prepared?.considered ?? 0) + candidates.length;
-                decision.measured = 4 * Math.min(2, max || 1);
+                decision.measured = attempted;
                 const take = !!diagram || (!leadList && !!cards);
                 if (take) through++;
                 if (diagram) book.accept(preview);
@@ -1598,12 +1714,13 @@ export async function paginate(
           if (
             graph &&
             prepared &&
+            !prepared.certified.length &&
             prepared.candidates.length > 1 &&
             b.rows.length < 19
           )
             graph = prepared.candidates[0];
           if (
-            modern &&
+            !fallback && modern &&
             !panel &&
             !graph &&
             (panels.length > 1 ||
@@ -1672,7 +1789,7 @@ export async function paginate(
             if (b.rows.length <= 18) {
               const data = markup(0, b.rows.length);
               if (
-                totalRule &&
+                !fallback && totalRule &&
                 density !== "sparse" &&
                 !policy.pref.pinned &&
                 !reserve &&
@@ -1727,7 +1844,7 @@ export async function paginate(
                     ? [footer]
                     : [footer, ""]
                   : [""]) {
-                  for (const scale of s.tier3BodyPolishing
+                  for (const scale of s.tier3BodyPolishing && !fallback
                     ? ["spacious", "comfortable", ""]
                     : [""]) {
                     const candidate =
@@ -1827,6 +1944,10 @@ export async function paginate(
           if (trial(graph)) {
             if (prepared) prepared.entry.page = pages.length;
             commit(graph, "chart");
+          } else if (prepared?.certified.length) {
+            // The original table already committed. Never split a rejected
+            // certified figure into unlabelled bars or detach one metric.
+            return;
           } else if (prepared && graph.includes("viz")) {
             for (const chart of prepared.candidates)
               if (trial(chart)) commit(chart, "chart");
@@ -1871,6 +1992,9 @@ export async function paginate(
         if (choice?.evidence?.through) return;
         return modern ? choice?.spec : inferDiagram(plain(b.html));
       }
+      // A single automatic graphic can be declined by its native owner.
+      // Record only the adjacent attempt and only before any registration.
+      const native52={attempt:-1,entries:-1,released:-1};
       async function illustrate(
         b: Extract<Block, { kind: "flow" }>,
         id: string,
@@ -1891,6 +2015,12 @@ export async function paginate(
               break;
             }
           }
+        }
+        const following52=g.blocks[activeBlock+1];
+        if(following52?.kind==="code"&&(following52.lang==="mermaid"||following52.lang==="pele")&&
+           !entry.hidden&&!entry.custom&&!Object.keys(book.options(entry.key)).length){
+          native52.attempt=activeBlock;
+          native52.entries=book.entries.length;
         }
         if (entry.hidden) {
           book.accept(draft);
@@ -1958,6 +2088,7 @@ export async function paginate(
         start: number,
         to: number,
         parts: string[],
+        authoredOnly = false,
       ): Promise<number> {
         if (parts.length < 2 || !g.semantic || g.semantic.provisional) return 0;
         const b = g.blocks[to];
@@ -1978,7 +2109,7 @@ export async function paginate(
           }
         }
         if (
-          b?.kind !== "table" ||
+          b?.kind !== "table" || preserve(b) ||
           b.rows.length !== 1 ||
           b.head.length < 3 ||
           b.head.length > 8 ||
@@ -2007,6 +2138,7 @@ export async function paginate(
           depicts(raw.labels, fence.text)
             ? fence
             : undefined;
+        if (authoredOnly && !sourceFigure) return 0;
         const inferred =
           !sourceFigure &&
           fence?.kind !== "code" &&
@@ -2539,12 +2671,120 @@ export async function paginate(
           pending = "";
         }
       }
-      for (let i = 0; i < g.blocks.length; i++) {
+      const structure=original.structure50;
+      const locked51=(b:Block,i:number):Lease|undefined=>{
+        const x=choices.get(g.blocks[i]);
+        const approvals=b.node?.proposals?.filter(p=>!!pref?.approved?.includes(p.view.key))??[];
+        const manual=approvals.length||hasApproval(b);
+        if(!manual&&x?.mode!=="paired"&&!x?.spec)return;
+        const length=1+Math.max(x?.evidence?.through??0,...approvals.map(p=>p.fact.through??0));
+        const projected=b.kind!=="table"&&length===1&&structure?.charts.some(p=>p.first===i&&p.last===i);
+        return {kind:manual?"approved":projected?"competing":"paired",length};
+      };
+      const tableSlots=new Map<number,{tag:string;graphic:string;custom?:boolean}>();
+      let textOnly51=new Set<number>();
+      const prepareSlot=async(i:number,editing:typeof book)=>{
+        const b=original.blocks[i];if(b.kind!=="table")return;
+        const result=await prepareCharts(b,blockId(i),editing,original.heading,pages.length,policy.pref.density??s.density??"adaptive");
+        if(!result)return;
+        registerSeries(blockId(i),result);
+        const custom=Object.keys(editing.options(result.entry.key)).length>0;
+        return {tag:result.tag,custom,graphic:(!textOnly51.has(i)||custom)&&result.candidates.length?panelHtml(result.candidates):""};
+      };
+      if(original.sectionIndex&&canSize&&s.tier3BodyPolishing&&s.proseLayout!==false&&!policy.pref.hideAuto&&s.autoChart!==false){
+        for(const [i,b] of original.blocks.entries()){
+          if(!smallTable(b)||locked51(b,i)?.kind!=="paired")continue;
+          const slot=await prepareSlot(i,book.trial());
+          if(slot)tableSlots.set(i,slot);
+        }
+      }
+      const options51=structure&&canSize&&s.tier3BodyPolishing&&s.proseLayout!==false?candidates50(original,s,d.base,density,blockId,b=>hasApproval(b)||!!(pref?.hideAuto&&structure.charts.length)||!!b.node?.proposals?.some(p=>!!pref?.approved?.includes(p.view.key))):undefined;
+      const paths50=(()=>{
+        if(!structure||!options51)return [];
+        const prior=pages.slice(-3).map(p=>p.plan?.decision.grammar??"");
+        const priorTrack=pages.slice(-3).map(p=>p.direction52??"");
+        const probe=(body:string,start:number)=>{
+          if(!trial((start?"":pending)+body)||!verifiedGrid(area)||!insideBoard(area))return;
+          return measureOccupancy(area).occupied;
+        };
+        const together=g.blocks.flatMap((b,j)=>b.readWithNext?[j+1]:[]);
+        const {allowed}=permit(options51);
+        if(!original.sectionIndex||variant(s)!=="E")
+          return allocate(allowed,prior,probe,variant(s)==="E",structure.breaks,together,area,()=>allowed,false);
+        const islands=allowed.flatMap(row=>row.filter(e=>e.figure&&e.shape==="measured-table"));
+        const composed=combine(allowed,original,d.base,density,blockId,locked51,tableSlots,islands);
+        return search(pace(composed,d.font,d.base,s.typographyMode!=="fixed"),priorTrack,probe,structure.breaks,together,area,density,ledger52);
+      })();
+      const selected50=new Map(paths50.filter(e=>e.html).map(e=>[e.start,e]));
+      const full50=g;
+      const bounds50=[...selected50.keys(),full50.blocks.length];
+      let boundary50=0;
+      for (let i = 0; i < full50.blocks.length; i++) {
+        while(bounds50[boundary50]<i)boundary50++;
+        const limit=bounds50[boundary50];
+        // Native lookahead may consume the run of skipped blocks, but cannot
+        // annex a selected successor before it gets its own measured turn.
+        const size50=limit>i?limit:full50.blocks.length;
+        if(g.blocks.length!==size50)section=undefined;
+        g=limit>i&&limit<full50.blocks.length?{...full50,blocks:full50.blocks.slice(0,limit)}:full50;
         const b = g.blocks[i];
         activeBlock = through = i;
         if (!held && !pending.includes('class="evidence"')) firstBlock = i;
         const id = blockId(i);
         const nextBlock = g.blocks[i + 1];
+        const picked=selected50.get(i);
+        if(picked?.html){
+          let markup=picked.html;
+          const account=ledger52[i];if(held&&account)account.carry++;if(held&&!trial(held+pending+markup))carryHeading();
+          const drawings=picked.claims??(picked.figure?[picked.figure]:[]);
+          const receipts:Array<()=>boolean>=[];
+          const swaps:[string,string][]=[];
+          const scales=new Map<string,Scale>();
+          const staged=book.trial();
+          if(picked.shape.startsWith("s51-")||picked.shape==="s52-primary"||picked.shape==="s52-support"){
+            for(let j=i;j<picked.end;j++){
+              const before=tableSlots.get(j);if(!before)continue;
+              const now=await prepareSlot(j,staged);
+              // Keys depend on occurrence order. A mismatched dry run is not
+              // safe to install, so leave the range to native pagination.
+              if(!now||before.tag!==now.tag||before.graphic!==now.graphic||!markup.includes(now.tag)){markup="";break}
+            }
+          }
+          for(const fields of drawings){
+            const entry=await staged.add(fields.spec,g.heading,fields.origin,pages.length);
+            if(fields.spec.domain&&!entry.hidden){
+              if(entry.custom||!fields.spec.points||entry.current.labels.some((v,k)=>v!==fields.spec.labels[k])){markup="";break}
+              scales.set(entry.key,{bounds:fields.spec.domain,points:fields.spec.points});
+            }
+            if(!entry.hidden&&!entry.custom){
+              const permitted=fields.license&&authorize(fields.license,staged.options(entry.key).labels,entry.original.labels);
+              receipts.push(()=>!!permitted&&receipt(area,permitted,entry.key));
+            }
+            let pic=compare50(entry.current,fields.id,fields.metric);
+            if(entry.custom&&!entry.hidden){
+              try{
+                const pictures=diagrams(entry.source,fields.id,d.font,d.base,Math.floor(d.width*.4),340);
+                pic=pictures.length===1?pictures[0].html:"";
+              }catch{pic=""}
+            }
+            if(!pic&&!entry.hidden)markup="";
+            else{
+              const at=fields.markup.indexOf(' data-measure=');
+              const measure=fields.markup.slice(at,fields.markup.indexOf('" ',at+15)+1);
+              swaps.push([fields.markup,entry.hidden?"":pic.replace("<figure ",()=>'<figure data-figure="'+entry.key+'" '+measure+' ')]);
+            }
+          }
+          markup=transform(markup,swaps)??"";if(markup&&account)account.final++;
+          if(markup&&trial(held+pending+markup)&&verifiedGrid(area)&&insideBoard(area)&&geometry(area)&&receipts.every(valid=>valid())&&(picked.shape!=="s52-matrix"||onScale(area,scales))){
+            if(account)account.committed++;decision.rule="원문 묶음 · "+picked.shape;
+            decision.measured=picked.measured??1;decision.considered=picked.considered??decision.measured;
+            through=picked.end-1;
+            commit(held+pending+markup,"body",through);if(staged.entries.length)book.accept(staged);
+            pending=held="";i=through;continue;
+          }
+          const next=bounds50[boundary50+1];
+          if(next<full50.blocks.length){section=undefined;g={...full50,blocks:full50.blocks.slice(0,next)}}
+        }
         if(b.clips&&b.onlyClip){
           carryHeading();
           for(const c of b.clips){
@@ -2579,37 +2819,42 @@ export async function paginate(
             continue;
           }
         }
+        // Resolve an authored table, caption and diagram as an interval
+        // before a derived graphic can consume the table. An unsuccessful
+        // join leaves the page cursor and the figure ledger untouched.
+        if (modern && !held && !policy.pref.pinned && !policy.pref.alternate &&
+            !policy.pref.hideAuto && density!=="sparse" && s.proseLayout!==false &&
+            !g.semantic?.provisional && paragraph(b) && !controlLayout(s)) {
+          const parts:string[]=[];
+          let to=i, competing=false;
+          for(;to<g.blocks.length&&parts.length<4;to++){
+            const part=g.blocks[to];
+            if(part.kind!=="flow"||!paragraph(part)||hasApproval(part)||part.restricted||
+               part.clips?.length||part.media?.length||part.semantics?.graph?.callout||
+               original.blocks[to].kind==="list")break;
+            parts.push(part.html);
+            competing ||= !!infer(part);
+          }
+          const next=g.blocks[to],caption=g.blocks[to+1],fence=g.blocks[to+2];
+          if(competing&&parts.length>=2&&next?.kind==="table"&&caption?.kind==="flow"&&
+              !hasApproval(caption)&&!caption.media?.length&&!caption.clips?.length&&
+              !caption.restricted&&!caption.semantics?.graph?.callout&&fence?.kind==="code"&&
+              !fence.restricted&&(fence.lang==="mermaid"||fence.lang==="pele")){
+            const consumed=await composeRun(i,to,parts,true);
+            if(consumed){i+=consumed-1;continue;}
+          }
+        }
         // A headline pending in the prose buffer belongs to the next visual
         // group. Test it in place so a rejected alternative never flushes it.
         const leadHeading =
           !!held &&
           /<\/h[1-6]>$/.test(held) &&
           !/<(?:p|li|pre|figure|table|blockquote)\b/.test(held);
-        if (canSize && density==="dense" && (!held||leadHeading) && s.proseLayout!==false &&
-            s.tier3BodyPolishing && !g.semantic?.provisional && (nextBlock||paragraph(b))) {
-          const plan=denseLayout({
-            blocks:g.blocks,start:i,design:d,measures,
-            available:areaHeight-(held||pending?134:0),advance:width,id:blockId,tableNote,
-            trial:html=>trial(held+pending+html),
-            mayCompose:index=>{
-              const source=g.blocks[index],choice=choices.get(source);
-              return !reserved?.has(index)&&choice?.mode!=="paired"&&!listMembers.has(index);
-            },
-          });
-          if(plan){
-            decision.considered=plan.considered;
-            decision.measured=plan.measured;
-            decision.rejected=plan.rejected;
-            decision.rule="고밀도 · 원문 "+plan.units+"개 구간 · "+plan.rows+"행 · 본문 "+plan.size+"px"+
-              (plan.cellSize?" · 원표 "+plan.cellSize+"px":"");
-            typePlan={role:"body",weight:460,fontSize:plan.size,lineHeight:1.37,width:d.width,lines:0};
-            through=plan.through;
-            commit(held+pending+plan.html);
-            i=through;held=pending="";
-            continue;
-          }
-        }
-        if (modern && (!held || leadHeading) && !policy.pref.pinned &&
+        const hasSource = canSize && (density === "dense" || experimental) && (!held || leadHeading) && s.proseLayout !== false &&
+          s.tier3BodyPolishing && !g.semantic?.provisional && (nextBlock || paragraph(b)) &&
+          g.blocks.slice(i, i + 7).some(block => block.kind === "flow" ||
+            (experimental && (block.kind === "list" || block.kind === "table")));
+        if (!hasSource && modern && (!held || leadHeading) && !policy.pref.pinned &&
             !policy.pref.alternate && !g.semantic?.provisional &&
             s.proseLayout !== false && density !== "sparse" && nextBlock &&
             !g.blocks.slice(i,i+7).some(x=>x.kind==="code" && /^(?:pele|mermaid)$/.test(x.lang)) &&
@@ -2631,19 +2876,46 @@ export async function paginate(
             continue;
           }
         }
-        if (
-          modern &&
+        const boards = modern &&
           (!held || leadHeading) &&
           !policy.pref.pinned &&
           !policy.pref.alternate &&
           !g.semantic?.provisional &&
           s.proseLayout !== false &&
-          (density !== "sparse" || (hasApproval(b) && !!choices.get(b)?.evidence?.through)) &&
+          (experimental || density !== "sparse" || (hasApproval(b) && !!choices.get(b)?.evidence?.through)) &&
           (paragraph(b) || b.kind === "table") &&
           nextBlock &&
-          !policy.pref.hideAuto
-        ) {
+          !policy.pref.hideAuto;
+        if (boards || hasSource) {
           const plan = await mixedPlan({
+            arm: experimental,
+            trialSuffix: experimental === "D" ? trial : undefined,
+            boards: !!boards,
+            previous: pages.at(-1)?.plan,
+            source: hasSource ? (limit, release, tableHandle, start = i) => {
+              if (!limit || (reserved?.has(start) && release === undefined)) return [];
+              const mayCompose = (index: number) => {
+                const block = g.blocks[index];
+                if (listMembers.has(index) || hasApproval(block) || block.superseded) return false;
+                if (experimental && (block.restricted || block.semantics?.graph?.callout || block.clips?.length)) return false;
+                if (release !== undefined && index < release) return true;
+                if (tableHandle?.index === index && !reserved?.has(index)) return true;
+                return !reserved?.has(index) && choices.get(block)?.mode !== "paired";
+              };
+              const window = {
+                blocks: g.blocks, start, design: d, measures, id: blockId, advance: width, tableNote, tableHandle,
+                available: areaHeight - (start === i && (held || pending) ? 134 : 0), mayCompose,
+              };
+              if (!experimental) return denseOptions(window, limit);
+              const mixed = g.blocks.slice(start, start + 7).some(x => x.kind === "list" || x.kind === "table");
+              const reserve = release !== undefined || tableHandle ? limit :
+                mixed || density === "dense" ? Math.ceil(limit * .65) : density === "sparse" ? 0 : Math.floor(limit * .4);
+              const grids = reserve ? denseOptions({ ...window, project: true }, reserve) : [];
+              const passages = release === undefined ? passageOptions({
+                ...window, width, arm: experimental, density, settings: s,
+              }, limit - grids.length) : [];
+              return [...grids, ...passages];
+            } : undefined,
             measures,
             blocks: g.blocks,
             start: i,
@@ -2660,7 +2932,7 @@ export async function paginate(
             available: areaHeight,
             area,
             hasHeader: !!(held || pending),
-            continuation: (end) => (section??=sectionCosts(g.blocks,choices,width,d))[end].cost,
+            continuation: (end) => (section??=sectionCosts(g.blocks,choices,width,d,experimental ? density : undefined))[end].cost,
             probe: (at) => {
               const end=(section??=sectionCosts(g.blocks,choices,width,d))[at]?.end;
               if(!end || end<=at) return;
@@ -2681,26 +2953,57 @@ export async function paginate(
           if (plan) {
             decision.considered = plan.considered;
             decision.measured = plan.measured;
-            decision.rule = plan.reason;
             decision.rejected = plan.rejected;
-            const selected = g.blocks.slice(i, plan.through + 1);
-            const copy = area.querySelector<HTMLElement>(".v4-copy");
-            typePlan = {
-              role: selected.some((b) => b.kind === "table")
-                ? "comparison"
-                : "body",
-              weight: 430,
-              fontSize: plan.size,
-              lineHeight: 1.4,
-              width: Math.round(copy?.getBoundingClientRect().width ?? d.width),
-              lines: Math.round(
-                (copy?.getBoundingClientRect().height ?? 0) / (plan.size * 1.4),
-              ),
-            };
-            proof=plan.proof;
+            if (plan.kind === "failed") {
+              // Preserve trial evidence. The mandatory source paginator
+              // may split an oversized atom but cannot restart composition.
+              decision.rule = "조합 실측 후 원문 순서 유지";
+              const owner = original.blocks[i];
+              if (experimental) recovery = {
+                arm: experimental, owner: owner.kind === "flow" && infer(b) ? "illustrate" : owner.kind,
+                optional: { considered: plan.considered, measured: plan.measured },
+                mandatory: { trials: 0, rejected: 0, final: 0 },
+                continuation: false, split: false, total: 0,
+              };
+              try {
+                if (owner.kind === "list") {
+                  list(owner, true);
+                  // A held last slice must not lend its spent allowance to
+                  // the following source or lose its diagnostic attribution.
+                  if (recovery) flush(true);
+                } else if (b.kind === "table") await table(b, id, undefined, undefined, true);
+                else if (b.kind === "flow" && !(await illustrate(b, id))) {
+                  const raw = held + pending + b.html;
+                  if (trial(raw)) commit(raw);
+                  else split(raw);
+                  held = pending = "";
+                }
+              } finally {
+                recovery = undefined;
+              }
+              continue;
+            }
+            decision.rule = plan.reason;
+            frontier = plan.frontier;
             through = plan.through;
-            commit(held + pending + plan.markup, "chart");
-            book.accept(plan.book);
+            if (plan.kind === "source") {
+              typePlan = { role: "body", weight: 460, fontSize: plan.size, lineHeight: 1.37, width: d.width, lines: 0 };
+              commit(held + pending + plan.markup);
+              if (plan.book) book.accept(plan.book);
+            } else {
+              const copy = area.querySelector<HTMLElement>(".v4-copy");
+              typePlan = {
+                role: g.blocks.slice(i, through + 1).some(b => b.kind === "table") ? "comparison" : "body",
+                weight: 430,
+                fontSize: plan.size,
+                lineHeight: 1.4,
+                width: Math.round(copy?.getBoundingClientRect().width ?? d.width),
+                lines: Math.round((copy?.getBoundingClientRect().height ?? 0) / (plan.size * 1.4)),
+              };
+              proof = plan.proof;
+              commit(held + pending + plan.markup, "chart");
+              book.accept(plan.book);
+            }
             i = through;
             held = pending = "";
             continue;
@@ -2749,6 +3052,24 @@ export async function paginate(
           continue;
         }
         if (b.kind === "code") {
+          if ((b.lang==="mermaid"||b.lang==="pele") && variant(s)==="E" && canSize &&
+              density!=="sparse" && s.tier3BodyPolishing && s.proseLayout!==false &&
+              s.autoDiagrams!==false && !policy.pref.hideAuto && !recovery && !frontier && !proof) {
+            const joined=await besideDiagram({
+              group:original,first:firstBlock,fence:i,limit:g.blocks.length,buffered:held+pending,
+              protectedAt:j=>!(j===i-1&&j===native52.released)&&!!locked51(original.blocks[j],j),
+            },book,pages.length,id,d,area,areaHeight,trial);
+            if(joined){
+              through=joined.last;
+              decision.rule="원본 도식과 인접 문단의 실제 크기 확인";
+              decision.considered=decision.measured=2;
+              commit(joined.html,"overview",through);
+              book.accept(joined.staged);
+              held=pending="";
+              i=through;
+              continue;
+            }
+          }
           carryHeading();
           if (b.lang === "pele" || b.lang === "mermaid") {
             const entry = await book.add(
@@ -2826,7 +3147,6 @@ export async function paginate(
             if (!mayJoin && held) flush();
             const markup = held + pending + option.html;
             if (!trial(markup)) continue;
-            if (!held) firstBlock = i;
             through = i + option.count * 2 - 1;
             decision.rule = option.rule;
             decision.considered = proposals.length;
@@ -2875,7 +3195,7 @@ export async function paginate(
         }
         if (paragraph(b)) {
           if (
-            canSize &&
+            canSize && !b.superseded &&
             g.blocks.length === 1 &&
             s.tier3BodyPolishing &&
             !infer(b) &&
@@ -2994,6 +3314,10 @@ export async function paginate(
             continue;
           }
           if (await illustrate(b, id)) continue;
+          if(native52.attempt===i&&native52.entries===book.entries.length){
+            const lease=locked51(b,i);
+            if(lease?.kind==="paired"&&lease.length===1)native52.released=i;
+          }
           const beforeTable =
             g.blocks[i + 1]?.kind === "table" &&
             width(b.html) <= d.width * 3.15;
@@ -3050,7 +3374,7 @@ export async function paginate(
           }
         }
         const lead =
-          g.blocks.length === 1 &&
+          g.blocks.length === 1 && !b.superseded &&
           s.tier3BodyPolishing &&
           width(b.html) < d.width * 2.4;
         const large = '<div class="lead">' + b.html + "</div>";
@@ -3067,8 +3391,10 @@ export async function paginate(
           pending = "";
         }
       }
+      g=full50;
       flush(true);
       if (pending) commit(pending);
+      copies?.restore();
       if(companions.size){
         // Preserve the page object behind every editable figure. Renumber the
         // printed folios and editor references only after ordering is final.
@@ -3097,16 +3423,20 @@ export async function paginate(
         for(const entry of book.entries)if(entry.group===group)entry.page=positions.get(entry.page)??entry.page;
       }
     }
-    const initial = pages.map((p) => p.html);
-    settle(pages);
-    // Frame selection can still change line breaks after pagination.
-    for (const [i, p] of pages.entries()) {
-      if (p.html === initial[i] || !p.plan?.resolved) continue;
-      const sheet = fragment(doc, p.html).firstElementChild!;
+    settle(pages, (p, html, frame) => {
+      const sheet = fragment(doc, html).firstElementChild!;
       doc.body.replaceChildren(sheet);
       const content = sheet.querySelector<HTMLElement>(".area")!;
-      p.plan.resolved.occupancy = measureOccupancy(content);
-    }
+      if (!inBounds(content) || typeof measure(content, frame) === "string") return false;
+      if (p.plan?.resolved) {
+        const { boxes, height } = pageGeometry(content);
+        p.plan.boxes = p.plan.resolved.boxes = boxes;
+        p.plan.decision.height = height;
+        p.plan.resolved.occupancy = measureOccupancy(content);
+        captureIdentity(p, content);
+      }
+      return true;
+    });
     return pages;
   } finally {
     probe.remove();

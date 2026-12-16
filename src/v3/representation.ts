@@ -336,13 +336,14 @@ export function representation(
   if (explicit(b)) return { mode: "visual", reason: "원문에서 지정한 도식" };
   if (b.kind === "list" && b.branches && !pref.alternate)
     return { mode: "visual", reason: "상위 항목과 하위 목록의 소속 관계" };
+  if (b.superseded&&!pref.approved?.length) return text("원문 보존 · 뒤에서 정정 또는 철회");
   if (pref.hideAuto) return text("자동 시각화 숨김");
   if(b.kind==="list" && diagrams && b.node?.proposals?.length && !pref.pinned && !pref.alternate)
     return {...text("원문 목록 · 직접 선택 대기"),
       proposals:b.node.proposals.filter(({fact})=>charts ||
         !["bar","pie"].includes(fact.option!.spec.family)).map(o=>o.view)};
   if (b.kind === "table") {
-    if (!charts || !b.rows.length) return text("원표 유지");
+    if (b.restricted || !charts || !b.rows.length) return text("원표 유지");
     if (b.head.some((x) => uncertain.test(plain(x))))
       return text("불확실한 머리행 · 원표 유지");
     if (!b.rows.some((row) => row.some((s) => /\d/.test(plain(s)))))

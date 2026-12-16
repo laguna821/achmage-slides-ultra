@@ -18,6 +18,7 @@ export interface SourceNode {
   start: number;
   end: number;
   token: string;
+  tokenLevel?: number;
   hash: string;
   children: SourceNode[];
 }
@@ -94,6 +95,7 @@ export function sourceMap(source: string, body: string, tokens: Token[]) {
       start,
       end,
       token: t.type,
+      tokenLevel: t.level,
       hash: fingerprint(t.map ? source.slice(start, end) : t.content),
       children: [],
     };

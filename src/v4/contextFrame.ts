@@ -27,13 +27,7 @@ export function calloutFrame(raw: string, source: SourceNode) {
     /^ {0,3}>[ \t]*\[!([\w-]+)\][+-]?(?:[ \t]+([^\r\n]*))?(?:\r\n?|\n|$)/u.exec(
       raw,
     );
-  if (
-    !title ||
-    !/^(?:note|info|tip|summary|abstract|tldr|hint|important|example|question|help|faq|todo|success|check|done|warning|caution|attention)$/iu.test(
-      title[1],
-    )
-  )
-    return;
+  if (!title) return;
   if (source.children.some((c) => c.token !== "paragraph_open")) return;
   const body = raw.slice(title[0].length);
   if (/^ {0,3}>[ \t]*(?:>|\[!)/mu.test(body)) return;
