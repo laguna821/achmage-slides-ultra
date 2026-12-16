@@ -8,7 +8,7 @@ export interface SlideVerdict {
   reasons:string[];
   risk:number;
   repair:"none"|"source"|"placement"|"representation"|"boundary"|"preserve";
-  metrics:{texts:number;marks:number;images:number;matched:number};
+  metrics:{texts:number;marks:number;images:number;matched:number;supportRisk?:number};
 }
 
 // A short label or a standalone number must not match the inside of a word or value.
@@ -33,7 +33,8 @@ function locate(items:VisibleText[]){
     let matches=cache.get(key);
     if(!matches){
       const exact=key.length<3||/^[+-]?[\d.,%]+$/u.test(key);
-      const hits=labels.filter(({name})=>key&&(name===key||(!exact&&name.includes(key))));
+      const hits=labels.filter(({name,item})=>key&&(name===key||
+        (!exact&&item.kind!=="cell"&&item.kind!=="label"&&name.includes(key))));
       matches=hits.filter(({item},i)=>item.flow===undefined||item.kind==="label"||
         hits.findIndex(h=>h.item.flow===item.flow)===i).map(x=>x.item);
       cache.set(key,matches);
@@ -145,7 +146,7 @@ function checkPlots(intent:SlideIntent,visible:VisibleStructure,flag:Flag) {
     if(dots.length<2||dots.length!==base.dots.length||widths.includes(0)||
       Math.abs(dots[0].x-plot.x)>1||Math.abs(dots[dots.length-1].x-plot.x-plot.w)>1){
       reject("incomplete-trace");
-      continue;
+      return;
     }
     if(dots.some((d,k)=>Math.abs(d.x-plot.x-base.dots[k].x+base.plot.x)>1))reject("different-scales");
     if(intent.direction&&intent.window){
@@ -179,7 +180,7 @@ function checkPlots(intent:SlideIntent,visible:VisibleStructure,flag:Flag) {
 }
 
 export function slideVerdict(intent:SlideIntent,visible:VisibleStructure):SlideVerdict {
-  const metrics={texts:visible.items.length,marks:visible.marks.length,images:visible.images.length,matched:0};
+  const metrics={texts:visible.items.length,marks:visible.marks.length,images:visible.images.length,matched:0,supportRisk:0};
   const issues=new Set<string>();
   let status:SlideVerdict["status"]="pass", repair:SlideVerdict["repair"]="none";
   function flag(code:string,action:SlideVerdict["repair"],severity:SlideVerdict["status"]="unknown"){
@@ -190,7 +191,8 @@ export function slideVerdict(intent:SlideIntent,visible:VisibleStructure):SlideV
     }
   }
   function result():SlideVerdict {
-    return {status,reasons:Array.from(issues),risk:issues.size+(status==="violation"?100:status==="unknown"?10:0),repair,metrics};
+    const risk=issues.size+Math.min(9,metrics.supportRisk)+(status==="violation"?100:status==="unknown"?10:0);
+    return {status,reasons:Array.from(issues),risk,repair,metrics};
   }
   if(intent.status!=="resolved"){
     if(intent.status==="protected")flag("protected-source","preserve","protected");
@@ -215,8 +217,11 @@ export function slideVerdict(intent:SlideIntent,visible:VisibleStructure):SlideV
     if(intent.peers.some(s=>!read(s).length))flag("peer-missing","placement","violation");
     else flag("primary-unobserved","source");
   }
-  for(const s of intent.evidence??[]){
-    if(!read(s).length)flag("evidence-missing","placement","violation");
+  const primary=intent.primary.flatMap(read);
+  for(const s of new Set(intent.evidence)){
+    const proof=read(s);
+    if(!proof.length)flag("evidence-missing","placement","violation");
+    else if(primary.length&&proof.every(t=>primary.every(main=>association(visible,main,t))))metrics.supportRisk++;
   }
   for(const s of intent.qualifiers){
     const notes=read(s);
@@ -224,6 +229,7 @@ export function slideVerdict(intent:SlideIntent,visible:VisibleStructure):SlideV
       flag(find(s).length?"qualifier-unreadable":"qualifier-missing","placement","violation");
       continue;
     }
+    if(notes.every(t=>(t.contrast??3)<3))metrics.supportRisk++;
     const owners=intent.links?.filter(link=>link.to===s).map(link=>link.from);
     const targets=owners?.length?owners:focus.concat(intent.evidence??[]);
     const anchors=Array.from(new Set(targets.flatMap(read)));
@@ -234,7 +240,6 @@ export function slideVerdict(intent:SlideIntent,visible:VisibleStructure):SlideV
     const issue=association(visible,anchors[0],notes[0]);
     if(issue)flag(issue,"placement",issue==="weak-association"?"unknown":"violation");
   }
-  const primary=intent.primary.flatMap(read);
   const peers=intent.peers.length?intent.peers.flatMap(read):intent.primary.length>1?primary:[];
   const inks=new Map<VisibleText["kind"],Map<string,number>>();
   for(const t of peers){

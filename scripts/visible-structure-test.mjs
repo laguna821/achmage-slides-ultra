@@ -173,7 +173,8 @@ async function unitTests(){
   test("an unpainted shape cannot supply the missing trace or endpoint",()=>{
     const clear=chart();
     clear.marks.find(m=>m.kind==="line").contrast=1;
-    expect(trend,clear,"violation","incomplete-trace");
+    const missing=expect(trend,clear,"violation","incomplete-trace");
+    assert(!missing.reasons.includes("competing-focus"),"a lost stroke does not prove the other series was emphasized");
     const blank=chart();
     blank.marks.find(m=>m.kind==="point").contrast=1;
     expect(trend,blank,"violation","incomplete-trace");
@@ -197,6 +198,23 @@ async function unitTests(){
     paired.items[3].weight=620;paired.items[2].weight=820;
     paired.items[2].box.y=195;paired.items[3].box.y=95;
     expect(answer,paired,"violation","different-order");
+  });
+  test("prefer easier proof lookup among otherwise valid candidates",()=>{
+    const intent={...source,evidence:["Clock record"],qualifiers:[]};
+    const near=expect(intent,slide(claim,text("Clock record",32,145)),"pass");
+    const far=expect(intent,slide(claim,text("Clock record",730,145)),"pass");
+    const linked=expect(intent,{...slide(claim,text("Clock record",730,145)),
+      marks:[{kind:"connector",box:box(190,110,541,48),endpoints:[{x:190,y:110},{x:731,y:158}]}]},"pass");
+    assert(far.risk>near.risk&&far.risk>linked.risk);
+    const normal=expect(source,slide(claim,except),"pass");
+    const faint=expect(source,slide(claim,{...except,contrast:2.2}),"pass");
+    assert(faint.risk>normal.risk);
+  });
+  test("matching a series is exact even if another series name shares a suffix",()=>{
+    const intent={...source,purpose:"comparison",primary:["York"],forbidden:["New York"],qualifiers:[]};
+    const cells=[text("New York",10,40,{kind:"cell"}),text("York",10,130,{kind:"cell",size:42})];
+    expect(intent,slide(...cells),"pass");
+    expect(intent,slide(cells[0]),"unknown","primary-unobserved");
   });
 }
 
