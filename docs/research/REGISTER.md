@@ -154,6 +154,8 @@
 | R-147 | `layered-choice-and-entrance` | 문서 전체의 회피 조건과 도식별 재진입 재생 | complete | 2026-12-16 | 2027-01-16 | [open](reports/R-147.md) |
 | R-148 | `whole-slide-message-hierarchy` | 한 장의 중심 메시지와 조립 후 시각 위계 판정 | complete | 2026-12-16 | 2027-01-16 | [open](reports/R-148.md) |
 | R-149 | `scope-preserving-hierarchical-composition` | 한 장에서 하위 근거의 소속과 공통 귀결을 보존하는 조건 | complete | 2026-12-16 | 2027-01-16 | [open](reports/R-149.md) |
+| R-150 | `cross-sentence-role-recovery-and-candidate-loss` | 비교 관계의 첫 손실과 문장 사이 빈 역할의 복원 조건 | complete | 2026-12-16 | 2027-01-16 | [open](reports/R-150.md) |
+| R-151 | `source-decision-scope-and-realized-pagination` | 판단의 적용 집합과 장수 증가를 분리하는 경계 선택 | complete | 2026-12-16 | 2027-01-16 | [open](reports/R-151.md) |
 <!-- research-register:end -->
 
 자동 생성 구간은 직접 수정하지 않는다. 보고서 frontmatter를 수정한 뒤 `npm run research:sync`를 실행한다.
