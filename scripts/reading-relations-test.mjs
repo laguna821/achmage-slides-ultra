@@ -11,8 +11,25 @@ const bundle=await build({
     export {collect} from "./src/v6/materials/collect";
     export {interpret} from "./studies/document/claims";
     export {license} from "./studies/reading/claim";
+    export * as constraints from "./src/v6/binding/constraints";
+    export {frame,witness} from "./src/v6/binding/model";
+    export {trial} from "./studies/joint/contracts";
+    export {resolveRoleLinks} from "./studies/document/role-links";
+    export {setReadingVariants} from "./studies/reading/comparison-en";
   `},
   plugins:[{name:"offline",setup(b){
+    // Exercise the production adjudicator with independent grammar paths
+    // in every discovery order. This adapter exists only in this bundle.
+    b.onLoad({filter:/comparison-en\.ts$/},async({path})=>{
+      const {readFile}=await import("node:fs/promises");
+      const source=(await readFile(path,"utf8")).replace("export function englishReadings(","function alternatives(");
+      return {loader:"ts",contents:source+
+        "\nlet variants; export function setReadingVariants(v){variants=v}"+
+        "\nexport function englishReadings(...args){const xs=alternatives(...args);"+
+        "return variants&&xs.length?variants.map(reverse=>reverse==='field'?"+
+        "{...xs[0],field:xs[0].members.at(-1).predicate,members:xs[0].members.map(m=>({predicate:m.predicate}))}:"+
+        "reverse?{...xs[0],axis:xs[0].axis.slice().reverse()}:xs[0]):xs}"};
+    });
     b.onResolve({filter:/^obsidian$/},({path})=>({path,namespace:"offline"}));
     b.onLoad({filter:/.*/,namespace:"offline"},()=>({contents:
       "export class PluginSettingTab{};export class Setting{};export class TFile{};export class Notice{};"+
@@ -22,10 +39,271 @@ const bundle=await build({
   platform:"node",format:"esm",target:"es2022",bundle:true,write:false,
   footer:{js:"//# sourceURL=relation-tests.js"},
 });
-const {DEFAULT_SETTINGS,parseNote,prepare,readingLedger,closeLanguage,tagPassages,collect,interpret,license}=
+const {DEFAULT_SETTINGS,parseNote,prepare,readingLedger,closeLanguage,tagPassages,collect,interpret,license,constraints,frame,witness,trial,resolveRoleLinks,setReadingVariants}=
   await import("data:text/javascript;base64,"+Buffer.from(bundle.outputFiles[0].contents).toString("base64"));
 after(()=>closeLanguage());
 const settings={...DEFAULT_SETTINGS,layoutEngine:"semantic",semanticSelection:"combined",cacheLayouts:false,externalImages:false};
+const cardinality=n=>n===0?"none":n===1?"unique":"multiple";
+test("role matching agrees with complete enumeration of every three-by-three incidence matrix",()=>{
+  for(let bits=0;bits<512;bits++)for(const ordered of [false,true]){
+    const rows=Array.from({length:3},(_,i)=>[0,1,2].filter(j=>bits&(1<<(3*i+j))));
+    const expected=rows.reduce((ps,xs)=>ps.flatMap(p=>xs.flatMap(x=>
+      p.includes(x)||ordered&&p.length&&x<=p.at(-1)?[]:[[...p,x]])),[[]]);
+    for(const d of [rows,rows.map(xs=>[...xs,...xs].reverse())]){
+      const actual=constraints.matchDistinct(d,4096,ordered);
+      assert.equal(actual.state,cardinality(expected.length));
+      if(actual.state==="unique")assert.deepEqual(actual.mapping,expected[0]);
+    }
+  }
+  assert.equal(constraints.matchDistinct([[0,1],[0,1]],3).state,"limit");
+});
+test("a unique alignment, ties, impossible fragments and interrupted search are separate outcomes",()=>{
+  const words=n=>Array.from({length:2**n},(_,i)=>Array.from({length:n},(_,j)=>i&(1<<j)?"axis":"value"));
+  for(let n=1;n<6;n++)for(let m=1;m<=n+1;m++)for(const full of words(n))for(const fragment of words(m)){
+    const choices=fragment.reduce((ps,r)=>ps.flatMap(p=>full.flatMap((x,i)=>
+      x===r&&i>(p.at(-1)??-1)?[[...p,i]]:[])),[[]]);
+    const result=constraints.alignRoleSolutions(full,fragment);
+    assert.equal(result.state,cardinality(choices.length));
+    assert.deepEqual(constraints.alignRoles(full,fragment),choices.length===1?choices[0]:undefined);
+  }
+  assert.equal(constraints.alignRoleSolutions(["axis","value"],["value"],1).state,"limit");
+});
+test("sharing records every donor and only the recipients using its occurrence",()=>{
+  const raw="Mass Oak 4 kg Ash 4 Yew 9 kg";
+  const at=(x,k=0)=>witness(raw,0,raw.indexOf(x,k),raw.indexOf(x,k)+x.length);
+  const g={source:"operands",start:0,end:raw.length,paths:[],why:[]};
+  trial(g,"test","body",["Oak","Ash","Yew"].map((x,i)=>({axis:at(x),value:at(i===2?"9":"4",raw.indexOf(x)),
+    field:at("Mass"),unit:at("kg",i===2?raw.indexOf(x):0)})),[]);
+  const row=g.paths[0];
+  assert.deepEqual(row.shared.find(x=>x.role==="unit")?.receivers,[0,1]);
+  assert.deepEqual(row.shared.find(x=>x.role==="field")?.receivers,[0,1,2]);
+});
+const nearby=[
+  ["Silva weighed 13 kilograms.","Orion weighed 17 kilograms.",["Silva","Orion"]],
+  ["Granite took 13 minutes.","Marble 17 minutes.",["Granite","Marble"]],
+  ["The volume was 13 litres for Amber.","It was 17 litres for Ivory.",["Amber","Ivory"]],
+  ["기록된 운행 시간은 하늘반이 13분이었다.","바다반은 17분이었다.",["하늘반","바다반"]],
+  ["도착 건수는 북문이 13건이었다.","남문은 17건이었다.",["북문","남문"]],
+];
+for(const [a,b,names] of nearby)test("sentence and paragraph links recover the same roles for "+a,async()=>{
+  for(const space of [" ","\n\n","\r\n\r\n"]){
+    const raw="## Review\n\n"+a+space+b,accepted=await approvals(raw);
+    assert.equal(accepted.length,1,raw);
+    assert.deepEqual(accepted[0].bindings.map(r=>raw.slice(...r.axis.slice(1))),names);
+  }
+});
+test("a contextual break vetoes propagation in both directions",async()=>{
+  for(const [a,b] of nearby)for(const mid of [/\p{Script=Hangul}/u.test(a)?
+    ["산정 기준을 변경했다.","다음은 예측치다.","## 새 항목","이 수치를 철회했다."]:
+    ["The denominator changed.","The next figure is hypothetical.","## Separate","The figures were withdrawn."]].flat()){
+    assert.equal((await approvals("## Review\n\n"+a+"\n\n"+mid+"\n\n"+b)).length,0,mid);
+  }
+});
+test("attribute heads, counted populations and case-marked objects retain their own source",async()=>{
+  for(const [s,labels,field] of [
+    ["After testing, the peak tensile strength of the sheets was 19 MPa for Quartz and 21 MPa for Jasper.",["Quartz","Jasper"],"peak tensile strength"],
+    ["At the same trial, Juniper carried 52 sealed parcels and Linden carried 43.",["Juniper","Linden"],"sealed parcels"],
+    ["같은 크기의 묘목을 심고 성장률을 확인했다. 아람은 58%, 토리는 63%였다.",["아람","토리"],"성장률"],
+    ["요청당 평균 지연 시간은 자작 42밀리초, 단풍 35밀리초였다.",["자작","단풍"],"평균 지연 시간"],
+  ]){
+    const raw="## Review\n\n"+s, rows=await approvals(raw);
+    assert.equal(rows.length,1,s);
+    assert.deepEqual(rows[0].bindings.map(b=>raw.slice(...b.axis.slice(1))),labels);
+    assert.ok(rows[0].bindings.every(b=>raw.slice(...b.field.slice(1))===field),s);
+  }
+});
+test("unresolved fragments keep source candidates and explain missing roles",async()=>{
+  const raw="## Review\n\nSequoia weighed 16 kg. Myrtle weighed 19.";
+  const doc=await collect(raw,tagPassages,true),{traces}=interpret(raw,doc);
+  const open=traces.find(t=>t.rows.at(-1)?.missing?.unit==="ellipsis");
+  assert.ok(open);
+  assert.ok(open.rows.at(-1).candidates.some(c=>c.role==="axis"&&c.ref.text==="Myrtle"));
+  assert.notEqual(open.status,"confirmed");
+  assert.equal((await approvals(raw)).length,0);
+});
+test("source-occurrence alternatives and a second donor reopen the interpretation",()=>{
+  const raw="Weight A 6 kg B 6 kg C 6 kg Weight";
+  const at=(s,p=0)=>witness(raw,0,raw.indexOf(s,p),raw.indexOf(s,p)+s.length);
+  const first=at("Weight"),other=at("Weight",1);
+  const rows=["A","B","C"].map(x=>{
+    const label=at(x),r=frame(at("6",label.end));
+    r.domain.push(label);r.unit=at("kg",r.value.end);return r;
+  });
+  const links=[{role:"field",donor:first,receivers:[0,1]},{role:"field",donor:other,receivers:[2]}];
+  const solved=resolveRoleLinks(rows,{links});
+  assert.equal(solved.search.state,"unique");
+  assert.deepEqual(solved.shared.map(x=>x.receivers),[[0,1]]);
+  assert.deepEqual(solved.rows.map(r=>r.value.start),rows.map(r=>r.value.start));
+  assert.equal(resolveRoleLinks(rows,{links,budget:2}).search.state,"limit");
+  for(const proposal of [links,links.slice().reverse()]){
+    assert.deepEqual(resolveRoleLinks(rows,{links:proposal}).shared,solved.shared);
+    const competing=resolveRoleLinks(rows,{links:[...proposal,{role:"field",donor:other,receivers:[1]}]});
+    assert.equal(competing.search.state,"multiple");
+  }
+  const conflict=resolveRoleLinks(rows,{links:[...links,{role:"unit",donor:rows[0].unit,receivers:[1]}]});
+  assert.equal(conflict.search.state,"none");
+  assert.equal(conflict.rows[1].unit.start,rows[1].unit.start);
+  rows[0].domain.push(rows[1].domain[0]);rows[1].domain.push(rows[0].domain[0]);
+  assert.equal(resolveRoleLinks(rows,{links}).search.state,"multiple");
+  assert.equal(resolveRoleLinks(rows,{links,ordered:true}).search.state,"unique");
+  const reversed=resolveRoleLinks(rows.slice().reverse(),{ordered:true,links:links.map(l=>({...l,receivers:l.receivers.map(i=>2-i)}))});
+  assert.deepEqual(reversed.rows.map(r=>[r.value.start,r.axis?.start,r.field?.start]),solved.rows.map(r=>[r.value.start,r.axis.start,r.field.start]));
+  assert.equal(resolveRoleLinks(rows,{}).search.state,"none");
+  const duplicate=rows.map((r,i)=>i===1?{...r,value:rows[0].value}:r);
+  assert.equal(resolveRoleLinks(duplicate,{links,ordered:true}).search.state,"none");
+  const excluded=rows.map((r,i)=>({...r,candidates:[...r.candidates,...r.domain.map(ref=>({role:"axis",ref,via:"syntax",against:i===2?["forbidden"]:undefined}))]}));
+  assert.equal(resolveRoleLinks(excluded,{links,ordered:true}).search.state,"none");
+});
+test("an accepted run exposes rejected alternatives and retains each repeated predicate occurrence",async()=>{
+  const raw="## Readings\n\nCypress weighed 17 kg. Rowan weighed 19 kg.";
+  const doc=await collect(raw,tagPassages,true),{traces}=interpret(raw,doc);
+  const accepted=traces.find(t=>t.status==="confirmed");
+  assert.ok(accepted);
+  assert.deepEqual(accepted.rows.map(r=>r.predicate.start),[raw.indexOf("weighed"),raw.lastIndexOf("weighed")]);
+  assert.ok(accepted.rows.some(r=>r.candidates.some(c=>c.against?.length)));
+  assert.ok(traces.filter(t=>t.status==="incomplete").some(t=>t.rows.some(r=>r.missing&&r.domain.length>0)));
+});
+test("licensing rechecks original roles, value consumption and recipients after resolution",async()=>{
+  const raw="## Review\n\nThe mean weight was 12 kg for Oak, 15 kg for Pine and 17 kg for Fir.";
+  const doc=await collect(raw,tagPassages,true),{traces,certificates}=interpret(raw,doc);
+  const approved=traces.find(t=>license(raw,t,doc,certificates).ok);
+  assert.ok(approved);
+  assert.equal(license(raw,approved,doc,[]).ok,false);
+  assert.equal(license(raw,approved,doc,certificates.map(c=>({...c,quantities:c.quantities.slice(1)}))).ok,false);
+  for(const mutate of [
+    t=>{[t.rows[0].axis,t.rows[1].axis]=[t.rows[1].axis,t.rows[0].axis]},
+    t=>{t.rows.splice(1,1);for(const edge of t.shared)edge.receivers=[0,1]},
+    t=>{t.shared=[]},
+    t=>{t.rows[1].value.owner=0},
+    t=>{for(const row of t.rows)row.fieldParts=[row.field,t.rows[0].axis]},
+  ]){
+    const copy=structuredClone(approved);mutate(copy);
+    assert.equal(license(raw,copy,doc,certificates).ok,false,mutate.toString());
+  }
+});
+test("a relative-clause object cannot displace a matrix metric",async()=>{
+  const raw="## Review\n\n검사 완료율을 장비를 수리한 업체 기준으로 집계했다. 새별은 72%, 다온은 81%였다.";
+  const accepted=await approvals(raw);
+  assert.equal(accepted.length,1);
+  assert.ok(accepted[0].bindings.every(b=>raw.slice(...b.field.slice(1)).endsWith("완료율")));
+});
+test("one-sided overrides, source changes and unsupported shifts remain in prose",async()=>{
+  for(const source of [
+    "The fee per request was 21 dollars for Amber. It was 24 dollars per day for Ivory.",
+    "Oak recorded 10 kg today. Elm recorded 15 kg yesterday.",
+    "They weighed 14 kg for Oak. The foreman said Elm weighed 16 kg.",
+    "Elm carried 15 sealed bags and Pine carried 20 damaged bags.",
+    "점검당 수리 비용은 달빛이 19원이었다. 햇빛은 시간당 25원이었다.",
+    "운송 비용은 북부가 13원이었다. 남부는 19원이 아니었다.",
+    "배송 시간은 해안이 19분이었다. 강변은 지난주에 31분이었다.",
+    "동쪽의 회수율은 38%였다. 둘째 지역의 보관량은 49%였다.",
+  ])assert.equal((await approvals("## Review\n\n"+source)).length,0,source);
+});
+test("a later unit declaration must identify the closed set and extend display ownership",async()=>{
+  for(const [base,unit,def,conflict] of [
+    ["The weight was 12 for Oak and 14 for Ash.","kilograms","Both values are in kilograms.","The second value is in kilograms."],
+    ["무게는 청반 12, 백반 14였다.","킬로그램","두 값의 단위는 킬로그램이다.","두 번째 값의 단위는 킬로그램이다."],
+  ]){
+    const lead="## Results\n\n"+base;
+    for(const suffix of [""," "+conflict,"\n\n## Elsewhere\n\n"+def])assert.equal((await approvals(lead+suffix)).length,0,lead+suffix);
+    for(const gap of [" ","\n\n"]){
+      const raw=lead+gap+def;
+      const rows=await approvals(raw);
+      assert.equal(rows.length,1,raw);
+      const addr=raw.indexOf(unit);
+      assert.ok(rows[0].bindings.every(r=>r.unit[1]===addr&&r.unit[2]===addr+unit.length));
+      assert.ok(rows[0].source[1]>=addr+unit.length);
+    }
+  }
+});
+test("denominator occurrences are local even when they have equal text",async()=>{
+  const raw="## Counts\n\nThe small unit took 22 minutes per packet, against 19 minutes per packet for the large unit.";
+  const result=await approvals(raw);
+  assert.equal(result.length,1);
+  assert.deepEqual(result[0].bindings.map(b=>b.denominator?.[1]),[raw.indexOf("per packet"),raw.lastIndexOf("per packet")]);
+});
+test("a withdrawal or conflicting shared unit follows the active set through intervening sentences",async()=>{
+  for(const [base,interlude,withdraw,passive,unrelated,conflict] of [
+    ["Redwood weighed 13 kilograms. Acacia weighed 17 kilograms.","The operator checked the log.","We retract both figures.","Both measurements were withdrawn.","We withdrew both proposals.","Both values are in minutes."],
+    ["도착 건수는 정문이 13건이었다. 후문은 17건이었다.","기록부를 다시 확인했다.","담당자는 두 수치를 철회했다.","앞의 두 값은 철회되었다.","담당자는 두 제안을 철회했다.","두 값의 단위는 킬로그램이다."],
+  ]){
+    const start="## Review\n\n"+base;
+    assert.equal((await approvals(start)).length,1);
+    for(const suffix of [withdraw,passive,conflict])for(const mid of [" ","\n\n"+interlude+"\n\n"])
+      assert.equal((await approvals(start+mid+suffix)).length,0,start+mid+suffix);
+    for(const suffix of [unrelated,"## Separate\n\n"+withdraw,"> "+withdraw])
+      assert.equal((await approvals(start+"\n\n"+suffix)).length,1,suffix);
+  }
+  const declared="The distance was 21 for Red and 23 for Blue. Both values are in metres.";
+  assert.equal((await approvals("## Review\n\n"+declared+" We withdraw these measurements.")).length,0);
+});
+test("antecedent requires a grammatical link and separate time and place modifiers keep their address",async()=>{
+  const unrelated="The office measured the monthly cost. Kestrel earned 21 dollars. Thrush earned 27 dollars.";
+  for(const t of await approvals("## Review\n\n"+unrelated))
+    assert.ok(t.bindings.every(r=>r.field[1]>("## Review\n\n"+unrelated).indexOf("cost")));
+  for(const [source,role,needle] of [
+    ["On Tuesday, Kestrel weighed 13 kg. Thrush weighed 17 kg.","time","Tuesday"],
+    ["At the depot, Kestrel weighed 13 kg. Thrush weighed 17 kg.","place","depot"],
+    ["지난주 접수 건수는 동쪽이 12건이었다. 서쪽은 17건이었다.","time","지난주"],
+  ]){
+    const raw="## Review\n\n"+source;
+    for(const t of await approvals(raw))assert.ok(t.bindings.every(r=>r[role]&&raw.slice(...r[role].slice(1)).includes(needle)),source);
+  }
+});
+test("a fresh event closes only its own component and does not consume its neighbours",async()=>{
+  for(const [a,b,c,d] of [
+    ["Sequoia weighed 12 kg.","Willow weighed 19 kg.","Lapis took 6 minutes.","Jade took 7 minutes."],
+    ["접수 건수는 동문이 12건이었다.","서문은 19건이었다.","평균 점검 시간은 여름반이 6분이었다.","겨울반은 7분이었다."],
+  ])for(const [parts,n] of [[[a,b,c,d],2],[[a,b,c],1],[[a,c,d],1]]){
+    const raw="## Records\n\n"+parts.join("\n\n");
+    assert.equal((await approvals(raw)).length,n,raw);
+  }
+});
+test("the decision object and future subject must refer to the same recipient",async()=>{
+  for(const prior of ["The board fixed the door.","The board approved the price of fuel.","The board approved a fee for Alder."]){
+    const raw="## Cost\n\n"+prior+"\n\nIvory will cost £23.\n\nAmber will cost £26.";
+    assert.equal((await approvals(raw)).length,0,raw);
+  }
+  const raw="## Cost\n\nThe lab compared the average registration cost. Ivory earned 23 dollars. Amber earned 26 dollars.";
+  for(const t of await approvals(raw))assert.ok(t.bindings.every(r=>r.field[1]>raw.lastIndexOf("cost")));
+});
+test("parallel restrictive clauses expose the local object, event and the matrix denominator",async()=>{
+  const raw="## 재료\n\n봉투당 재료비를 비교했다. 종이를 쓴 경우 21원, 직물을 쓴 경우 26원이었다.";
+  const rows=await approvals(raw),text=ref=>ref&&raw.slice(...ref.slice(1));
+  assert.equal(rows.length,1);
+  assert.deepEqual(rows[0].bindings.map(b=>[text(b.axis),text(b.field),text(b.denominator),text(b.predicate)]),
+    [["종이","재료비","봉투당","쓴"],["직물","재료비","봉투당","쓴"]]);
+  assert.equal((await approvals(raw.replace("직물을 쓴","직물을 버린"))).length,0);
+});
+test("bounded search reports only complete assignments actually reached",()=>{
+  const raw="Cost A B 7 kg 8 kg",at=(x,start=0)=>witness(raw,0,raw.indexOf(x,start),raw.indexOf(x,start)+x.length);
+  const rows=["7","8"].map(x=>{
+    const row=frame(at(x));row.field=at("Cost");row.unit=at("kg",row.value.end);
+    row.domain=[at("A"),at("B")];return row;
+  });
+  const solve=budget=>resolveRoleLinks(rows,{budget}).search;
+  assert.deepEqual([solve(1).solutions,solve(11).solutions,solve(50).solutions],[0,1,2]);
+  assert.equal(solve(11).state,"limit");
+});
+test("independent observed axis alternatives survive parser order and duplicates",async()=>{
+  const raw="## Measurements\n\nTamarack weighed 11 kg. Jasmine weighed 13 kg.";
+  const doc=await collect(raw,tagPassages,true);
+  try{
+    for(const v of [[false,true],[true,false],[false,true,false],[true,false,true]]){
+      setReadingVariants(v);
+      const {traces,certificates}=interpret(raw,doc);
+      const live=traces.filter(t=>license(raw,t,doc,certificates).ok);
+      assert.equal(live.length,0);
+      assert.ok(traces.some(t=>t.search?.state==="multiple"&&t.search.solutions===2&&t.rows.every(r=>r.domain.length===2)));
+    }
+    for(const v of [[false,"field"],["field",false],[false,"field",false],["field",false,"field"]]){
+      setReadingVariants(v);
+      const {traces,certificates}=interpret(raw,doc);
+      assert.equal(traces.filter(t=>license(raw,t,doc,certificates).ok).length,0);
+      assert.equal(traces.filter(t=>t.reasons.includes("competing-bindings")&&t.search?.solutions===2).length,2);
+    }
+  }finally{setReadingVariants(undefined)}
+});
 async function approvals(raw){
   const groups=await parseNote(raw,{},settings);
   await prepare(groups,raw,settings);

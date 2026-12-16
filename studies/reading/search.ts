@@ -124,6 +124,8 @@ export function allocate(rows:Choice[][],history:string[],probe:(html:string,sta
     return preferLedger(options);
   });
   let active:Edge[]=[];
+  let incomplete=false;
+  const observations=new Map<number,Set<string>>();
   function route(prior:string[],restart=0){
     // Replay only the frozen prefix in the state machine. Its already
     // counted source duties and last intent matter even if footprints agree.
@@ -135,7 +137,7 @@ export function allocate(rows:Choice[][],history:string[],probe:(html:string,sta
       compact:review?.obligations!==undefined&&density!=="sparse",
       keep:review?.keep,obligations:review?.obligations,fences:review?.fences,
       requireReceipt:!!review?.obligations?.length,
-      summary:r=>{const row=receipts[restart];if(row){row.route=r;row.states=Math.max(row.states??0,r.states)}}
+      summary:r=>{const row=receipts[restart];if(row){row.route=incomplete?{...r,exact:false}:r;row.states=Math.max(row.states??0,r.states)}}
     });
     if(path.length)active=path;
     return path.filter(e=>e.start>=restart);
@@ -159,9 +161,8 @@ export function allocate(rows:Choice[][],history:string[],probe:(html:string,sta
         const to=pageEnds[j],first=j;
         while(j<pageEnds.length&&pageEnds[j]===to)j++;
         const row=graph[from],expense=receipts[from];
-        const slot=row.findIndex(x=>x.verdict?.reasons?.[0]==="native-pending");
-        if(slot>=0&&expense.probes+(expense.nativeTrials??0)<8){
-          expense.nativeTrials=(expense.nativeTrials??0)+1;
+        const slot=row.findIndex(x=>x.shape==="native-measured"||x.verdict?.reasons?.[0]==="native-pending");
+        if(slot>=0){
           const pieces=run.sheets?.slice(first,j).map(x=>x.verdict);
           const verdict:Edge["verdict"]=pieces?.length?{
             status:pieces.every(x=>x.status==="pass")?"pass":"unknown",
@@ -169,9 +170,23 @@ export function allocate(rows:Choice[][],history:string[],probe:(html:string,sta
             reasons:[...new Set(pieces.flatMap(x=>x.reasons))],
             satisfied:pieces.length===1?pieces[0].satisfied:[]
           }:run.verdict;
-          row[slot]={start:from,end:to,pageEnds:pageEnds.slice(first,j),cost:139*(j-first),shape:"native-measured",
+          const next={start:from,end:to,pageEnds:pageEnds.slice(first,j),cost:139*(j-first),shape:"native-measured",
             continuation:run.continuation,foot:run.sheets?.[j-1]?.foot,verdict};
-          changed=true;
+          const signature=JSON.stringify(next);
+          if(signature!==JSON.stringify(row[slot])){
+            const seen=observations.get(from)??new Set<string>();
+            if(seen.has(signature)||expense.probes+(expense.nativeTrials??0)>=8){
+              // The live pagination remains authoritative. A stale price
+              // must not trigger another replay or certify an optimum.
+              incomplete=true;
+              if(receipts[0]?.route)receipts[0].route.exact=false;
+              return [];
+            }
+            seen.add(signature);observations.set(from,seen);
+            expense.nativeTrials=(expense.nativeTrials??0)+1;
+            row[slot]=next;
+            changed=true;
+          }
         }
         from=to;
       }

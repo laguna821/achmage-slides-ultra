@@ -14,8 +14,8 @@ const standard = {
 };
 const dense = {inspection: ["overview", "nested", "synthesis", "local"], decisions: ["separate"]};
 function topics(n) {
-  check(n === 3 || n === 4, "일반 문항은 세 판, 고밀도 문항은 네 판이 필요합니다.");
-  return n === 4 ? dense : standard;
+  check(n === 3 || n === 4 || n === 5, "일반 문항에는 세 판, 고밀도 문항에는 네 판이나 다섯 판이 필요합니다.");
+  return n >= 4 ? dense : standard;
 }
 const hash = data => createHash("sha256").update(data).digest("hex");
 const digest = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
@@ -60,7 +60,7 @@ function protocolFor(glimpseMs, preview, arms) {
   const families = topics(arms);
   return {
     status: "unconfirmed", preview, glimpseMs, families,
-    unit: arms === 4 ? "각 독자가 네 판 중 하나로 배정된 동일 주제 변형 한 편과 독립 결정 한 편을 읽습니다. 16개 폴더는 네 판에 걸쳐 배정을 균형 있게 순환하는 단위입니다." : "한 독자에게 한 폴더만 전달합니다. 3인 단위로 같은 문항을 서로 다른 세 판에 배정합니다. 45개 폴더는 배정 주기이며 목표 표본 수가 아닙니다.",
+    unit: arms >= 4 ? `각 독자가 동일 주제 변형 한 편과 독립 결정 한 편을 읽습니다. ${arms*4}개 폴더는 ${arms}개 판에 걸쳐 배정을 균형 있게 순환하는 단위입니다. 폴더 수는 목표 표본 수가 아닙니다.` : "한 독자에게 한 폴더만 전달합니다. 3인 단위로 같은 문항을 서로 다른 세 판에 배정합니다. 45개 폴더는 배정 주기이며 목표 표본 수가 아닙니다.",
     display: "각 원고의 첫 장만 잠깐 보여 주고 가립니다. 첫 요지를 확정한 뒤에는 그 판의 모든 장을 순서대로 탐색할 수 있습니다.",
     beforeStudy: [
       "이 자료만으로 본 시험을 시작할 수 없습니다. 원고·글꼴·설정·자산을 독립 대조하고 페이지별 원문 구간과 질문의 누락·분할을 확인하세요. 캡처에는 글꼴·설정·자산 해시가 없습니다.",
@@ -148,8 +148,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const {positionals, values} = parseArgs({allowPositionals: true, options: {
     seed: {type: "string"}, "glimpse-ms": {type: "string"}, preview: {type: "boolean"}, help: {type: "boolean"},
   }});
-  if (values.help || ![4, 5].includes(positionals.length)) {
-    console.log("node scripts/reader-comparison.mjs <capture-a> <capture-b> <capture-c> [capture-d] <new-output> [--seed S] [--glimpse-ms N] [--preview]");
+  if (values.help || ![4, 5, 6].includes(positionals.length)) {
+    console.log("node scripts/reader-comparison.mjs <capture-a> <capture-b> <capture-c> [capture-d [capture-e]] <new-output> [--seed S] [--glimpse-ms N] [--preview]");
     if (!values.help) process.exitCode = 1;
   } else {
     const result = writeKit(positionals.slice(0, -1), positionals.at(-1), {

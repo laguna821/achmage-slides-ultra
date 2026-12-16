@@ -7,7 +7,7 @@ const bundle=await build({stdin:{contents:[
   'export {slideIntent} from "./studies/reading/slide-intent"',
   'export {outline} from "./studies/document/ownership"',
 ].join("\n"),resolveDir:process.cwd()},bundle:true,platform:"node",write:false,format:"esm",target:"es2022"});
-const {taskTrees,slideIntent,outline}=await import("data:text/javascript;base64,"+
+const {taskTrees,slideIntent,outline,taskAt,incompleteScope,taskObligations,compositionTrees}=await import("data:text/javascript;base64,"+
   Buffer.from(bundle.outputFiles[0].contents).toString("base64"));
 
 const p=(text,tag="p")=>({kind:"flow",html:"<"+tag+">"+text+"</"+tag+">"});
@@ -20,6 +20,38 @@ const only=g=>{
   assert.equal(trees.length,1);
   return trees[0];
 };
+test("an asserted observation is not a second independent request",()=>{
+  const shared=read(group("Review",[p("Evidence: The holiday request is for 3 days."),p("We approve the holiday request.")]));
+  assert.deepEqual(shared.boundaries,[]);
+  assert.equal(shared.status,"resolved");
+  assert.equal(shared.evidence.length,1);
+  assert.deepEqual(shared.keep,[1]);
+  const unrelated=read(group("Review",[p("Evidence: The original delivery took 4 hours."),p("Approve the extension.")]));
+  assert.deepEqual(unrelated.boundaries,[]);
+  assert.ok(!unrelated.evidence.length);
+});
+test("the same imperative and its object govern both outline and prose",()=>{
+  for(const body of [[h("Risk"),p("Report the loss."),h("Procurement"),p("Renew the lease.")],
+      [p("Report the loss."),p("Renew the lease.")]]){
+    const g=group("Upcoming decisions",body);
+    assert.equal(read(g).status,"conflict");
+    assert.deepEqual(read(g).boundaries,[body.length/2]);
+  }
+});
+test("retractions remove only live matching decisions from independence and support",()=>{
+  const body=[p("We request a waiver."),p("The previous request is withdrawn."),p("We approve overtime.")];
+  for(const blocks of [body,[h("Permit"),body[0],h("Payroll"),...body.slice(1)]]){
+    const decision=read(group("Board",blocks));
+    assert.deepEqual(decision.boundaries,[]);
+    assert.ok(!decision.primary.some(t=>t.includes("waiver")));
+  }
+  const report=group("Inspection",[h("Moisture"),p("Check sensors."),h("Pressure"),p("Read the meter."),
+     p("Conclusion: review Moisture and Pressure together."),h("Appendix"),p("We approve a lease.")]);
+  assert.equal(taskObligations(report).length,1);
+  report.blocks.push(p("We withdraw the previous conclusion."));
+  assert.deepEqual(taskObligations(report),[]);
+  assert.notEqual(slideIntent(report,0,5).status,"resolved");
+});
 function verifyRanges(tree){
   const check=(items,start,end)=>assert.deepEqual(items.map(p=>p.block),Array.from({length:end-start},(_,i)=>start+i));
   function family(branches,start,end){
@@ -324,4 +356,140 @@ test("one contrast connector does not license an unrelated third request",()=>{
   assert.equal(read(g).status,"conflict");
   assert(read(g).boundaries.includes(4));
   assert.equal(read(group("Meeting",g.blocks.slice(0,4))).purpose,"contrast");
+});
+
+test("a named set survives an unrelated sibling, in either order and either language",()=>{
+  for(const [body,summary,extra,withdraw] of [
+    [ko.slice(0,4),"결론은 강수와 풍속을 함께 살펴야 한다.",[h("부록"),p("장비의 제조일을 기록한다.")],"앞선 결론을 철회한다."],
+    [en.slice(0,4),"In conclusion, Moisture and Pressure should be reviewed together.",[h("Appendix"),p("The instrument was made in May.")],"We withdraw the previous conclusion."],
+  ])for(const front of [true,false]){
+    const core=front?[p(summary),...body]:[...body,p(summary)];
+    const before=group("Review",core),after=group("Review",[...core,...extra]);
+    const original=read(before),current=slideIntent(after,0,5);
+    assert.equal(original.status,"resolved");
+    assert.equal(current.status,"resolved",summary);
+    assert.deepEqual(current.primary,original.primary);
+    assert.deepEqual(taskAt(after,0,5)?.tree,original.hierarchy);
+    assert.equal(incompleteScope(after,0,5),false);
+    assert.equal(incompleteScope(after,front?0:2,front?3:5),true);
+    assert(compositionTrees(after).some(t=>t.start===0&&t.end===5&&t.status==="resolved"));
+    assert.deepEqual(taskObligations(after),taskObligations(before));
+    assert.deepEqual(taskObligations(after).map(o=>[o.start,o.end,o.required]),[[0,5,[0,1,2,3,4]]]);
+    after.blocks.push(p(withdraw));
+    assert.notEqual(slideIntent(after,0,5).status,"resolved");
+    assert.deepEqual(taskObligations(after),[]);
+    after.blocks.pop();
+    after.blocks.push(p(withdraw,"blockquote"));
+    assert.equal(slideIntent(after,0,5).status,"resolved");
+  }
+});
+
+test("check questions are subordinate to a stated outcome, independent requests survive all punctuation changes",()=>{
+  for(const [title,summary,names,answers,actions] of [
+    ["한 건의 개통 판단","결론은 두 점검을 함께 반영해 개통 여부를 정하는 것이다.",["전원 상태","회선 상태"],["전압은 기준 범위다.","통신은 정상이다."],["전원 교체를 요청한다.","회선 증설을 승인한다."]],
+    ["One opening decision","In conclusion, both checks jointly determine readiness for opening.",["Power status","Link status"],["Voltage is within range.","The link is stable."],["We request a new battery.","We approve a second link."]],
+  ])for(const marks of [0,1,2,3]){
+    const parts=body=>names.flatMap((label,i)=>[h(label+(marks&(1<<i)?"?":"")),p(body[i])]);
+    const body=parts(answers);
+    for(const blocks of [[p(summary),...body],[...body,p(summary)]]){
+      const g=group(title,blocks),i=read(g);
+      assert.equal(i.status,"resolved",summary+" / "+marks);
+      assert.deepEqual(i.boundaries,[]);
+      assert.deepEqual(i.primary,[Array.from(summary).slice(0,48).join("").trimEnd()]);
+      assert.deepEqual(taskObligations(g).map(o=>o.required),[[0,1,2,3,4]]);
+    }
+    const separate=read(group(title,parts(actions)));
+    assert.equal(separate.status,"conflict");
+    assert.deepEqual(separate.boundaries,[2]);
+    if(marks===3){
+      const unproved=group(title,body);
+      assert.equal(read(unproved).status,"unknown");
+      assert.deepEqual(read(unproved).boundaries,[]);
+      assert.deepEqual(taskObligations(unproved),[]);
+    }
+  }
+});
+
+test("questions need an actionable object to establish independent decisions, including flat runs",()=>{
+  for(const [a,b] of [["Should we approve the holiday request?","Should we approve a new workshop?"],
+    ["재조사를 승인할까?","장비 임대를 승인할까?"]]){
+    for(const blocks of [[p(a),p(b)],[h(a),p("Context."),h(b),p("Context.")]]){
+      const intent=read(group("Meeting",blocks));
+      assert.deepEqual(intent.boundaries,[blocks.length/2]);
+      assert.equal(intent.status,"conflict");
+    }
+  }
+  for(const blocks of [[p("What changed?"),p("Why?")],[p("Should we approve it?"),p("Should we reject it?")]]){
+    const intent=read(group("Meeting",blocks));
+    assert.equal(intent.status,"unknown");
+    assert.deepEqual(intent.boundaries,[]);
+    assert.deepEqual(intent.primary,[]);
+  }
+});
+
+test("only explicit joint support yields a shared obligation, with closure over conditions and intermediate results",()=>{
+  const checks=en.slice(0,4);
+  const graph=text=>only(group("Review",[...checks,p(text)])).scope;
+  const optional=graph("Conclusion: Moisture and Pressure each independently support opening.");
+  assert.deepEqual(optional.support.map(s=>[s.kind,s.from,s.to]),[["individual",[0],4],["individual",[2],4]]);
+  assert.deepEqual(optional.obligations,[]);
+  const ambiguous=graph("Conclusion: review Moisture and Pressure.");
+  assert.deepEqual(ambiguous.support.map(s=>s.kind),["unknown"]);
+  assert.deepEqual(ambiguous.obligations,[]);
+  const g=group("Review",[...checks,p("Conclusion: review Moisture and Pressure together."),p("Except on Sundays."),
+    p("Based on that conclusion, we approve the workshop.")]);
+  const t=only(g);
+  assert.equal(t.status,"resolved");
+  assert.deepEqual(t.scope.support.map(s=>[s.kind,s.from,s.to]),[["joint",[0,2],4],["chain",[4],6]]);
+  assert.deepEqual(taskObligations(g).map(o=>o.required),[[0,1,2,3,4,5,6]]);
+  assert.deepEqual(read(g).primary,["Based on that conclusion, we approve the workshop.".slice(0,48)]);
+  assert.equal(slideIntent(g,4,7).status,"unknown");
+  assert.deepEqual(read(g).boundaries,[]);
+});
+
+test("the minimum reading range preserves intervening context without adding it to the evidence",()=>{
+  const g=group("Review",[...structuredClone(en),p("Conclusion: review Moisture and Heat together.")]);
+  const t=only(g);
+  assert.deepEqual(rel(t,6).owners,[0,4]);
+  assert.deepEqual(taskObligations(g).map(o=>[o.start,o.end,o.required]),[[0,7,[0,1,4,5,6]]]);
+  assert.equal(t.status,"unknown");
+  assert(!compositionTrees(g).some(t=>t.status==="resolved"));
+  g.blocks[3].restricted=true;
+  assert.deepEqual(taskObligations(g),[]);
+});
+
+test("a protected or tabular appendix cannot absorb an earlier explicitly named decision",()=>{
+  const body=[...en.slice(0,4),p("Conclusion: review Moisture and Pressure together.")];
+  const expected=taskObligations(group("Review",body));
+  for(const extra of [{...p("Other subject"),restricted:true},{kind:"table",head:["Type","Time"],rows:[["A","5"],["B","6"]]}]){
+    const g=group("Review",[...body,h("Appendix"),extra]);
+    const core=slideIntent(g,0,5);
+    assert.equal(core.status,"resolved");
+    assert.deepEqual(core.hierarchy?.branches.map(b=>b.start),[0,2]);
+    assert.deepEqual(taskObligations(g),expected);
+    assert.equal(slideIntent(g,2,5).status,"unknown");
+    if(extra.restricted)assert.equal(read(g).status,"protected");
+  }
+});
+
+test("neutral context stays in source order without adding an unreferenced sibling to a claim",()=>{
+  const g=group("Review",[p("Overview"),p("Conclusion: review Moisture and Pressure together."),
+    ...en.slice(0,4),h("Appendix"),p("Other subject.")]);
+  const core=slideIntent(g,0,6);
+  assert.equal(core.status,"resolved");
+  assert.deepEqual(core.hierarchy.lead.map(p=>p.block),[0,1]);
+  assert.deepEqual(taskObligations(g).map(o=>o.required),[[1,2,3,4,5]]);
+  assert.deepEqual(rel(core.hierarchy,1).owners,[2,4]);
+});
+
+test("a question between requests does not supply a new action and a revoked embedded decision loses its evidence",()=>{
+  const g=group("Meeting",[h("Agenda"),p("We approve the new workshop."),h("What changed?"),p("Other subject.")]);
+  assert.deepEqual(read(g).boundaries,[]);
+  assert.equal(read(g).status,"unknown");
+  const decision="결론은 두 점검을 함께 반영해 개통 여부를 정하는 것이다.";
+  const passage=group("점검",[p(decision),...ko.slice(0,4)]);
+  assert.equal(taskObligations(passage).length,1);
+  passage.blocks.push(p("앞선 결론을 철회한다."));
+  assert.deepEqual(taskObligations(passage),[]);
+  assert.equal(slideIntent(passage,0,5).status,"unknown");
 });

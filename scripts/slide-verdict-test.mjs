@@ -6,9 +6,10 @@ import fs from "node:fs";
 import path from "node:path";
 
 const source = await build({stdin:{resolveDir:process.cwd(),contents:[
-  'export {selection,allocate,stageTask} from "./studies/reading/search"',
+  'export {selection,allocate,stageTask,reopenWindows} from "./studies/reading/search"',
   'export {taskGaps} from "./studies/reading/task-tree"',
   'export {slideIntent} from "./studies/reading/slide-intent"',
+  'export {nativeSurfaces} from "./studies/reading/reserve"',
   'export {readPath,footprint} from "./studies/reading/spread"',
 ].join("\n")},plugins:[{name:"test-host",setup(b){
   b.onResolve({filter:/^obsidian$/},()=>({path:"test",namespace:"host"}));
@@ -106,9 +107,10 @@ check("reopening the affected suffix never remeasures rejected surfaces",()=>{
 });
 check("a proven whole task beats a less expensive split but cannot purchase a violation",()=>{
   const whole=one("whole",{end:2,html:"whole",completesTask:true,cost:300,verdict:{status:"pass",risk:0}}),tail={...b,start:1,end:2};
-  assert.deepEqual(api.readPath([[a,whole],[tail]],[]),[whole]);
-  assert.deepEqual(api.readPath([[a,{...whole,verdict:{status:"violation",risk:0}}],[tail]],[]),[a,tail]);
-  assert.deepEqual(api.readPath([[a,{...whole,completesTask:false}],[tail]],[]),[a,tail]);
+  const duties={obligations:[{id:"decision",start:0,end:2,required:[0,1]}]};
+  assert.deepEqual(api.readPath([[a,whole],[tail]],[],0,duties),[whole]);
+  assert.deepEqual(api.readPath([[a,{...whole,verdict:{status:"violation",risk:0}}],[tail]],[],0,duties),[a,tail]);
+  for(const completesTask of [true,false])assert.deepEqual(api.readPath([[a,{...whole,completesTask}],[tail]],[]),[a,tail]);
 });
 check("a wider proven page must not be split to earn credit for a smaller intact task",()=>{
   const pass={status:"pass",risk:0};
@@ -175,7 +177,250 @@ check("a failed successor can reopen a previous measured edge without crossing t
   console.log("PASS late rejection withholds earlier staged pages, preserving forced and independent boundaries");
 }
 if(process.argv.includes("--browser"))await browserChecks();
+check("dead alternatives never write obligations into the source",()=>{
+  const edge=(start,end,benefit,whole=false)=>one("span-"+start+"-"+end,{start,end,benefit,
+    html:"<p>"+start+"-"+end+"</p>",shape:whole?"s51-tree-lead":"prose",
+    intent:{...a.intent,key:"k"+end,...(whole?{hierarchy:{status:"resolved"}}:{})}});
+  for(const extra of [[],[edge(2,6,39,true)],[edge(2,6,39,true),edge(2,6,39,true)]]){
+    const rows=Array.from({length:8},()=>[]);
+    for(const item of [edge(0,4,138),edge(4,8,138),edge(0,1,89),edge(1,7,89),edge(7,8,89),...extra])rows[item.start].push(item);
+    for(const row of [rows,rows.map(r=>r.slice().reverse())]){
+      const edges=api.allocate(row,[],()=>.7,[],[2,6],{querySelector:()=>null,querySelectorAll:()=>[]},"adaptive",[],true,undefined,
+        {keep:new Set([2,6]),obligations:[],assess:()=>({status:"pass",risk:0,reasons:[]})});
+      assert.deepEqual(edges.map(e=>e.end),[4,8]);
+    }
+  }
+});
+check("actual sheet count, forced gaps and distinct source obligations match full enumeration",()=>{
+  const obligations=[{id:"set",start:0,end:4,required:[0,1,3]},{id:"subset",start:1,end:3,required:[1,2]}];
+  const compare=(a,b)=>{for(let i=0;i<a.length;i++)if(a[i]!==b[i])return a[i]-b[i];return 0};
+  for(const limit of [0,1,2,3])for(let mask=0;mask<64;mask++){
+    const rows=Array.from({length:4},()=>[]);
+    let bit=0;
+    for(let i=0;i<4;i++)for(let j=i+1;j<=4;j++){
+      if(j>i+1&&!(mask&(1<<bit++)))continue;
+      rows[i].push({start:i,end:j,shape:"case",cost:31-(i+3)*j,html:"e"+i+j,
+        verdict:{status:"pass",risk:(i+j)%3===1?1:0}});
+    }
+    const fences=new Set(limit?[limit]:[]),all=[];
+    const walk=(at,path)=>{
+      if(at===4){all.push(path);return;}
+      for(const e of rows[at])if(!(e.start<limit&&limit<e.end))walk(e.end,[...path,e]);
+    };
+    walk(0,[]);
+    const score=path=>[
+      obligations.filter(o=>path.some(e=>e.end>o.start&&e.end<o.end)).length,
+      path.reduce((x,e)=>x+e.verdict.risk,0),path.length,path.reduce((x,e)=>x+e.cost,0)
+    ];
+    const expected=all.map(score).sort(compare)[0];
+    for(const graph of [rows,rows.map(r=>r.slice().reverse())]){
+      const picked=api.readPath(graph,[],0,{compact:true,fences,obligations:[...obligations,obligations[0]]});
+      assert.ok(picked.length>0&&!picked.some(e=>e.start<limit&&limit<e.end));
+      assert.deepEqual(score(picked),expected);
+    }
+  }
+});
+check("measured native runs compete by actual sheets and preserve interior source duties",()=>{
+  const measured={start:0,end:4,shape:"native-source",cost:0,pageEnds:[1,3,4],verdict:{status:"pass",risk:0}};
+  const split=[{...measured,end:2,pageEnds:[2],cost:120},{...measured,start:2,pageEnds:[4],cost:120}];
+  const policy={compact:true,obligations:[]};
+  assert.deepEqual(api.readPath([[measured,split[0]],[],[split[1]],[]],[],0,policy),split);
+  policy.obligations=[{id:"bond",start:1,end:3,required:[1,2]}];
+  assert.deepEqual(api.readPath([[measured,split[0]],[],[split[1]],[]],[],0,policy),[measured]);
+});
+check("remaining native reservations are one lower bound per uninterrupted run",()=>{
+  const pending=i=>({start:i,end:i+1,shape:"",cost:0,verdict:{status:"unknown",risk:0,reasons:["native-pending"]}});
+  const reports=[];
+  const route=api.readPath([[pending(0)],[pending(1)],[pending(2)]],[],0,
+    {compact:true,obligations:[],fences:new Set([2]),summary:s=>reports.push(s)});
+  assert.equal(route.length,3);
+  assert.equal(reports.at(-1)?.pages,2);
+  assert.equal(reports.at(-1)?.exact,false);
+});
+check("source trials spend the same finite budget and respect explicit stop positions",()=>{
+  const parts=["<h3>X</h3>","<p>Y</p>","<p>Z</p>","<p>Q</p>",undefined,"<p>M</p>"];
+  const stops=new Set([3]),duties=[{id:"s",start:0,end:3,required:[0,2]}];
+  const plan=api.nativeSurfaces(parts,stops,duties);
+  assert.equal(plan[0][0].end,3);
+  assert.equal(plan[0][0].html,parts.slice(0,3).join(""));
+  assert.ok(plan.flat().every(x=>x.start>=3||x.end<=3));
+  assert.ok(!plan[0].some(x=>x.end===1));
+  assert.ok(plan[4].length===0&&!plan.flat().some(x=>x.start<4&&x.end>4));
+  const rec=[],area={querySelector:()=>null,querySelectorAll:()=>[]};
+  const result=api.allocate(plan,[],()=>.61,[],[],area,"dense",rec,true,undefined,
+    {keep:new Set(),fences:stops,obligations:duties,assess:()=>({status:"pass",risk:0,reasons:[],satisfied:["s"]})});
+  assert.ok(rec.every(r=>(r.nativeTrials??0)+r.probes<=8&&r.shortlist<=64));
+  assert.ok(rec[0].nativeTrials>0&&result[0].end===3);
+});
+check("discharging a decision requires its own visual receipt",()=>{
+  const o={id:"q",start:0,end:2,required:[0,1]};
+  const v={status:"pass",risk:0,reasons:[]};
+  const bare=one("unproved",{end:2,cost:0,verdict:v}),good=one("proved",{end:2,cost:50,verdict:{...v,satisfied:["q"]}});
+  for(const wrong of [undefined,[],["other"]]){
+    const alt={...bare,verdict:{...v,satisfied:wrong}};
+    assert.deepEqual(api.readPath([[good,alt],[]],[],0,{obligations:[o],requireReceipt:true}),[good]);
+  }
+});
+check("recovery follows dependencies through native pagination but stops at a manual fence",()=>{
+  const sheet=(start,end)=>one("page"+start,{start,end});
+  const ranges=[sheet(0,2),{start:2,end:3},{start:3,end:4},sheet(4,6),sheet(6,7)];
+  const gaps=new Set([2,3,4]);
+  assert.deepEqual([...api.reopenWindows(ranges,gaps,new Set())],[[0,6]]);
+  assert.deepEqual([...api.reopenWindows(ranges,gaps,new Set([2,3]))],[[3,6]]);
+  assert.equal(api.reopenWindows(ranges,new Set([2]),new Set()).size,0);
+});
+check("a real native receipt can reverse the optimistic route without another probe",()=>{
+  const q={id:"q",start:0,end:3,required:[0,2]},hooks={keep:new Set(),obligations:[q],assess:()=>({status:"pass",risk:0,reasons:[]})};
+  const area={querySelector:()=>null,querySelectorAll:()=>[]};
+  const rows=[[one("lead",{end:2,benefit:120})],[],[one("tail",{start:2,end:3,benefit:120})]];
+  const receipts=[];
+  const estimate=api.allocate(rows,[],()=>.6,[],[],area,"adaptive",receipts,true,undefined,hooks);
+  assert(estimate.every(e=>!e.html));
+  const observed={start:0,end:3,pageEnds:[1,2,3],continuation:"none",verdict:{status:"pass",risk:0,reasons:[]}};
+  const actual=hooks.realize([observed],[]);
+  assert.deepEqual(actual.map(e=>e.end),[2,3]);assert(actual.every(e=>e.html));
+  assert.equal(receipts[0].route.exact,true);
+  assert.equal(receipts[0].route.pages,2);
+  assert.deepEqual(hooks.realize([observed],[]),[]);
+  assert.equal(receipts[0].probes,1);
+});
+check("unknown intent preserves independent measured reading risk",()=>{
+  const risk=n=>one(String(n),{cost:100-n,verdict:{status:"unknown",risk:n,reasons:["unresolved-intent"]}});
+  const low=risk(0);assert.deepEqual(api.readPath([[risk(80),low]],[]),[low]);
+});
+check("a native proof admits a measured successor at its actual page break",()=>{
+  const q={id:"q",start:0,end:3,required:[0,2]},hooks={keep:new Set(),obligations:[q],assess:()=>({status:"pass",risk:0,reasons:[]})};
+  const area={querySelector:()=>null,querySelectorAll:()=>[]};
+  const rows=[[],[one("second",{start:1,end:3})],[]];
+  api.allocate(rows,[],()=>.6,[],[],area,"adaptive",[],true,undefined,hooks);
+  const actual=hooks.realize([{start:0,end:3,pageEnds:[1,2,3],continuation:"none",verdict:{status:"pass",risk:0,reasons:[]}}],[]);
+  assert.deepEqual(actual.map(e=>e.end),[1,3]);assert.equal(actual[1].html,"same");
+});
+check("a fragmented terminal block cannot discharge an intact decision",()=>{
+  const edge=(start,end,pageEnds)=>({start,end,pageEnds,shape:"observed",cost:0,verdict:{status:"pass",risk:0}});
+  const p=api.readPath([[edge(0,2,[2,2,2]),edge(0,1,[1])],[edge(1,2,[2])]],[],0,
+    {compact:true,obligations:[{id:"a",start:0,end:2,required:[0,1]}]});
+  assert.deepEqual(p.map(e=>e.end),[1,2]);
+});
+
+check("an unknown interval has one lower bound, and a new decision starts another",()=>{
+  const state=(key,start,end,reason)=>one(key,{start,end,verdict:{status:"unknown",risk:11,reasons:[reason]}});
+  const missing=(rows,extra={})=>{
+    let n;
+    api.readPath(rows,[],0,{...extra,summary:r=>n=r.unresolved});
+    return n;
+  };
+  const q={id:"scope",start:1,end:3,required:[1,2]};
+  const pending=(a,b)=>state("p",a,b,"native-pending");
+  assert.equal(missing([[pending(0,1)],[pending(1,2)],[pending(2,3)]],{obligations:[q]}),
+    missing([[pending(0,3)],[],[]],{obligations:[q]}));
+  assert.equal(missing([[state("x",0,1,"unresolved-intent")],[state("y",1,2,"unresolved-intent")]],{fences:new Set([1])}),2);
+});
+check("a changed native suffix must be repriced after its prefix changes",()=>{
+  const option=(start,end,html)=>one(html,{start,end,html,benefit:130});
+  const rows=[[option(0,1,"A")],[option(1,3,"B")],[]];
+  const receipts=[],policy={keep:new Set(),obligations:[{id:"q",start:0,end:3,required:[0,2]}],
+    assess:c=>({status:"pass",risk:c.html==="B"?2:0,reasons:[]})};
+  const area={querySelector:()=>null,querySelectorAll:()=>[]};
+  api.allocate(rows,[],()=>.6,[],[],area,"dense",receipts,true,undefined,policy);
+  const actual=(start,pageEnds,risk,continuation)=>({start,end:3,pageEnds,continuation,verdict:{status:"pass",risk,reasons:[]}});
+  const full=actual(0,[1,2,3],0,"before");
+  assert.deepEqual(policy.realize([full],[]).map(e=>e.end),[1,2,3]);
+  const latest=actual(1,[3],9,"after");
+  assert.deepEqual(policy.realize([latest],[]).map(e=>e.html),["A","B"]);
+  assert.equal(receipts[0].route.pages,2);
+  assert.deepEqual(policy.realize([latest],[]),[]);
+});
 assert.deepEqual(failures,[]);
+// Inject a layout fault after real proposal generation and measurement.
+// No manually built choice graph and no test hook in the shipped engine.
+async function verifyLateRecovery(page,out){
+  const browserAPI=await build({stdin:{resolveDir:process.cwd(),contents:
+    'export {compose} from "./src/v2/render";export {DEFAULT_SETTINGS as settings} from "./src/settingsDefaults";'},
+    plugins:[{name:"recovery-observer",setup(b){
+      b.onResolve({filter:/^(node:crypto|obsidian)$/},({path})=>({path,namespace:"offline"}));
+      b.onLoad({filter:/.*/,namespace:"offline"},({path})=>({contents:path==="obsidian"?
+        "export const normalizePath=x=>x;export class PluginSettingTab{};export class Setting{};export class Notice{};export class TFile{};export const requestUrl=()=>{throw Error('network')};":
+        "export function createHash(){throw Error('node only')}"}));
+      b.onLoad({filter:/[\\/]v2[\\/]layout\.ts$/},({path})=>{
+        const current=fs.readFileSync(path,"utf8");
+        const point='markup=transform(markup,swaps)??"";';
+        assert.equal(current.split(point).length,2);
+        return {loader:"ts",contents:current.replace(point,point+
+          'if(window.__fault?.stage(picked,first,prefix,position))markup="<div style=\\"height:6000px;overflow:visible\\">"+markup+"</div>";')};
+      });
+      b.onLoad({filter:/[\\/]reading[\\/]search\.ts$/},({path})=>{
+        const current=fs.readFileSync(path,"utf8");
+        const point='return preferLedger(options);';
+        assert.equal(current.split(point).length,2);
+        return {loader:"ts",contents:current.replace(point,
+          'return preferLedger(options).filter(o=>!window.__fault?.exclude(o));')};
+      });
+    }}],bundle:true,write:false,platform:"browser",target:"es2022",loader:{".webp":"dataurl"},globalName:"replayApi"});
+  await page.addScriptTag({content:browserAPI.outputFiles[0].text});
+  const receipt=await page.evaluate(async()=>{
+    const make=async(md,mode="normal",ban="",cacheLayouts=false)=>{
+      const attempts=[];
+      const signature=x=>JSON.stringify([x.start,x.end,x.shape,x.intent?.key,x.html]);
+      let failures=0;
+      window.__fault={
+        stage(x,first,prefix,position){
+          const key=signature(x);
+          attempts.push({key,first,start:x.start,end:x.end,position,prefix:!!prefix});
+          if(mode==="late"&&key===ban){failures++;return true}
+          return false;
+        },
+        exclude(x){return mode==="early"&&signature(x)===ban}
+      };
+      const d=await replayApi.compose(md,{getName:()=>"recovery-local",adapter:{getBasePath:()=>"local"}},
+        {...replayApi.settings,semanticSelection:"combined",layoutEngine:"semantic",density:"dense",externalImages:false,cacheLayouts},
+        {},{editable:true,livePreview:true,sourcePath:"Recovery.md"});
+      const pages=d.preview.pages.map(p=>{
+        const body=new DOMParser().parseFromString(p.html,"text/html").querySelector(".area");
+        return {text:body?.textContent?.replace(/\s/g,""),marks:[...body.querySelectorAll("[data-figure]")].map(m=>m.dataset.figure),
+          range:[p.slideReview?.first,p.slideReview?.end],verdict:p.slideReview?.status,slices:p.slideReview?.slices};
+      });
+      const counters=d.preview.pages.flatMap(p=>p.allocation52??[]).filter(Boolean);
+      const snapshot={pages,edits:d.editorEntries.map(e=>[e.key,e.page,e.current.labels])};
+      return {attempts,snapshot,failures,storage:d.layoutStats.storage,
+        restarts:counters.reduce((n,c)=>n+(c.resumes??0),0),
+        bounded:counters.every(c=>(c.nativeTrials??0)+c.probes<=8&&c.shortlist<=64)};
+    };
+    const cases=[
+      ["## 공동 점검","색상과 습도를 함께 확인해야 한다.","### 색상","표준 조명 아래에서 색상표를 읽는다.","### 습도","실내 수치를 기록한다."],
+      ["## Inspection","### First station","The rate was 12% for North and 26% for South.","### Second station","Record the labels.","- Check the first record.\n- Confirm the signature."],
+      ["## Review log",...Array.from({length:12},(_,j)=>"Item "+(j+1)+" records the inspection. "+("Keep each observation with the conditions at the time of inspection. ").repeat(3))],
+      ["## 운영 점검","### 측정 단위","표준 저울로 포장의 질량을 확인한다.","| 구분 | 무게 |\n|---|---:|\n| A | 12kg |\n| B | 17kg |","### 반송 절차","표지를 떼고 확인서를 넣는다."]
+    ];
+    const observations=[];
+    for(const parts of cases){
+      const md=parts.join("\n\n"),initial=await make(md);
+      // A real successful candidate, selected late if several are present.
+      const target=initial.attempts.at(-1);
+      if(!target){observations.push({reachable:false});continue;}
+      const a=await make(md,"late",target.key),b=await make(md,"early",target.key);
+      const restored=await make(md);
+      observations.push({reachable:true,failed:a.failures,restarts:a.restarts,prefix:target.prefix,
+        index:target.start,position:target.position,bounded:a.bounded&&b.bounded,
+        same:JSON.stringify(a.snapshot)===JSON.stringify(b.snapshot),
+        restored:JSON.stringify(initial.snapshot)===JSON.stringify(restored.snapshot),
+        pages:a.snapshot.pages.length,edits:a.snapshot.edits.length});
+    }
+    const before="## Review\n\n### North\n\nReport the loss.\n\n### South\n\nRenew the lease.";
+    const after=before.replace("Report","Review");
+    await make(before,"normal","",true);
+    const edited=await make(after,"normal","",true),warm=await make(after,"normal","",true),fresh=await make(after);
+    delete window.__fault;
+    return {observations,cache:{sameLength:before.length===after.length,storage:edited.storage,warm:warm.storage,
+      fresh:JSON.stringify(edited.snapshot)===JSON.stringify(fresh.snapshot)&&JSON.stringify(warm.snapshot)===JSON.stringify(fresh.snapshot)}};
+  });
+  fs.writeFileSync(path.join(out,"native-recovery.json"),JSON.stringify(receipt,null,2));
+  const live=receipt.observations.filter(x=>x.reachable);
+  assert(live.length>0&&live.some(r=>r.prefix),"no selected candidate with a live heading");
+  assert(live.every(r=>r.failed===1&&r.restarts&&r.same&&r.restored&&r.bounded),"late rejection did not match a fresh run");
+  assert(receipt.cache.sameLength&&receipt.cache.fresh&&receipt.cache.storage!=="hit"&&receipt.cache.warm==="hit","stale reading context");
+}
+
 async function browserChecks(){
   const out=process.env.ASU_EVIDENCE||"build/slide-review";
   fs.mkdirSync(out,{recursive:true});
@@ -323,6 +568,7 @@ async function browserChecks(){
       assert.deepEqual(snapshot.cold.pages,snapshot.warm.pages);
       assert(snapshot.changed.pages.every(p=>p.review?.phase==="final"));
     });
+    await verifyLateRecovery(page,out);
     assert.deepEqual(errors,[]);assert.deepEqual(requests,[]);
   }finally{await browser.close()}
 }

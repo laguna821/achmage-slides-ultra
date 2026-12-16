@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import {harness} from "./acceptance-v5-view.mjs";
 import {createHash} from "node:crypto";
 import {execFileSync} from "node:child_process";
+import {build} from "esbuild";
 const dir=path.join(process.env.ASU_EVIDENCE||"build","compositions");
 fs.mkdirSync(dir,{recursive:true});
 const sum=s=>createHash("sha256").update(s).digest("hex");
@@ -26,8 +27,57 @@ const fixtures=[
 ];
 const compact=s=>s.normalize("NFKC").replace(/\s+/gu,"");
 const results=[];
-const root=process.cwd(),edition="058";
+const root=process.cwd(),edition="059";
 const failures=[];
+const verifier=await build({stdin:{resolveDir:root,contents:[
+  'export {slideIntent} from "./studies/reading/slide-intent";',
+  'export {finalReview} from "./studies/reading/review";',
+].join("\n")},bundle:true,write:false,platform:"browser",globalName:"scopeCheck"});
+const mutations=[];
+// Only the already rendered synthetic page is edited. Neither the baseline
+// source obligations nor the observer are re-derived from those DOM edits.
+function perturb({intent,exception}){
+  const current=document.querySelector(".sheet .area"),clean=current.cloneNode(true);
+  const review=area=>scopeCheck.finalReview(intent,area);
+  let last=current;
+  function trial(name,change){
+    const area=clean.cloneNode(true);
+    last.replaceWith(area);last=area;
+    const cards=[...area.querySelectorAll(".s51-card")].filter(c=>c.querySelector("h3"));
+    const band=area.querySelector(".s58-band");
+    const note=[...area.querySelectorAll("p")].find(el=>el.textContent.trim()===exception);
+    if(!band||cards.length<2||!note)throw Error("No measured hierarchy for "+name);
+    change({area,cards,band,note});
+    const {status,reasons,risk,satisfied}=review(area);
+    return {name,status,reasons,risk,satisfied};
+  }
+  return [
+    trial("original",()=>{}),
+    trial("metadata",({area})=>{
+      for(const el of area.querySelectorAll("*")){
+        el.dataset.owner="999";el.dataset.role="counterpart";el.dataset.block="999";
+        el.setAttribute("role","presentation");
+      }
+    }),
+    trial("no visible borders",({cards})=>{
+      for(const card of cards)for(const prop of ["border-color","background-color"])
+        card.style.setProperty(prop,"transparent","important");
+    }),
+    trial("narrowed",({band,cards})=>{
+      cards.at(-1).append(band.querySelector(".s51-principal"));
+    }),
+    trial("expanded",({band,note})=>band.append(note.closest(".s51-part"))),
+    trial("local owner",({cards,note})=>cards.at(-1).append(note.closest(".s51-part"))),
+    trial("emphasis",({cards})=>cards[0].querySelector("h3").style.setProperty("font-size","3em","important")),
+    trial("lost heading",({cards})=>cards[0].querySelector("h3").remove()),
+    trial("clipped",({note})=>{note.style.transform="translateX(-200vw)";}),
+    trial("overlap",({cards})=>{
+      const [a,b]=cards[0].querySelectorAll("p");
+      const delta=a.getBoundingClientRect().top-b.getBoundingClientRect().top;
+      b.style.transform="translateY("+delta+"px)";
+    }),
+  ];
+}
 {
  const {page,browser,errors,requests}=await harness(root);
  const sha=execFileSync("git",["rev-parse","HEAD"],{cwd:root,encoding:"utf8"}).trim();
@@ -61,7 +111,26 @@ const failures=[];
      return {claim:owner(texts[0]),exception:owner(texts[1]),clipped,frame:pos(a),cards:[...a.querySelectorAll(".s51-card,.cluster,.s51-part,.doc-panel")].map(pos),
        overflow:Math.max(a.scrollWidth-a.clientWidth,a.scrollHeight-a.clientHeight,0)};
     },[claim,exception]);
-    pages.push({file,sha:sum(png),ids,metrics,rule:p.rule,review:p.review?.status,reasons:p.review?.reasons});
+    pages.push({file,sha:sum(png),ids,metrics,rule:p.rule,review:p.review?.status,reasons:p.review?.reasons,satisfied:p.review?.satisfied});
+    if(key==="local"&&density!=="sparse"&&deck.pages.length===1){
+      const source=await page.evaluate(async md=>{
+        const groups=await parseNote(md,{}, {...defaults,externalImages:false});
+        const g=groups.find(g=>g.blocks.some(b=>b.kind==="flow"&&b.html.startsWith("<h3")));
+        return {heading:g.heading,name:g.name,blocks:g.blocks.map(b=>b.kind==="flow"?
+          {kind:b.kind,html:b.html}:{kind:b.kind,start:b.start,items:b.items})};
+      },md);
+      await screen.addScriptTag({content:verifier.outputFiles[0].text});
+      const intent=await screen.evaluate(g=>scopeCheck.slideIntent(g,0,g.blocks.length),source);
+      const trials=await screen.evaluate(perturb,{intent,exception});
+      mutations.push({density,trials});
+      const [{name:original,...before},{name:tagged,...after},...faults]=trials;
+      if(before.status!=="pass"||!before.satisfied?.length)failures.push([density,key,original]);
+      if(JSON.stringify(before)!==JSON.stringify(after))failures.push([density,key,tagged]);
+      for(const t of faults)if(t.status==="pass"||t.satisfied?.length)failures.push([density,key,t.name]);
+      for(const name of ["narrowed","expanded","local owner","lost heading","clipped","overlap"]){
+        if(trials.find(t=>t.name===name)?.status!=="violation")failures.push([density,key,"undetected "+name]);
+      }
+    }
    }
    const map=labels.map((_,i)=>pages.flatMap((p,j)=>p.ids.includes(i)?[j+1]:[]));
    const missing=map.flatMap((v,i)=>v.length?[]:[i]);
@@ -71,7 +140,7 @@ const failures=[];
    check(!missing.length&&map.every(x=>x.length===1),"exact source occurrence");
    check(!pages.some(p=>p.metrics.overflow>2||p.metrics.clipped),"content outside area");
    if(density!=="sparse"){
-    if(key==="separate")check(!together&&pages.length>=2,"independent requests combined");
+    if(key==="separate")check(!together&&pages.length===2,"independent decision count");
     else{
      const m=pages[0].metrics;
      check(pages.length===1,"complete judgement split");
@@ -85,6 +154,29 @@ const failures=[];
    results.push({density,edition,sha,key,hash:sum(md),pages,map,missing,together,costs:deck.costs});
    console.log(JSON.stringify({density,edition,key,n:pages.length,together,missing:missing.length,status:pages.map(p=>p.review)}));
   }
+  const applications=[];
+  for(const density of ["adaptive","dense"])for(const [kind,ending] of [
+    ["joint",["Conclusion: review Moisture and Pressure together."]],
+    ["individual",["Conclusion: Moisture and Pressure each independently support opening."]],
+    ["chain",["Conclusion: review Moisture and Pressure together.","Based on that conclusion, we approve the workshop."]],
+  ]){
+    const md=join("## Readings","### Moisture?","Read the meter.","### Pressure?","Read the meter.",...ending);
+    const observed=await page.evaluate(async ({md,density,ending})=>{
+      const deck=await compose(md,{}, {...defaults,density,layoutEngine:"semantic",semanticSelection:"combined",
+        cacheLayouts:false,externalImages:false,motion:"reduce",defaultTheme:"signature"},{},{editable:true,livePreview:true,sourcePath:"Scope.md"});
+      return deck.preview.pages.map(p=>{
+        const area=new DOMParser().parseFromString(p.html,"text/html").querySelector(".area");
+        return {status:p.slideReview?.status,reasons:p.slideReview?.reasons,satisfied:p.slideReview?.satisfied,
+          count:[...area.querySelectorAll("p")].filter(el=>el.textContent.trim()==="Read the meter.").length,
+          endings:ending.map(t=>[...area.querySelectorAll("p")].filter(el=>el.textContent.trim()===t).length)};
+      });
+    },{md,density,ending});
+    applications.push({density,kind,observed});
+    if(observed.length!==1||observed[0].status!=="pass"||observed[0].count!==2||observed[0].endings.some(n=>n!==1)||
+      Boolean(observed[0].satisfied?.length)!==(kind!=="individual"))failures.push([density,kind,observed]);
+  }
+  fs.writeFileSync(path.join(dir,"scope-review.json"),JSON.stringify({applications,mutations},null,2));
+  assert.equal(mutations.length,2);
   const demo=await page.evaluate(async md=>{
     const s={...defaults,density:"adaptive",layoutEngine:"semantic",semanticSelection:"combined",
       cacheLayouts:false,motion:"auto",externalImages:false,defaultTheme:"signature",tier3WashMode:"light"};
