@@ -1,4 +1,5 @@
 import type {Edge} from "../document/planner";
+import {unknownRisk} from "./slide-verdict";
 
 // Track the principal reading direction of actual ink-bearing siblings.
 // A change in colour, a CSS class or a 2px nudge is not a new composition.
@@ -9,10 +10,28 @@ export function track(widths:number[]){
   return widths[0]>1.45*widths[1]?"left":widths[1]>1.45*widths[0]?"right":"pair";
 }
 
-export function footprint(area:HTMLElement){
+function bands(cells:DOMRect[]){
+  const ys=[...new Set(cells.flatMap(r=>[r.top,r.bottom]))].sort((a,b)=>a-b);
+  const rows:string[]=[];
+  for(let i=1;i<ys.length;i++){
+    if(ys[i]-ys[i-1]<3)continue;
+    const mid=(ys[i]+ys[i-1])/2;
+    const row=cells.filter(r=>r.top<mid&&mid<r.bottom).sort((a,b)=>a.left-b.left);
+    if(!row.length)continue;
+    const mean=row.reduce((n,b)=>n+b.width,0)/row.length;
+    const signature=row.map(r=>r.width<mean*.75?"s":r.width>mean*1.25?"l":"m").join("");
+    if(rows.at(-1)!==signature)rows.push(signature);
+  }
+  return rows.join("/");
+}
+export function footprint(area:HTMLElement,semantic=false){
   const roots=area.querySelectorAll<HTMLElement>(".s51,.doc-pair,.s52-witness,.doc-board,.v4-source,.v4-board,.prose");
   for(const root of Array.from(roots)){
     const cells=Array.from(root.children).map(x=>x.getBoundingClientRect()).filter(b=>b.width>1&&b.height>1);
+    if(semantic&&cells.length>1){
+      const pattern=bands(cells);
+      if(pattern)return "bands:"+pattern;
+    }
     const widths=cells.flatMap(a=>{
       const peers=cells.filter(b=>Math.min(a.bottom,b.bottom)>Math.max(a.top,b.top)+1);
       if(peers.length<2||peers.some((b,j)=>j&&peers[j-1].right>b.left+1))return [];
@@ -34,7 +53,7 @@ type Profile=Edge & {foot?:string;aligned?:boolean};
 type Path<T>={cost:number;broken:number;unresolved:number;risk:number;last:string[];from?:Path<T>;edge?:T};
 const cmp=(a:string,b:string)=>a===b?0:a<b?-1:1;
 function order<T>(a:Path<T>,b:Path<T>){
- return a.broken-b.broken||a.unresolved-b.unresolved||a.risk-b.risk||a.cost-b.cost;
+ return a.broken-b.broken||a.risk-b.risk||a.cost-b.cost||a.unresolved-b.unresolved;
 }
 export function readPath<T extends Profile>(lines:T[][],prior:string[],start=0){
  const paths=Array.from({length:lines.length+1},()=>new Map<string,Path<T>>());
@@ -54,7 +73,7 @@ export function readPath<T extends Profile>(lines:T[][],prior:string[],start=0){
        from:p,last,edge:e,
        broken:p.broken+Number(!!e.breaksObligation),
        unresolved:p.unresolved+(e.verdict?.status==="unknown"?e.end-i:0),
-       risk:p.risk+(e.verdict?.risk??0),
+       risk:p.risk+(e.verdict?.status==="unknown"?Math.max(0,e.verdict.risk-unknownRisk-1):e.verdict?.risk??0),
        cost:p.cost+e.cost+matchCost(p.last,f,!!e.aligned)+(repeated&&!e.aligned?12:0)
      };
      const dest=paths[e.end],current=dest.get(key);

@@ -472,8 +472,19 @@ export function slideIntent(g:DocumentGroup,start:number,end:number):SlideIntent
   }
   const intent:SlideIntent={key:"",status:"resolved",purpose:"context",reasons:[],keep:[],boundaries:[],primary:[],peers:[],
     qualifiers:[],forbidden:[],evidence:[],links:[],scope:{start,end,parent},spans};
-  if(valid)reading(g,rows,intent,title);
-  else unknown(intent,"invalid-interval");
+  if(valid){
+    reading(g,rows,intent,title);
+    if(intent.status==="resolved"){
+      for(const r of rows){
+        if(r.role!=="evidence"&&r.role!=="example"||r.parent<start||r.voice!=="author")continue;
+        const owner=rows[r.parent-start];
+        if(owner?.role!=="heading"||!owner.text||!r.text)continue;
+        const to=anchor(r.text);
+        if(!intent.evidence!.includes(to))intent.evidence!.push(to);
+        intent.links!.push({from:anchor(owner.text),to});
+      }
+    }
+  }else unknown(intent,"invalid-interval");
   intent.key="s60."+fingerprint(JSON.stringify([g.lineage,g.localSource,g.semantic?.id,g.headingSource?.hash,
     title,rows.map(r=>r.stamp),intent]));
   return intent;

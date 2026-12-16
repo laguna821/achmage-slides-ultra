@@ -3,6 +3,7 @@ import type {Box,Point,VisibleStructure,VisibleText} from "../section/visible-st
 import {observedPlots} from "../section/visible-structure";
 import {visibleName} from "./visible-name";
 
+export const unknownRisk=10;
 export interface SlideVerdict {
   status:"pass"|"violation"|"unknown"|"protected";
   reasons:string[];
@@ -198,7 +199,7 @@ export function slideVerdict(intent:SlideIntent,visible:VisibleStructure):SlideV
     }
   }
   function result():SlideVerdict {
-    const risk=issues.size+Math.min(9,metrics.supportRisk)+(status==="violation"?100:status==="unknown"?10:0);
+    const risk=issues.size+Math.min(9,metrics.supportRisk)+(status==="violation"?100:status==="unknown"?unknownRisk:0);
     return {status,reasons:Array.from(issues),risk,repair,metrics};
   }
   if(intent.status!=="resolved"){
@@ -228,7 +229,23 @@ export function slideVerdict(intent:SlideIntent,visible:VisibleStructure):SlideV
   for(const s of new Set(intent.evidence)){
     const proof=read(s);
     if(!proof.length)flag("evidence-missing","placement","violation");
-    else if(primary.length&&proof.every(t=>primary.every(main=>association(visible,main,t))))metrics.supportRisk++;
+    else {
+      const bindings=intent.links?.filter(l=>l.to===s)??[];
+      if(!bindings.length){
+        if(primary.length&&proof.every(t=>primary.every(main=>association(visible,main,t))))metrics.supportRisk++;
+        continue;
+      }
+      const anchors=bindings.flatMap(l=>read(l.from));
+      if(anchors.length!==1||proof.length!==1){
+        flag("evidence-owner-ambiguous","source");continue;
+      }
+      const note=proof[0],owner=anchors[0];
+      const rivals=(intent.links??[]).filter(l=>l.to!==s&&l.from!==bindings[0].from).flatMap(l=>read(l.from));
+      const wrongFrame=visible.frames.some(f=>inside(note.box,f)&&!inside(owner.box,f)&&rivals.some(r=>inside(r.box,f)));
+      const issue=association(visible,owner,note);
+      if(wrongFrame||issue==="qualifier-misbound")flag("evidence-misbound","placement","violation");
+      else if(issue)metrics.supportRisk++;
+    }
   }
   for(const s of intent.qualifiers){
     const notes=read(s);

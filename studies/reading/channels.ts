@@ -64,7 +64,7 @@ export function typedChannel(p:DataProfile,k:ChartKind,labels?:string[],boardPri
   const complete=(...cols:(number|undefined)[])=>!cols.includes(undefined)&&
     new Set(cols).size===cols.length&&cols.length===p.head.length;
   const shape=(...fields:(number|undefined)[])=>complete(...fields)||complete(c.label,...fields);
-  const series=c.label??c.group;
+  const series=c.label??c.group??(c.time!=null?c.region:undefined);
   if(c.from!=null&&c.to!=null)
     return complete(c.from,c.to,c.value)||k==="network"&&complete(c.from,c.to);
   if(c.parent!=null)return complete(c.parent,c.label,c.value)||k==="tree"&&complete(c.parent,c.label);

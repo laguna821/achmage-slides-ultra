@@ -1326,8 +1326,17 @@ export async function observe({
         variantDiff += Number(baseline !== factsOf(changed));
       }
     }
+    const countReview=(status,re)=>deck.slideReviews?.filter(x=>x?.status===status&&x.reasons.some(r=>re.test(r))).length??0;
     return {
       decks: 1,
+      reviewConflict:countReview("violation",/^(?:conflicting-purposes)/),
+      reviewMissing:countReview("violation",/^(?:evidence-missing|peer-missing)/),
+      reviewOwnership:countReview("violation",/^(?:evidence-misbound|qualifier-misbound)/),
+      reviewCondition:countReview("violation",/^(?:qualifier-missing|qualifier-unreadable)/),
+      reviewHierarchy:countReview("violation",/^(?:unequal-peers|competing-focus)/),
+      reviewChart:countReview("violation",/^(?:recipe:|veto:|wrong-window|wrong-focus|missing-focus)/),
+      reviewUnknownTask:countReview("unknown",/^(?:unresolved-intent)/),
+      reviewUnknownMain:countReview("unknown",/^(?:primary-unobserved)/),
       pages: frames.length,
       reviewPass:deck.slideReviews?.filter(x=>x?.status==="pass").length??0,
       reviewProtected:deck.slideReviews?.filter(x=>x?.status==="protected").length??0,

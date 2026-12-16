@@ -62,7 +62,7 @@ export function allocate(rows:Choice[][],history:string[],probe:(html:string,sta
       const emphasis=density==="sparse"&&c.end-i>3?16*(c.end-i-3):0;
       const cost=139+live.cost+c.cost+boundary+voidCost+emphasis-Math.min(c.benefit,138);
       const aligned=c.shape.startsWith("record")||c.shape.startsWith("registry")||c.shape==="table";
-      options.push({...c,cost,measured:probes.length,considered,foot:footprint(area),aligned,
+      options.push({...c,cost,measured:probes.length,considered,foot:footprint(area,!!review),aligned,
         ...(review?{verdict,breaksObligation:review.keep.has(c.start)||review.keep.has(c.end)}:{})});
     }
     receipt.rejected=receipt.probes-options.length;

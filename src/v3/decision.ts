@@ -117,7 +117,7 @@ function flowFacts(p:DataProfile):Facts {
     let current=p.rows[0][from];
     while(!seen.has(current)){
       seen.add(current);
-      current=links.get(current)!.keys().next().value!;
+      current=Array.from(links.get(current)!.keys())[0];
     }
     cycle=seen.size===nodes;
   }

@@ -22,7 +22,7 @@ function styleEngineVersion(): string {
   return runtime.process?.versions?.chrome ?? (runtime.process ? "desktop" : "browser");
 }
 async function fontMetrics(host:Document,d:ReturnType<typeof design>){
-  const plane=host.createElement("iframe");
+  const plane=host.createElementNS("http://www.w3.org/1999/xhtml","iframe") as HTMLIFrameElement;
   plane.className="achmage-measure-plane";
   plane.setAttribute("aria-hidden","true");host.body.appendChild(plane);
   try{

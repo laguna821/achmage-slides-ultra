@@ -182,6 +182,18 @@ async function unitTests(){
     blank.marks.find(m=>m.kind==="point").contrast=1;
     expect(trend,blank,"violation","incomplete-trace");
   });
+  test("presence alone cannot validate evidence switched between two owners",()=>{
+    const owners=["Desk A","Desk B"],evidence=["Measure X","Measure Y"];
+    const intent={...source,qualifiers:[],evidence,links:owners.map((from,i)=>({from,to:evidence[i]}))};
+    function scene(swap){
+      const observed=slide({...claim,box:box(30,22)},...owners.map((s,i)=>text(s,20+i*500,115,{kind:"heading"})),
+        ...evidence.map((s,i)=>text(s,20+(swap?1-i:i)*500,155)));
+      observed.frames=[box(10,100,420,300),box(510,100,420,300)];
+      return observed;
+    }
+    expect(intent,scene(false),"pass");
+    expect(intent,scene(true),"violation","evidence-misbound");
+  });
   test("an unrelated heading can dominate a factual statement across regions",()=>{
     const requested={...source,forbidden:[rival.text]};
     expect(requested,slide(claim,except,{...rival,kind:"heading",weight:900,size:60}),"violation","competing-focus");

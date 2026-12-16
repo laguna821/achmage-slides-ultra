@@ -87,6 +87,8 @@ for(const regional of ["지역","Region"]){
  const [p,d]=decide([regional,"월","신청(명)"],history,heading);
  assert(api.facetSafe(p));
  assert.deepEqual(d.focus?.labels,["부산"]);
+ const actual=await prepare([regional,"월","신청(명)"],history,heading);
+ assert(actual.candidates.some(h=>h.includes('data-variant="small-multiples"')),"region field was rejected after selection");
 }
 assert.equal(partials.recipe,undefined,"a grid of trends has no verified total strip");
 assert.equal(partials.recipeCheck.status,"partial");
@@ -136,6 +138,17 @@ console.log(JSON.stringify({neutral:1,windows:4,unknown:1,coordinates:history.le
 const beforeAfter="Which category had the largest increase from before to after?";
 const pairHead=["Name","Before","After"];
 const pairs=[["North","50","57"],["Central","65","93"],["South","80","73"]];
+{
+ const head=["항목","변경 전(명)","변경 후(명)"], q="전후 비교에서 가장 크게 증가한 항목은 무엇인가";
+ const proofs=[1,2].map(column=>({ok:true,scope:"body",sourceOccurrenceId:"test"+column,
+   labels:pairs.map(r=>r[0]),values:pairs.map(r=>r[column]+"명"),
+   coordinates:pairs.map((r,i)=>({row:i+1,column})),marks:pairs.map(r=>({n:Number(r[column]),unit:"명"}))}));
+ const choose=async verifiedSeries=>(await prepare(head,pairs,q,{verifiedSeries})).selection?.recipe;
+ assert.equal(await choose(proofs),"before-after-two-up");
+ for(const edit of [l=>l.coordinates.reverse(),l=>l.labels.reverse(),l=>l.marks[1].n++,l=>l.marks[0].unit="kg",l=>l.scope="quote"]){
+   const altered=structuredClone(proofs);edit(altered[1]);assert.equal(await choose(altered),undefined);
+ }
+}
 for(const [columns,context,row] of [
  [pairHead,beforeAfter,1],
  [["Name","Previous","Actual"],"Which category had the largest decrease from before to after?",2],
@@ -238,7 +251,10 @@ for(const [columns,rows,context,expected] of [
  [pairHead,pairs,beforeAfter,"before-after-two-up"],
  [["항목","변경 전(명)","변경 후(명)"],pairs,"전후 비교에서 가장 크게 증가한 항목은 무엇인가","before-after-two-up"],
  [head,history,"**마지막 달**에 감소한 지역은 어디인가","last"],
- [head,history,"Which regions fell in the last month?","last"]
+ [head,history,"Which regions fell in the last month?","last"],
+ [["지역","월","신청(명)"],history,"마지막 달에 감소한 지역은 어디인가?","last"],
+ [["Region","월","신청(명)"],history,"마지막 달에 감소한 지역은 어디인가?","last"],
+ [["항목","변경 전(명)","변경 후(명)"],[["북부","50","57"],["중부","65","93"],["남부","80","73"]],"전후 비교에서 가장 크게 증가한 항목은 무엇인가","before-after-two-up"]
 ]){
  const groups=await api.parseNote("## "+context+"\n\n"+table(columns,rows),{},{...api.DEFAULT_SETTINGS,externalImages:false});
  const group=groups.find(g=>g.blocks.some(b=>b.kind==="table")),block=group.blocks.find(b=>b.kind==="table");
@@ -248,7 +264,7 @@ for(const [columns,rows,context,expected] of [
  assert.equal(result.selection.recipe??result.selection.focus?.mode,expected,group.heading);
  if(expected==="last")assert.deepEqual(result.selection.focus.labels,["부산","대전"]);
 }
-console.log(JSON.stringify({parsedHeadings:4}));
+console.log(JSON.stringify({parsedHeadings:7}));
 
 const factsFor=(head,rows)=>{
  const p=api.profile(head,rows,undefined,undefined,true);

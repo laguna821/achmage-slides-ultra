@@ -116,6 +116,17 @@ function readable(p: DataProfile, k: ChartKind) {
   if (k === "tree" || k === "treemap") return n <= 14;
   return n <= 14;
 }
+function pairedColumns(p:DataProfile,claims:License[]){
+  const {cols:c,rows}=p;
+  const name=c.label??c.group;
+  if(name==null||claims.length!==2||claims[0].sourceOccurrenceId===claims[1].sourceOccurrenceId)return false;
+  return [c.before,c.value].every(column=>column!=null&&claims.some(proof=>
+    proof.ok&&proof.scope==="body"&&!proof.conditions?.some(Boolean)&&
+    proof.coordinates?.length===rows.length&&proof.marks?.length===rows.length&&proof.labels.length===rows.length&&
+    proof.coordinates.every((cell,i)=>cell.row===i+1&&cell.column===column&&proof.labels[i]===rows[i][name]&&
+      proof.marks![i].n===p.numbers[column][i]&&proof.marks![i].unit===p.unit[column])));
+}
+
 export async function prepareCharts(
   b: Table,
   id: string,
@@ -217,12 +228,17 @@ export async function prepareCharts(
     !legacy && (summaryRow(rows) ?? (label ? summaryRow(rows, label) : undefined));
   if (summary && !entry.hidden && !patch.kind && !patch.channels)
     why.push("집계와 개별 관측을 분리해 원표 유지");
-  const intent = gridIntent(licensed, patch, count);
+  const sourceMode=gridIntent(licensed,patch,count);
+  const pairDecision=mode==="combined"&&p&&licensed?.length===2&&!entry.hidden&&!summary&&!b.tableProtected&&
+    !Object.keys(patch).length&&pairedColumns(p,licensed)&&typedChannel(p,"dumbbell",chartLabels)
+    ?chooseVisuals(p,valid,question??plain(context),mode):undefined;
+  const pairedClaims=pairDecision?.ordered[0]?.pair?licensed:undefined;
+  const intent=pairedClaims?"native":sourceMode;
   const specialist = intent === "source" && !licensed?.length && !b.tableProtected;
   const selection = !legacy && mode !== "baseline" && p && !b.tableProtected && !entry.hidden &&
     !summary && !Object.keys(patch).length && (intent==="native" || specialist)
-    ? chooseVisuals(p,valid,question??plain(context),mode) : undefined;
-  const ordered: Option[] = selection?.ordered ?? valid;
+    ? pairedClaims?pairDecision:chooseVisuals(p,valid,question??plain(context),mode) : undefined;
+  const ordered: Option[] = pairedClaims?selection!.ordered.slice(0,1):selection?.ordered ?? valid;
   const rejected = (option:Option, reason:string) => {
     if(selection)selection.rejected.push({kind:option.kind,reason,instead:[]});
   };
@@ -320,7 +336,7 @@ export async function prepareCharts(
           board = { primary: option.kind, candidates: [...candidates], why: [...why] };
       }
     }
-    if (!specialist && !candidates.length && originalBar && !patch.kind && !patch.channels && (!selection || ordered.some(o=>o.kind==="bar"))) {
+    if (!pairedClaims && !specialist && !candidates.length && originalBar && !patch.kind && !patch.channels && (!selection || ordered.some(o=>o.kind==="bar"))) {
       candidates.push(standard());
       why.push("2열 수치 표 · 원표와 막대");
     }
@@ -330,7 +346,7 @@ export async function prepareCharts(
   if (selection?.rejected.length) why.push("제외 · " + selection.rejected.map(x=>x.kind+" ("+x.reason+")").join(", "));
   const witness = p && candidates.length && selection
     ? {id,profile:p,pair:selection.ordered[0]?.pair,facts:selection.facts} : undefined;
-  return { selection, witness, alternates, certified, entry, tag, candidates, why, board, summary, considered: p?.candidates.length ?? 0 };
+  return { selection, witness, pairedClaims, alternates, certified, entry, tag, candidates, why, board, summary, considered: p?.candidates.length ?? 0 };
 }
 export function panelHtml(charts: string[]) {
   return charts.length === 1

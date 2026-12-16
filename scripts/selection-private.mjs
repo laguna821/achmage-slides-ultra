@@ -8,7 +8,7 @@ const emit=o=>process.stdout.write(JSON.stringify(o)+"\n");
 let stage="preflight";
 function fatal(){emit({incomplete:true,stage});process.exit(1)}
 process.on("unhandledRejection",fatal);process.on("uncaughtException",fatal);
-const fields="decks pages origins lost unmapped invalid protectedFailures networkRefs blockedStorage tables tableRows tableFailure codeBlocks codeWarnings imageErrors fallbackGaps overflowPages overlapPages missingFlow missingLists missingNumbers confirmed rejected supportErrors ms pairs thinPairs pairContinuations thinPages repeatedGrammar reviewPass reviewUnknown reviewViolation reviewProtected".split(" ");
+const fields="decks pages origins lost unmapped invalid protectedFailures networkRefs blockedStorage tables tableRows tableFailure codeBlocks codeWarnings imageErrors fallbackGaps overflowPages overlapPages missingFlow missingLists missingNumbers confirmed rejected supportErrors ms pairs thinPairs pairContinuations thinPages repeatedGrammar reviewPass reviewUnknown reviewViolation reviewProtected reviewConflict reviewMissing reviewOwnership reviewCondition reviewHierarchy reviewChart reviewUnknownTask reviewUnknownMain".split(" ");
 async function run(){
  if(process.env.ASU_LOCAL_ONLY!=="1"||!process.env.ASU_LOCAL_VAULT||process.env.DEBUG||process.env.PWDEBUG)throw Error();
  const sources=process.env.ASU_BASELINES?JSON.parse(process.env.ASU_BASELINES):[];

@@ -7,7 +7,7 @@ import path from "node:path";
 
 const source = await build({stdin:{resolveDir:process.cwd(),contents:[
   'export {selection,allocate} from "./studies/reading/search"',
-  'export {readPath} from "./studies/reading/spread"',
+  'export {readPath,footprint} from "./studies/reading/spread"',
 ].join("\n")},plugins:[{name:"test-host",setup(b){
   b.onResolve({filter:/^obsidian$/},()=>({path:"test",namespace:"host"}));
   b.onLoad({filter:/.*/,namespace:"host"},()=>({contents:"export class PluginSettingTab{};export class Setting{};export class Notice{};export const normalizePath=x=>x;export class TFile{};export const requestUrl=()=>{throw Error('remote request')}"}));
@@ -19,6 +19,25 @@ function check(name,test){
 }
 const one=(key,extra={})=>({start:0,end:1,cost:0,benefit:1,shape:"same",html:"same",intent:{key,purpose:"comparison",status:"resolved",keep:[],boundaries:[],reasons:[],primary:[]},...extra});
 const a=one("both"),b=one("last");
+check("the order of bands and the aligned columns inside them matter",()=>{
+  function layout(...rows){
+    const children=rows.flatMap((widths,i)=>{
+      let left=0;
+      return widths.map(width=>{
+        const b={top:i*100,bottom:i*100+80,left,right:left+width,width,height:80};
+        left=b.right+10;
+        return {getBoundingClientRect:()=>b};
+      });
+    });
+    return {querySelectorAll:()=>[{children}]};
+  }
+  const before=layout([1010],[500,500]),after=layout([500,500],[1010]);
+  assert.equal(api.footprint(before),api.footprint(after));
+  const seen=[before,after,layout([500,500]),layout([330,330,330]),
+    layout([330,330,330],[180,180,180,440]),layout([600,190,200])].map(x=>api.footprint(x,true));
+  assert.equal(new Set(seen).size,6);
+  assert.equal(api.footprint(layout([1010],[502,498]),true),seen[0]);
+});
 check("identical surfaces retain distinct reading obligations",()=>{
   for(const row of [[a,b],[b,a]]) assert.deepEqual(api.selection(row,undefined,true).probes.map(x=>x.intent.key),["both","last"]);
   assert.equal(api.selection([a,b],undefined,false).probes.length,1);
@@ -42,6 +61,19 @@ check("reading burden beats a denser page of competing highlights",()=>{
   const busy=one("both",{cost:-120,verdict:{status:"pass",risk:3}});
   const clear=one("both",{cost:20,verdict:{status:"pass",risk:0}});
   assert.deepEqual(api.readPath([[busy,clear]],[]),[clear]);
+});
+check("unresolved source is not a reason to give up a measured sibling family",()=>{
+  const hooks={assess:()=>({status:"unknown",risk:11,reasons:["unresolved-intent"]}),keep:new Set([1])};
+  const area={querySelector:()=>null,querySelectorAll:()=>[]};
+  const family=one("family",{end:2,shape:"s51-siblings",html:"family",benefit:136});
+  const path=api.allocate([[family],[]],[],()=>.68,[],[1],area,"dense",[],true,undefined,hooks);
+  assert.equal(path[0].html,"family");
+});
+check("a fully measured fragment cannot displace its larger safe context just by being resolved",()=>{
+  const whole=one("group",{end:2,cost:10,verdict:{status:"unknown",risk:11}});
+  const fragment=one("title",{cost:135,verdict:{status:"pass",risk:0}});
+  const tail=one("tail",{start:1,end:2,cost:135,verdict:{status:"unknown",risk:11}});
+  assert.deepEqual(api.readPath([[fragment,whole],[tail]],[]),[whole]);
 });
 check("reopening the affected suffix never remeasures rejected surfaces",()=>{
   let count=0;

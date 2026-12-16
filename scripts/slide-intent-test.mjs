@@ -389,6 +389,12 @@ test("a named assertion cannot be silently replaced by the answer to an open que
     {mode:"last",labels:["부산","대전"]});
 });
 
+test("siblings keep independent evidence addresses inside one shared lookup",()=>{
+  const a="First team recorded 38 days.",b="Second team recorded 17 days.";
+  const intent=read(group("Comparison",[flow("One","h3"),flow(a),flow("Two","h3"),flow(b)]));
+  assert.deepEqual(intent.links,[{from:"One",to:a},{from:"Two",to:b}]);
+  assert.deepEqual(intent.evidence,[a,b]);
+});
 test("a recommendation must expose the preceding measurement it cites",()=>{
   const fact="처리 10일 중 7일은 심사 대기였다.";
   const goal=read(group("심사 절차",[flow(fact),flow("이를 근거로 예산 증액을 요청한다.")]));

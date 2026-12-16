@@ -479,6 +479,7 @@ export async function paginate(
       const reader=tracing&&(s.semanticSelection==="rules"||s.semanticSelection==="combined")?readingPolicy(original):undefined;
       const traces=new Map<string,SelectionTrace>();
       const facetProofs=new Map<string,FacetWitness>();
+      const pairedSources=new Map<string,import("../../studies/reading/claim").License[]>();
       if(reader)proofsByGroup.set(group,facetProofs);
       const manualFigure=(node:HTMLElement)=>Array.from(node.querySelectorAll<HTMLElement>("figure[data-figure],table[data-figure]"))
         .some(f=>!!Object.keys(book.options(f.dataset.figure!)).length||traces.get(f.dataset.figure!)?.evidence==="user");
@@ -487,8 +488,12 @@ export async function paginate(
         if(tracing&&p){
           const at=Number(id.slice(id.lastIndexOf("b")+1));
           if(p.witness){facetProofs.set(p.entry.key,p.witness);latestTrial=undefined;}
+          if(p.pairedClaims&&p.candidates.length){
+            pairedSources.set(p.entry.key,p.pairedClaims);
+            reader?.ledger.series(p.pairedClaims,"generated");
+          }
           const prev=traces.get(p.entry.key);
-          if(!prev||prev.layout==="pending")traces.set(p.entry.key,traceOf(at,"table",p.selection,p.certified.length,!!Object.keys(p.entry.visual?.patch??{}).length));
+          if(!prev||prev.layout==="pending")traces.set(p.entry.key,traceOf(at,"table",p.selection,p.pairedClaims?.length??p.certified.length,!!Object.keys(p.entry.visual?.patch??{}).length));
         }
         if(p?.certified.length&&p.candidates.length){
           gridProofs.set(id,{key:p.entry.key,proofs:p.certified});
@@ -506,6 +511,14 @@ export async function paginate(
           area.replaceChildren(...Array.from(fragment(doc, html).childNodes));
         latestTrial = html;
         fits = inBounds(area)&&(!tracing||!html.includes('data-variant="small-multiples"')||facetReceipt(area,facetProofs))&&(!copies||!html.includes("data-pair-id=")||copies.trial(area))&&(!html.includes("data-grid-series=")||gridReceipt(area,gridProofs));
+        if(reader&&pairedSources.size&&html.includes('data-variant="before-after-two-up"')){
+          for(const f of Array.from(area.querySelectorAll<HTMLElement>('figure[data-variant="before-after-two-up"]'))){
+            const pair=pairedSources.get(f.dataset.figure??"");
+            if(!pair)continue;
+            reader.ledger.series(pair,"probed");
+            if(fits)reader.ledger.series(pair,"fit");
+          }
+        }
         if(reader&&html.includes("data-grid-series=")){
           for(const f of Array.from(area.querySelectorAll<HTMLElement>("figure[data-grid-series]"))){
             const grid=gridProofs.get(f.dataset.gridOwner??"");
@@ -767,9 +780,17 @@ export async function paginate(
           sequencePlan = undefined;
           refs = [];
         }
-        const trace:SelectionTrace[]=reader?.report(firstBlock,last,sheet,gridProofs)??[];
         const review=reader&&finalReview(reader.intent(Math.max(0,firstBlock),Math.min(original.blocks.length,last+1)),
           area,facetProofs,!!(policy.pref.pinned||policy.pref.alternate)||manualFigure(area),staticOutput);
+        if(reader&&review?.status==="pass"&&pairedSources.size){
+          for(const f of Array.from(area.querySelectorAll<HTMLElement>('figure[data-recipe="before-after-two-up"]'))){
+            const pair=pairedSources.get(f.dataset.figure??"");
+            if(!pair)continue;
+            reader.ledger.series(pair,"chosen");
+            for(const proof of pair)reader.ledger.visible(proof.sourceOccurrenceId);
+          }
+        }
+        const trace:SelectionTrace[]=reader?.report(firstBlock,last,sheet,gridProofs)??[];
         if (tracing) {
           for (const [key,record] of traces) {
             const present=Array.from(sheet.querySelectorAll<HTMLElement>("figure[data-figure]")).find(f=>f.dataset.figure===key);
@@ -788,7 +809,7 @@ export async function paginate(
           ...(trace.length?{selectionTrace:trace}:{}),
           ...(review?{slideReview:review}:{}),
           allocation52:pages.length===startPage?ledger52:undefined,
-          direction52:variant(s)==="E"&&kind==="body"?footprint(sheet.querySelector<HTMLElement>(".area")!):undefined,
+          direction52:variant(s)==="E"&&kind==="body"?footprint(sheet.querySelector<HTMLElement>(".area")!,!!reader):undefined,
           plan,
           key: "",
           chapter,
