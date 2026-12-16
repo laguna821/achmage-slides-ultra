@@ -354,7 +354,7 @@ export function analyzeTable(
   const equal = (a: number, b: number) => unit[a] === unit[b];
   const isDate = (i: number) =>
     rows.every((r) => Number.isFinite(dateKey(r[i])));
-  const series = c.label ?? c.group;
+  const series = c.label ?? c.group ?? (c.time!=null?c.region:undefined);
   let observations: SeriesDomain | undefined;
   if (has("from", "to")) {
     const a = c.from!,

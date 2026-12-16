@@ -2,7 +2,7 @@ import type { DataProfile } from "./profile";
 import type { Decision } from "./selection";
 
 // This temporary witness only exists during layout. Page diagnostics contain codes and counts.
-export type FacetWitness={id:string;profile:DataProfile};
+export type FacetWitness={id:string;profile:DataProfile;facts?:import("./decision").Facts;pair?:{row:number}};
 export type SelectionTrace={
   block:number; structure:string; evidence:string; question:string; choices:string[];
   exclusions:string[]; layout:"pending"|"source"|"paired"|"separate"; verified:"pending"|"source"|"marks"|"existing";
@@ -17,7 +17,7 @@ export function traceOf(block:number,kind:string,d:Decision|undefined,verified:n
   return {block,structure:kind,checks:d?.checks,advice:d?.advice,evidence:custom?"user":verified?"licensed":d?"profile":"unresolved",
     question:d?.question??(verified?"comparison":"preserve"),choices:d?.ordered.map(c=>c.facets?"small-multiples":c.kind)??[],
     exclusions:d?.rejected.map(x=>x.kind+"/"+x.reason)??[],recipeCheck:d?.recipeCheck,
-    focus:d?.focus?{mode:d.focus.mode,count:d.focus.labels.length}:undefined,layout:"pending",verified:"pending"};
+    focus:d?.focus?{mode:d.focus.mode,count:d.focus.mode==="neutral"?0:d.focus.labels.length}:undefined,layout:"pending",verified:"pending"};
 }
 export function facetReceipt(area:HTMLElement,proofs:ReadonlyMap<string,FacetWitness>){
   const seen=new Set<string>();

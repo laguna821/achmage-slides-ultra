@@ -72,6 +72,8 @@ test("before and after absolute differences retain direction, ties and unknown d
     ["Before and after comparison","neutral",["North","East","West"]],
     ["Which category had the largest percentage increase from before to after?","unknown",[]],
     ["전후 가장 크게 감소하지 않은 항목","unknown",[]],
+    ["Before and after, East had the largest increase.","unknown",[]],
+    ["전후 비교에서 East가 가장 크게 증가했다.","unknown",[]],
   ])assert.deepEqual(api.pairedFocus(question,pairs),{mode,labels});
   assert.deepEqual(api.pairedFocus("전후 최대 증가 항목",[...pairs,{label:"South",before:0,after:20}]),
     {mode:"increase",labels:["North","South"]});
@@ -385,4 +387,12 @@ test("a named assertion cannot be silently replaced by the answer to an open que
   }
   assert.deepEqual(api.trendFocus("Which groups declined in the most recent month?",series),
     {mode:"last",labels:["부산","대전"]});
+});
+
+test("a recommendation must expose the preceding measurement it cites",()=>{
+  const fact="처리 10일 중 7일은 심사 대기였다.";
+  const goal=read(group("심사 절차",[flow(fact),flow("이를 근거로 예산 증액을 요청한다.")]));
+  assert.equal(goal.purpose,"decision");
+  assert.deepEqual(goal.evidence,[fact]);
+  assert.deepEqual(goal.keep,[1]);
 });

@@ -205,7 +205,7 @@ export function profileFacts(p:DataProfile,intent:Facts,whole:boolean,close:bool
 
 type Box=Pick<DOMRect,"left"|"top"|"width"|"height">;
 type Point=[number,number];
-type PairWitness={profile:DataProfile;pair?:{row:number}};
+type PairWitness={profile:DataProfile;pair?:{row:number};facts?:Facts};
 type Side={heading:string;rows:{
   name:string;cell:string;x:number;y:number;width:number;height:number;emphasized:boolean;visible:boolean
 }[]};
@@ -244,7 +244,12 @@ function sidesOf(figure:HTMLElement):Side[] {
   function shown(el:Element|null){
     if(!el||!view)return false;
     const css=view.getComputedStyle(el);
-    return css.visibility==="visible"&&css.display!=="none"&&Number(css.opacity)>0&&el.getBoundingClientRect().height>0;
+    const rect=el.getBoundingClientRect();
+    if(css.visibility!=="visible"||css.display==="none"||Number(css.opacity)<=0||rect.height<=0)return false;
+    if(el.matches("text,rect")&&(css.fill==="none"||Number(css.fillOpacity)<=0||/rgba\(.*,[ ]*0\)$/u.test(css.fill)))return false;
+    const viewport=el.closest("svg")?.getBoundingClientRect();
+    if(viewport&&(rect.top<viewport.top-1||rect.left<viewport.left-1||rect.bottom>viewport.bottom+1||rect.right>viewport.right+1))return false;
+    return true;
   }
   return Array.from(figure.querySelectorAll<SVGGElement>("[data-compare-side]"),side=>{
     const heading=side.querySelector("text"), visible=shown(figure)&&shown(side)&&shown(heading);
@@ -317,7 +322,7 @@ export function measuredDecisions(area:HTMLElement,staticOutput?:boolean,proofs?
     const selector=id==="bar-horizontal"?".bar .track>i,[data-vm]>rect":["scatter","bubble","symbol-map"].includes(id)?"[data-vm]>circle":
       id==="marimekko"?"[data-vm]>rect":"";
     const boxes=selector?Array.from(figure.querySelectorAll(selector),el=>el.getBoundingClientRect()):[];
-    const facts={...measuredFacts(id,boxes,lines),staticOutput};
+    const facts={...proofs?.get(data.figure??"")?.facts,...measuredFacts(id,boxes,lines),staticOutput};
     for(const rule of pending){
       const result=check(rule,facts);
       checks.push(result);

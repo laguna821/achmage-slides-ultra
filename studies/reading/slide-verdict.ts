@@ -118,7 +118,14 @@ function checkPair(intent:SlideIntent,v:VisibleStructure,flag:Flag){
 
 function checkPlots(intent:SlideIntent,visible:VisibleStructure,flag:Flag) {
   const plots=observedPlots(visible);
-  if(!plots.length)return;
+  if(!plots.length){
+    const cells=visible.items.filter(t=>t.kind==="cell"&&legible(t));
+    const names=new Set(cells.map(t=>visibleName(t.text)));
+    const periods=intent.task?.periods??[];
+    const hasPeriods=periods.length>0&&periods.every(t=>names.has(visibleName(t)));
+    if(!hasPeriods||!cells.some(t=>/\d/.test(t.text)&&!periods.includes(t.text)))flag("trend-evidence-unobserved","source");
+    return;
+  }
   const reject=(code:string)=>flag(code,"representation","violation");
   const names=(list:string[])=>list.map(visibleName);
   const primary=names(intent.primary),peers=names(intent.peers),other=names(intent.forbidden);
@@ -138,6 +145,8 @@ function checkPlots(intent:SlideIntent,visible:VisibleStructure,flag:Flag) {
   for(const [i,p] of plots.entries()){
     const {dots,widths,plot,scale}=p;
     const dates=intent.task?.periods;
+    if(dates?.length&&intent.window==="last"&&dates.some(label=>!p.times.includes(label)&&
+      !visible.items.some(t=>t.kind==="cell"&&legible(t)&&t.text===label)))reject("wrong-window");
     if(dates?.length&&scale[3]&&(scale[3]!==dates[dates.length-1]||
       (intent.window!=="last"&&scale[2]&&scale[2]!==dates[0])))reject("wrong-window");
     if(scale.some(t=>!t))flag("scale-unobserved","representation");

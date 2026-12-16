@@ -1,4 +1,7 @@
 
+import {slideIntent} from "../../studies/reading/slide-intent";
+import {attachBundle} from "../v4/liveFonts";
+import type {design} from "./presets";
 import { sceneArt } from "../settingsDefaults";
 import {clearMedia, filesFor, revision} from "../v4/media";
 import {forgetWords} from "../v4/graph";
@@ -17,6 +20,31 @@ function styleEngineVersion(): string {
   if (typeof window === "undefined") return "headless";
   const runtime = window as Window & { process?: { versions?: { chrome?: string } } };
   return runtime.process?.versions?.chrome ?? (runtime.process ? "desktop" : "browser");
+}
+async function fontMetrics(host:Document,d:ReturnType<typeof design>){
+  const plane=host.createElement("iframe");
+  plane.className="achmage-measure-plane";
+  plane.setAttribute("aria-hidden","true");host.body.appendChild(plane);
+  try{
+    const doc=plane.contentDocument!;
+    if(!attachBundle(host,doc)){
+      const css=doc.createElement("style");
+      css.textContent=d.css.slice(0,d.faceLength);
+      doc.head.appendChild(css);
+    }
+    const probe=doc.createElement("canvas").getContext("2d")!;
+    const samples=["한글 읽기 폭과 의미","AVi MW09.82% +−", "依存 관계"];
+    const fonts=["400 28px "+d.font,"760 40px "+d.font,'24px "JetBrains Mono"'];
+    const loaded=await Promise.all(fonts.map(f=>doc.fonts.load(f,samples.join(""))));
+    await doc.fonts.ready;
+    return fonts.map((f,i)=>{
+      probe.font=f;
+      return [f,loaded[i].map(face=>[face.family,face.weight,face.status]),...samples.map(text=>{
+        const m=probe.measureText(text);
+        return [m.width,m.actualBoundingBoxAscent,m.actualBoundingBoxDescent];
+      })];
+    });
+  }finally{plane.remove()}
 }
 const SCHEMA = {
   parser: 14,
@@ -149,6 +177,7 @@ export class LayoutCache {
     settings: AchmageSettings,
     assets: Record<string, string>,
     opts: SlideRendererRenderOptions,
+    host:Document, designSpec:ReturnType<typeof design>, staticOutput=false,
   ) {
     if (
       !opts.sourcePath ||
@@ -196,7 +225,7 @@ export class LayoutCache {
       );
       this.engine = await digest(
         JSON.stringify([
-          SCHEMA,settings.semanticSelection && settings.semanticSelection!=="baseline" ? ["reading-contract-57-1",settings.semanticSelection,bodyWashOpacity,sceneOpacity,sceneLevels,tier3WashOpacity,tier3BgOverrides,assets] : "reading-52-guarded-reserve-10",
+          SCHEMA,settings.semanticSelection && settings.semanticSelection!=="baseline" ? ["reading-contract-57-2",settings.semanticSelection,staticOutput,await fontMetrics(host,designSpec),bodyWashOpacity,sceneOpacity,sceneLevels,tier3WashOpacity,tier3BgOverrides,assets] : "reading-52-guarded-reserve-10",
           styleEngineVersion(),
           style,
           sceneArt(settings,assets).artStyle,
@@ -332,6 +361,7 @@ export class LayoutCache {
     )
       return false;
     const current = this.groups[group];
+    if(prior.some(p=>p.slideReview&&slideIntent(current,p.slideReview.first,p.slideReview.end).key!==p.slideReview.key))return false;
     const heading = current.headingSource;
     const ranges = new Map(
       current.semantic?.nodes.map((n) => [n.id, n.source]),

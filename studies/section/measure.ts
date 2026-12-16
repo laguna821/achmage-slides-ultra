@@ -9,6 +9,15 @@ export const sectionCss=`
 .sheet .s51-first .s51-card:first-child{grid-row:1/span 2}
 .sheet .s51-last .s51-card:last-child{grid-row:1/span 2;grid-column:2}
 .sheet .s51 .s51-part{min-width:0;overflow-wrap:anywhere}
+.sheet :is(.s51-message,.s51-message-compare,.s51-message-evidence,.s51-message-source) .s51-card{border:0;box-shadow:none;background:transparent;padding:.18em;gap:.62em}
+.sheet .s51 .s51-principal>p{font-size:1.24em;font-weight:740;line-height:1.29;color:var(--key);text-wrap:balance}
+.sheet .s51 .s51-principal~.s51-text>p{max-width:48em}
+.sheet .s51-message-compare .s51-table{display:grid;grid-template-columns:minmax(0,44fr) minmax(0,56fr);gap:1em;align-items:center}
+.sheet .s51-message-evidence .s51-card{display:grid;grid-template-columns:minmax(0,46fr) minmax(0,54fr);align-items:center;column-gap:1.3em}
+.sheet .s51-message-evidence .s51-principal{grid-column:1;grid-row:1;align-self:end}
+.sheet .s51-message-evidence .s51-table{grid-column:2;grid-row:1/3}
+.sheet .s51-message-evidence .s51-text{grid-column:1;grid-row:2;align-self:start}
+@media(max-width:840px){#stage.reading .sheet .s51-message-evidence .s51-card,#stage.reading .sheet .s51-message-compare .s51-table{display:flex;flex-direction:column;align-items:stretch}#stage.reading .sheet .s51-message-evidence .s51-part{align-self:stretch}}
 .sheet .s51 .s51-heading :is(h1,h2,h3,h4,h5,h6){font-size:1.38em;letter-spacing:-.034em;line-height:1.21;font-weight:780;color:var(--key);margin:0}
 .sheet .s51 .s51-part :is(p,li){font-size:1em;line-height:inherit}
 .sheet .s51 .s51-part>:is(ol,ul,p,pre,blockquote,table){margin:0}

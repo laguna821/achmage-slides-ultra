@@ -21,18 +21,23 @@ const bundle=await build({stdin:{resolveDir:process.cwd(),contents:[
 }}],bundle:true,write:false,target:"chrome138",platform:"browser"});
 const data=["서울","부산","대전","제주"].flatMap((name,i)=>["2026-01","2026-02","2026-03"].map((month,j)=>
  [name,month,String([[84,105,133],[121,104,89],[70,102,94],[65,81,115]][i][j])]));
-const md="## 지역별 신청 추이\n\n"+table(["항목","월","신청(명)"],data);
+const variants=[
+  {name:"small-multiples",md:"## 마지막 달에 감소한 지역은 어디인가?\n\n"+table(["항목","월","신청(명)"],data),panels:4,marks:12,rows:12},
+  {name:"before-after-two-up",md:"## 전후 비교에서 가장 크게 증가한 항목은 무엇인가\n\n"+
+    table(["항목","변경 전(명)","변경 후(명)"],[["북부","50","57"],["중부","65","93"],["남부","80","73"]]),panels:2,marks:6,rows:3},
+];
 const {page,browser,errors,requests}=await harness();
 try {
  await page.addScriptTag({content:bundle.outputFiles[0].text});
  await page.setViewportSize({width:1920,height:1080});
- const deck=await page.evaluate(async md=>{
+ for(const {md,name,panels,marks,rows} of variants){
+ const deck=await page.evaluate(async ({md,name})=>{
   const d=await compose(md,{}, {...defaults,semanticSelection:"combined",density:"sparse",cacheLayouts:false,externalImages:false,motion:"auto",autoHideControls:false}, {},{editable:false,captureVideoArtifact:true,sourcePath:"Synthetic.md"});
-  if(!d.html.includes("small-multiples")||!d.videoArtifactDraft)throw Error("variant not displayed");
+  if(!d.html.includes(`data-variant="${name}"`)||!d.videoArtifactDraft||d.slideReviews?.some(r=>r.status!=="pass"))throw Error(name+" not verified for video");
   window.draft=d.videoArtifactDraft;
   return {html:d.html,pages:d.slideCount};
- },md);
- const file=path.join(out,"small-multiples.html");
+ },{md,name});
+ const file=path.join(out,name+".html");
  fs.writeFileSync(file,deck.html);
  const proof=await page.evaluate(async()=>{
   const art=await normalizeVideoDeckArtifact(draft,{activeDocument:document,vault:{getFileByPath:()=>null}});
@@ -65,24 +70,25 @@ try {
   }finally{engine.dispose()}
  });
  const mp4=Buffer.from(proof.encoded,"base64");delete proof.encoded;
- fs.writeFileSync(path.join(out,"decoded.png"),Buffer.from(proof.framePng,"base64"));delete proof.framePng;
+ fs.writeFileSync(path.join(out,name+"-decoded.png"),Buffer.from(proof.framePng,"base64"));delete proof.framePng;
  console.log(JSON.stringify(proof));
- fs.writeFileSync(path.join(out,"decode-diagnostics.json"),JSON.stringify(proof,null,2));
+ fs.writeFileSync(path.join(out,name+"-decode-diagnostics.json"),JSON.stringify(proof,null,2));
  assert.equal(mp4.toString("ascii",4,8),"ftyp");
  assert.equal(proof.width,1920);assert.equal(proof.height,1080);
  assert(proof.ink>1200&&proof.meanChannelError<8&&Math.abs(proof.duration-proof.frames/30)<.05);
- fs.writeFileSync(path.join(out,"small-multiples.mp4"),mp4);
- const frame=await page.evaluate(async html=>{
+ fs.writeFileSync(path.join(out,name+".mp4"),mp4);
+ const frame=await page.evaluate(async ({html,name})=>{
   const f=document.createElement("iframe");f.style="position:fixed;inset:0;width:100vw;height:100vh;border:0";
   document.body.replaceChildren(f);const ready=new Promise(r=>f.onload=r);f.srcdoc=html;await ready;
   const doc=f.contentDocument;await doc.fonts.ready;
-  const plot=doc.querySelector('figure[data-variant="small-multiples"]');
-  return {panels:plot?.querySelectorAll("[data-series-panel]").length,marks:plot?.querySelectorAll("[data-vm]").length,rows:doc.querySelectorAll("table tbody tr").length};
- },deck.html);
- assert.deepEqual(frame,{panels:4,marks:12,rows:12});
+  const plot=doc.querySelector(`figure[data-variant="${name}"]`);
+  return {panels:plot?.querySelectorAll("[data-series-panel],[data-compare-side]").length,marks:plot?.querySelectorAll("[data-vm]").length,rows:doc.querySelectorAll("table tbody tr").length};
+ },{html:deck.html,name});
+ assert.deepEqual(frame,{panels,marks,rows});
  await page.waitForFunction(()=>!document.querySelector("iframe")?.contentDocument?.querySelector(".entry-fx"));
- await page.screenshot({path:path.join(out,"small-multiples.png")});
+ await page.screenshot({path:path.join(out,name+".png")});
  assert.deepEqual(errors,[]);assert.deepEqual(requests,[]);
  const report={...proof,frame,mp4Sha:createHash("sha256").update(mp4).digest("hex"),pages:deck.pages,errors,requests};
- fs.writeFileSync(path.join(out,"roundtrip.json"),JSON.stringify(report,null,2));console.log(JSON.stringify(report));
+ fs.writeFileSync(path.join(out,name+"-roundtrip.json"),JSON.stringify(report,null,2));console.log(JSON.stringify(report));
+ }
 }finally{await browser.close()}

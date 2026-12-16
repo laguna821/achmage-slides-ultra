@@ -19,6 +19,7 @@ export type Decision = {
   recipe?: keyof typeof recipes;
   recipeCheck?: RecipeCheck;
   focus?: TrendFocus;
+  facts?:import("./decision").Facts;
 };
 const cmp = (a: string,b: string) => a < b ? -1 : a > b ? 1 : 0;
 const shares = new Set<ChartKind>(["pie","donut","waffle","segmented"]);
@@ -129,6 +130,7 @@ export function chooseVisuals(p: DataProfile, input: readonly VisualizationSpec[
   const sorted=[...values].sort((a,b)=>a-b);
   const close=sorted.some((x,i)=>i>0&&x-sorted[i-1]<2);
   const facts=profileFacts(p,intent,percent,close);
+  if(rules)answer.facts=facts;
   const reviews=new Map([...new Set(order.map(x=>chartTypes[x.kind]).filter((v):v is string=>!!v))].map(id=>[id,evaluate(id,facts)]));
   // Keep unsupported alternatives in advice only. A horizontal mark cannot grant vertical capability.
   if(canFacet)reviews.set("small-multiples",evaluate("small-multiples",facts));

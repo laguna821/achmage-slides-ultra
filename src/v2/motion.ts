@@ -347,7 +347,11 @@ export function motionEngine() {
                 h + 4,
               ]);
               d.effects.push(el.getAttribute("data-ve") ?? "");
-              d.nodeTimes.push(round((0.62 * j) / Math.max(1, seq.length - 1)));
+              const at=Number(el.dataset.traceTime);
+              const paired=e.dataset.variant==="before-after-two-up";
+              const step=paired?Number(el.dataset.vi):j;
+              const fraction=Number.isFinite(at)?at:step/Math.max(1,(paired?seq.length/2:seq.length)-1);
+              d.nodeTimes.push(round(.62*fraction));
             }
           }
           add(e, "diagram", intro, 1000, r, { diagram: d });
@@ -890,7 +894,9 @@ export function stageMotion(
     }
     for(const [j,mark] of marks.entries()){
       const effect=mark.dataset.ve??"";
-      const ratio=j/Math.max(1,marks.length-1);
+      const ratio=type==="before-after-two-up"
+        ? Number(mark.dataset.vi)/Math.max(1,marks.length/2-1)
+        : j/Math.max(1,marks.length-1);
       const when=Number(mark.dataset.traceTime);
       const track=mark.querySelector<SVGPathElement>('path[fill="none"]');
       if(track&&/^(line|slope|bump|sparkline|sparkTable)$/.test(type)&&

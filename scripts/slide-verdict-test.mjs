@@ -96,9 +96,15 @@ async function browserChecks(){
       for(const md of ["## 사업 현황\n\n심사 대기 시간을 단축해야 한다.\n\n다음 분기 예산 증액을 승인해야 한다.",
           "## Project review\n\nWe must reduce waiting time.\n\nWe must approve the new budget."])conflicts.push(await render(md));
       const tied=await render("## Project review\n\nWe must reduce waiting time.\n\nFor example, applications wait seven days.\n\nExcept for emergency cases.");
-      const paint=await render(md,{tier3WashOpacity:17});
-      const font=await render(md,{fontFamily:"serif"});
-      return {results,cold,warm,changed,off,dual,conflicts,tied,paint,font};
+      const a={fontChoice:"pretendard",tier3WashOpacity:10};
+      const pending="## 두 구간 모두 감소한 지역은 어디인가?\n\n마지막 달에 감소한 지역은 어디인가?\n\n"+grid;
+      const scoped=await render(pending);
+      await render(md,a);
+      const paintControl=await render(md,a);
+      const paint=await render(md,{...a,tier3WashOpacity:17});
+      const fontControl=await render(md,{...a,tier3WashOpacity:17});
+      const font=await render(md,{fontChoice:"google",tier3WashOpacity:17});
+      return {results,cold,warm,changed,off,dual,conflicts,tied,paint,font,paintControl,fontControl,scoped};
     },{grid,pair:table(["Name","Before","After"],[["North","50","57"],["Central","65","93"],["South","80","73"]])});
     fs.writeFileSync(path.join(out,"page-reviews.json"),JSON.stringify(snapshot,null,2));
     check("a real composed page carries its independent final verdict",()=>{
@@ -115,12 +121,20 @@ async function browserChecks(){
       assert.deepEqual(snapshot.conflicts.map(d=>d.pages.length),[2,2]);
       assert.equal(snapshot.tied.pages.length,1);
     });
+    check("the table obeys the local question when a parent asks about a different period",()=>{
+      const p=snapshot.scoped.pages.find(p=>p.panels);
+      assert.equal(p?.focus?.mode,"last");
+      assert.equal(p?.focus?.count,2);
+      assert.equal(p?.review?.status,"pass");
+    });
     check("an approved pair is visible at the final width with a measured scale",()=>{
       assert(snapshot.dual.pages.some(p=>p.recipe==="before-after-two-up"&&p.review?.status==="pass"));
     });
     check("cache reuses matching evidence and invalidates changed paint",()=>{
       assert.equal(snapshot.warm.storage,"hit");
       assert.notEqual(snapshot.changed.storage,"hit");
+      assert.equal(snapshot.paintControl.storage,"hit");
+      assert.equal(snapshot.fontControl.storage,"hit");
       assert.notEqual(snapshot.paint.storage,"hit");
       assert.notEqual(snapshot.font.storage,"hit");
       assert.deepEqual(snapshot.cold.pages,snapshot.warm.pages);

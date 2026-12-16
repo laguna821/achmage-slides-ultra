@@ -9,20 +9,20 @@ export type PageReview=SlideVerdict & {
   phase:"final"; purpose:SlideIntent["purpose"]; first:number; end:number; key:string;
   window?:SlideIntent["window"]; answerCount:number; policy:1;
 };
-export function assessSlide(intent:SlideIntent,area:HTMLElement,proofs?:ReadonlyMap<string,FacetWitness>):SlideVerdict {
+export function assessSlide(intent:SlideIntent,area:HTMLElement,proofs?:ReadonlyMap<string,FacetWitness>,staticOutput?:boolean):SlideVerdict {
   const result=slideVerdict(intent,visibleStructure(area));
   if(result.status==="protected"||!area.querySelector("figure"))return result;
-  const actual=measuredDecisions(area,undefined,proofs);
+  const actual=measuredDecisions(area,staticOutput,proofs);
   if(!actual.reasons.length)return result;
   const veto=actual.reasons.some(r=>/^(recipe|veto):/.test(r));
   return {...result, risk:result.risk+actual.risk,
     reasons:[...new Set([...result.reasons,...actual.reasons])].sort(),
     ...(veto?{status:"violation",repair:"representation"} as const:{})};
 }
-export function finalReview(intent:SlideIntent,area:HTMLElement,proofs?:ReadonlyMap<string,FacetWitness>,locked=false):PageReview {
+export function finalReview(intent:SlideIntent,area:HTMLElement,proofs?:ReadonlyMap<string,FacetWitness>,locked=false,staticOutput?:boolean):PageReview {
   const review:PageReview={phase:"final",policy:1,first:intent.scope.start,end:intent.scope.end,
     key:intent.key,purpose:intent.purpose,answerCount:intent.primary.length,window:intent.window,
-    ...assessSlide(intent,area,proofs)};
+    ...assessSlide(intent,area,proofs,staticOutput)};
   if(locked){
     review.status="protected";review.repair="preserve";
     review.reasons=[...new Set([...review.reasons,"manual-layout"])];

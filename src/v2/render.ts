@@ -52,6 +52,7 @@ interface RenderOptions extends SlideRendererRenderOptions {
   onFirstSection?: (state: PlayerState) => void | Promise<void>;
 }
 interface MeasuredDeck extends RenderedDeck {
+  slideReviews?:Page["slideReview"][];
   preview?: PlayerState;
 }
 
@@ -102,7 +103,7 @@ export async function compose(
   const frame = Math.max(0, options.restoreFrame ?? 0);
   let sectionCount = 0;
   const cache = new LayoutCache();
-  const hit = isolated ? undefined : await cache.lookup(markdown, vault, s, assets, options);
+  const hit = isolated ? undefined : await cache.lookup(markdown, vault, s, assets, options, host, d, !!options.captureVideoArtifact);
   const assetsUsed: MediaAsset[] = [];
   let media = hit?.media;
   if (media) media.local.cached = media.local.loaded;
@@ -206,6 +207,7 @@ export async function compose(
           }
         : undefined,
       remaining ? async()=>{await remaining;await cache.prepare(groups);} : undefined,
+      !!options.captureVideoArtifact,
     );
     // Partial-cache pages already have hashes. Hash fresh pages concurrently,
     // then resolve duplicate keys strictly in document order.
@@ -414,6 +416,7 @@ export async function compose(
     editorEntries: entries,
     pageKeys: base.map((p) => p.key),
     plans: pages.map((p) => p.plan),
+    ...(pages.some(p=>p.slideReview)?{slideReviews:pages.map(p=>p.slideReview)}:{}),
     heldKeys,
     layoutStats: cache.stats,
     html: live ? "" : player(state, group, frame),

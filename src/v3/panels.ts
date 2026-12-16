@@ -125,6 +125,7 @@ export async function prepareCharts(
   density: Density,
   legacy = false,
   mode: SelectionMode = "baseline",
+  question?:string,
 ) {
   const head = b.head.map(plain),
     rows = b.rows.map((r) => r.map(plain));
@@ -220,7 +221,7 @@ export async function prepareCharts(
   const specialist = intent === "source" && !licensed?.length && !b.tableProtected;
   const selection = !legacy && mode !== "baseline" && p && !b.tableProtected && !entry.hidden &&
     !summary && !Object.keys(patch).length && (intent==="native" || specialist)
-    ? chooseVisuals(p,valid,plain(context),mode) : undefined;
+    ? chooseVisuals(p,valid,question??plain(context),mode) : undefined;
   const ordered: Option[] = selection?.ordered ?? valid;
   const rejected = (option:Option, reason:string) => {
     if(selection)selection.rejected.push({kind:option.kind,reason,instead:[]});
@@ -327,8 +328,8 @@ export async function prepareCharts(
   if (licensed && !candidates.length && !entry.hidden && !summary && !Object.keys(patch).length)
     why.push("원표에 조건과 값을 함께 보존");
   if (selection?.rejected.length) why.push("제외 · " + selection.rejected.map(x=>x.kind+" ("+x.reason+")").join(", "));
-  const witness = p && candidates.some(html=>html.includes('data-variant="small-multiples"')||html.includes('data-recipe="before-after-two-up"'))
-    ? {id,profile:p,pair:selection?.ordered[0]?.pair} : undefined;
+  const witness = p && candidates.length && selection
+    ? {id,profile:p,pair:selection.ordered[0]?.pair,facts:selection.facts} : undefined;
   return { selection, witness, alternates, certified, entry, tag, candidates, why, board, summary, considered: p?.candidates.length ?? 0 };
 }
 export function panelHtml(charts: string[]) {

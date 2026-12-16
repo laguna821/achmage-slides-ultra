@@ -153,7 +153,10 @@ async function unitTests(){
   });
   test("all panels can agree with each other and still carry the wrong period",()=>{
     const task={...trend,task:{periods:["Feb","Mar"]}};
-    expect(task,chart(),"pass");
+    expect(task,chart(),"violation","wrong-window");
+    const identified=chart();
+    identified.items.push(text("Feb",300,420,{kind:"cell"}));
+    expect(task,identified,"pass");
     const shifted=chart();
     for(const t of shifted.items)if(t.text==="Mar")t.text="Apr";
     expect(task,shifted,"violation","wrong-window");
@@ -266,7 +269,8 @@ export function runVisibleStructureProbes(api=globalThis.surfaceProbeApi){
     check("rival",claim,"violation","competing-focus");
     const neutral={...claim,primary:[],peers:["서울","부산"],qualifiers:[],forbidden:[],purpose:"trend"};
     root.innerHTML='<table><tr><td>서울</td><td>부산</td></tr></table>';
-    check("table",neutral,"pass");
+    check("table",{...neutral,purpose:"lookup"},"pass");
+    check("labels-without-periods",neutral,"unknown","trend-evidence-unobserved");
     root.querySelector("td").style.fontSize="48px";
     check("unequal-table",neutral,"violation","unequal-peers");
     const panel=(name,x,a,b)=>'<g transform="translate('+x+' 0)"><text x="60" y="34">'+name+'</text>'+

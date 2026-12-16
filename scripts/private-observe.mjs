@@ -1329,6 +1329,11 @@ export async function observe({
     return {
       decks: 1,
       pages: frames.length,
+      reviewPass:deck.slideReviews?.filter(x=>x?.status==="pass").length??0,
+      reviewProtected:deck.slideReviews?.filter(x=>x?.status==="protected").length??0,
+      reviewUnknown:deck.slideReviews?.filter(x=>x?.status==="unknown").length??0,
+      reviewViolation:deck.slideReviews?.filter(x=>x?.status==="violation").length??0,
+      repeatedGrammar:deck.plans.filter((p,i)=>i&&p?.decision?.grammar&&p.decision.grammar===deck.plans[i-1]?.decision?.grammar).length,
       pairs,thinPairs,pairContinuations,packed,packedCells,
       origins: source.size,
       lost,

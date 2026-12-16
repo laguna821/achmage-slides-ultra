@@ -71,6 +71,35 @@ try {
  await live.waitForFunction(()=>!document.querySelector(".entry-fx"));evidence.settled=await snapshot();
  assert.equal(evidence.settled.ids.length,0);assert.equal(evidence.settled.panels,4);
  await live.screenshot({path:path.join(out,"settled.png")});await live.close();save();
+ const pairSource="## 전후 비교에서 가장 크게 증가한 항목은 무엇인가\n\n"+
+   table(["항목","변경 전(명)","변경 후(명)"],[["북부","50","57"],["중부","65","93"],["남부","80","73"]]);
+ const paired=await page.evaluate(async md=>{
+   const deck=await compose(md,{}, {...defaults,semanticSelection:"combined",density:"sparse",motion:"auto",
+     cacheLayouts:false,autoHideControls:false},{},{sourcePath:"Paired.md"});
+   return {html:deck.html,review:deck.slideReviews};
+ },pairSource);
+ const pairedFile=path.join(out,"paired.html");
+ fs.writeFileSync(pairedFile,paired.html);
+ const comparison=await browser.newPage({viewport:{width:1440,height:850},reducedMotion:"no-preference"});
+ comparison.on("pageerror",e=>errors.push(e.message));
+ await comparison.route(/^https?:/,r=>{requests.push("external");return r.abort()});
+ await comparison.goto(pathToFileURL(pairedFile).href);
+ const playPair=async()=>{
+   await comparison.waitForFunction(()=>document.getAnimations().filter(a=>a.id==="asu-before-after-two-up-extend").length===6,null,{timeout:4000});
+   return comparison.evaluate(()=>document.getAnimations().filter(a=>a.id==="asu-before-after-two-up-extend")
+     .map(a=>[a.effect.target.getAttribute("data-vi"),a.effect.getTiming().delay]));
+ };
+ evidence.pair={initial:await playPair(),review:paired.review};
+ await comparison.evaluate(()=>document.querySelector("#replay").click());
+ evidence.pair.replay=await playPair();
+ await comparison.evaluate(()=>document.querySelector("#read").click());
+ evidence.pair.read=await comparison.evaluate(()=>document.getAnimations().filter(a=>a.id.startsWith("asu-")).length);
+ await comparison.close();save();
+ for(const rows of [evidence.pair.initial,evidence.pair.replay]){
+   assert.equal(rows.length,6);
+   for(const [key,delay] of rows)assert.equal(rows.filter(([k,t])=>k===key&&t===delay).length,2);
+ }
+ assert.equal(evidence.pair.read,0);assert(paired.review?.every(r=>r.status==="pass"));
  const prose=await page.evaluate(async()=>{
   const text=["## 사업별 참여 인원","동관의 참여자는 120명이고 서관의 참여자는 85명이다.","### 현장 실습","참여 기관은 신청서를 제출한다.","### 결과 확인","담당자는 출석 기록을 확인한다.","## Workshop","In 2025, enrollment was 80 people in Seoul and 95 people in Busan.","> The original claim is retained.","- First group","- Second group"].join("\n\n");
   const options={sourcePath:"Policy.md",editable:true,livePreview:true};

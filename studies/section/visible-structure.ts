@@ -219,6 +219,6 @@ export function observedPlots(v:VisibleStructure) {
       }
       return width;
     });
-    return {label:above.length===1?above[0]:undefined,scale,dots,widths,plot};
+    return {label:above.length===1?above[0]:undefined,scale,times:times.map(t=>t.text),dots,widths,plot};
   });
 }

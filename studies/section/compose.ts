@@ -92,7 +92,9 @@ function card(group:SetOfPieces){
   return '<div class="s51-card">'+group.items.map(identity).join("")+'</div>';
 }
 
-export function combine(map:Choice[][],g:Indexed,base:number,density:string,id:Policy["id"],locked:(b:Block,i:number)=>Lease|undefined,tables=new Map<number,TableSlot>(),baseline:Edge[]=[]){
+export function combine(map:Choice[][],g:Indexed,base:number,density:string,id:Policy["id"],locked:(b:Block,i:number)=>Lease|undefined,tables=new Map<number,TableSlot>(),baseline:Edge[]=[],reader?:{
+  together:number[];intent:(start:number,end:number)=>import("../reading/slide-intent").SlideIntent
+}){
   const index=g.sectionIndex;
   if(!index||!g.structure50)return map;
   const dense=density==="dense",sparse=density==="sparse";
@@ -190,6 +192,38 @@ export function combine(map:Choice[][],g:Indexed,base:number,density:string,id:P
       const cost=Math.round(Math.max(0,base-size)*1.6);
       const scope52=windows[start];
       map[start].push({start,end,shape,benefit,cost,html,figure,extent:{family,width:emphasis,columns:cols,em:size,floor:ceiling,preferred:base},claims,...(scope52?.end===end?{scope52}:{})});
+    }
+  }
+  if(reader){
+    const connected=new Set(reader.together);
+    for(let start=0;start<pieces.length;start++){
+      if(connected.has(start)||!connected.has(start+1))continue;
+      let end=start+1;while(connected.has(end))end++;
+      const group=pieces.slice(start,end);
+      if(!group.every((p):p is Piece=>!!p&&["text","table","heading"].includes(p.kind)&&!tables.get(p.i)?.custom))continue;
+      const intent=reader.intent(start,end);
+      if(intent.status!=="resolved")continue;
+      const principal=intent.spans.filter(s=>["claim","decision","question","definition"].includes(s.role));
+      const lead=principal.length===1&&intent.primary.length===1?principal[0].block:-1;
+      const parts=group.map(p=>p.i===lead?{...p,kind:"principal"}:p);
+      if(parts.length===3&&parts[0].kind!=="heading"&&parts[1].kind==="table"&&
+          parts[2].kind==="text"&&intent.qualifiers.length){
+        const slot=tables.get(parts[1].i);
+        const next=new Map(tables);
+        if(slot)next.set(parts[1].i,{...slot,graphic:""});
+        const table=part(g,parts[1].i,{id,tables:next});
+        if(table)add([wrap([{...parts[0],kind:"principal"},table,parts[2]])],"s51-message-evidence",1,50,114);
+      }
+      if(parts.some(p=>p.kind==="table"&&tables.get(p.i)?.graphic)){
+        add([wrap(parts)],"s51-message-compare",1,50,109);
+      }
+      add([wrap(parts)],"s51-message",1,50,89);
+      if(parts.some(p=>p.kind==="table"&&tables.get(p.i)?.graphic)){
+        const plainTable=new Map([...tables].map(([i,slot])=>[i,{...slot,graphic:""}]));
+        const compact=parts.map(p=>p.kind==="table"?part(g,p.i,{id,tables:plainTable})!:p);
+        add([wrap(compact)],"s51-message-source",1,50,72);
+      }
+      start=end-1;
     }
   }
   // Sibling panels may have heterogeneous leaf kinds. Each panel is a

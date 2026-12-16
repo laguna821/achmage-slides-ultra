@@ -22,7 +22,8 @@ export function selection(input:Choice[],rows?:Choice[][],semantic=false){
   const protectedChoices=semantic?distinct(ranked.filter(x=>x.figure?.license?.ok),x=>
     x.figure!.license!.sourceOccurrenceId).slice(0,3):[];
   const bounded=[...new Set([...rights,...protectedChoices,...purposes,...distinct(ranked,x=>x.end),...distinct(ranked,x=>x.shape),...ranked])].slice(0,64).sort(priority);
-  const probes=[...new Set([...rights,...protectedChoices,
+  const bonded=semantic?distinct(bounded.filter(c=>c.shape.startsWith("s51-message")),c=>c.shape).slice(0,2):[];
+  const probes=[...new Set([...rights,...protectedChoices,...bonded,
     ...purposes.filter(c=>bounded.includes(c)).slice(0,3),
     ...(rows?reserveProbes(bounded,rows):[]), ...bounded.slice(0,2), ...distinct(bounded,c=>c.end).slice(0,3),
     ...distinct(bounded,c=>c.shape).slice(0,3), ...bounded.slice().sort((a,b)=>a.end-b.end||priority(a,b)).slice(0,1),
@@ -30,7 +31,7 @@ export function selection(input:Choice[],rows?:Choice[][],semantic=false){
   ])].slice(0,8);
   return {considered:bounded.length,probes,bounded};
 }
-export type SurfaceCost={generated:number;shortlist:number;probes:number;rejected:number;carry:number;final:number;committed:number};
+export type SurfaceCost={excluded?:Record<string,number>;generated:number;shortlist:number;probes:number;rejected:number;carry:number;final:number;committed:number};
 export type ReviewSearch={
   assess:(choice:Choice,area:HTMLElement)=>NonNullable<Edge["verdict"]>;
   keep:Set<number>;
@@ -41,7 +42,7 @@ export function allocate(rows:Choice[][],history:string[],probe:(html:string,sta
   const graph=rows.map((row,i)=>{
     const {probes,considered,bounded}=selection(row,density==="dense"?rows:undefined,semantic);
     const options:(Edge & {foot?:string;aligned?:boolean})[]=[];
-    const receipt={generated:row.length,shortlist:considered,probes:0,rejected:0,carry:0,final:0,committed:0};
+    const receipt:SurfaceCost={generated:row.length,shortlist:considered,probes:0,rejected:0,carry:0,final:0,committed:0};
     receipts[i]=receipt;
     for(const c of density==="dense"?feedback(probes,bounded,()=>options.length):probes){
       receipt.probes++;
@@ -49,7 +50,11 @@ export function allocate(rows:Choice[][],history:string[],probe:(html:string,sta
       const fill=probe(c.html,i);if(fill===undefined||!Number.isFinite(fill))continue;
       const live=geometry(area);if(!live)continue;
       const verdict=review?.assess(c,area);
-      if(verdict?.status==="violation")continue;
+      if(verdict?.status==="violation"){
+        const excluded=receipt.excluded??={};
+        for(const code of verdict.reasons)excluded[code]=(excluded[code]??0)+1;
+        continue;
+      }
       ledger?.count(c,"fit");
       const desired=density==="dense"?.53:density==="sparse"?.19:.38;
       const voidCost=Math.round(145*Math.max(0,desired-fill));
@@ -58,7 +63,7 @@ export function allocate(rows:Choice[][],history:string[],probe:(html:string,sta
       const cost=139+live.cost+c.cost+boundary+voidCost+emphasis-Math.min(c.benefit,138);
       const aligned=c.shape.startsWith("record")||c.shape.startsWith("registry")||c.shape==="table";
       options.push({...c,cost,measured:probes.length,considered,foot:footprint(area),aligned,
-        ...(review?{verdict,breaksObligation:review.keep.has(c.end)}:{})});
+        ...(review?{verdict,breaksObligation:review.keep.has(c.start)||review.keep.has(c.end)}:{})});
     }
     receipt.rejected=receipt.probes-options.length;
     options.push({start:i,end:i+1,shape:"",cost:options.some(x=>x.figure)?215:options.length?112:0,

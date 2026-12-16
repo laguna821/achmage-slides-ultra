@@ -87,8 +87,9 @@ export function pairedFocus(heading:string,pairs:readonly Pair[]):PairFocus {
      pairs.some(p=>!Number.isFinite(p.after-p.before)))return unknown;
   const decrease=down.test(text),increase=up.test(text);
   if(!decrease&&!increase&&!biggest.test(text))return {mode:"neutral",labels:pairs.map(p=>p.label)};
-  if(decrease===increase||!beforeAfter.test(text)||!biggest.test(text)||
-     /증가율|감소율|증감률|비율|상대|퍼센트|\b(?:percentage|ratio|relative|rate)\b/iu.test(text)||
+  const query=ask.test(text)||/^(?:list|identify|find)\b|(?:항목|집단|지역|분야|부문|대상)\s*$/iu.test(text);
+  if(!query||decrease===increase||!beforeAfter.test(text)||!biggest.test(text)||
+     /%|증가율|감소율|증감률|비율|상대|퍼센트|\b(?:percentage|ratio|relative|rate)\b/iu.test(text)||
      extraOperation.test(text.replace(biggest,"")))return unknown;
   const changes=pairs.map(p=>increase?p.after-p.before:p.before-p.after);
   const max=changes.reduce((a,b)=>Math.max(a,b),0);
@@ -326,6 +327,17 @@ function locate(g:DocumentGroup,start:number,end:number){
   return rows;
 }
 
+export function chartQuestion(g:DocumentGroup,index:number){
+  for(let j=index-1;j>=0;j--){
+    const b=g.blocks[j],source=describe(b);
+    if(source.role==="heading")return source.text;
+    if(source.voice!=="author"||b.kind!=="flow")break;
+    if(source.role==="question")return source.text;
+    if(!source.hasCondition&&source.role!=="context")break;
+  }
+  return plain(g.heading??g.name??"");
+}
+
 function reading(g:DocumentGroup,rows:Located[],intent:SlideIntent,title:string){
   const {start,end}=intent.scope;
   const keep=new Set<number>(),breaks=new Set<number>();
@@ -401,7 +413,10 @@ function reading(g:DocumentGroup,rows:Located[],intent:SlideIntent,title:string)
     const goal=goals.at(-1)!;
     intent.purpose=goal.role==="decision"?"decision":"claim";
     intent.primary=[anchor(goal.text)];
-    intent.evidence=content.filter(r=>r.role==="evidence"&&r.linked).map(r=>anchor(r.text));
+    const previous=content[content.indexOf(goal)-1];
+    intent.evidence=content.filter(r=>r.parent===goal.parent&&
+      (r.role==="evidence"&&(r.linked||r===previous&&goal.linked)||r.role==="example"))
+      .map(r=>anchor(r.text));
   }else if(opposed){
     intent.purpose="contrast";
     intent.peers=contrastSet.map(r=>anchor(r.text));
@@ -413,7 +428,7 @@ function reading(g:DocumentGroup,rows:Located[],intent:SlideIntent,title:string)
     intent.purpose="lookup";
     const table=tables[0];
     const owner=table.parent>=0?describe(g.blocks[table.parent]).text:title;
-    const task=questions[0]?.text??owner;
+    const task=chartQuestion(g,table.block)||questions[0]?.text||owner;
     if(tables.length===1){
       tableIntent(intent,task,table.block,table.grid);
       const original=g.blocks[table.block];

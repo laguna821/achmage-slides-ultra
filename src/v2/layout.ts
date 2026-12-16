@@ -7,7 +7,7 @@ import {panels} from "../../studies/reading/excerpt";
 import {transform} from "../../studies/reading/transaction";
 import {authorize,gridReceipt,permit,receipt} from "../../studies/reading/rights";
 import {assessSlide,finalReview,type PageReview} from "../../studies/reading/review";
-import {slideIntent} from "../../studies/reading/slide-intent";
+import {chartQuestion,slideIntent} from "../../studies/reading/slide-intent";
 import {allocate as search,type ReviewSearch} from "../../studies/reading/search";
 import {allocate,geometry} from "../../studies/section/measure";
 import {combine,smallTable,type Lease} from "../../studies/section/compose";
@@ -289,6 +289,7 @@ export async function paginate(
   prefs: Record<string, Preference> = {},
   progress?: (pages: Page[], group: number) => void | Promise<void>,
   joinAnalysis?: ()=>Promise<void>,
+  staticOutput = false,
 ): Promise<Page[]> {
   const arm = layoutArm(s);
   const probe = makeElement(host, "iframe");
@@ -314,6 +315,7 @@ export async function paginate(
     ]);
     await doc.fonts.ready;
     const pages: Page[] = [];
+    const proofsByGroup=new Map<number,Map<string,FacetWitness>>();
     let links = joinAnalysis ? [[]] : cache?.references ?? documentEvidence(groups);
     let chapter = 0;
     let lastYield = performance.now();
@@ -477,6 +479,9 @@ export async function paginate(
       const reader=tracing&&(s.semanticSelection==="rules"||s.semanticSelection==="combined")?readingPolicy(original):undefined;
       const traces=new Map<string,SelectionTrace>();
       const facetProofs=new Map<string,FacetWitness>();
+      if(reader)proofsByGroup.set(group,facetProofs);
+      const manualFigure=(node:HTMLElement)=>Array.from(node.querySelectorAll<HTMLElement>("figure[data-figure],table[data-figure]"))
+        .some(f=>!!Object.keys(book.options(f.dataset.figure!)).length||traces.get(f.dataset.figure!)?.evidence==="user");
       const gridProofs=new Map<string,{key:string;proofs:import("../../studies/reading/claim").License[]}>();
       const registerSeries=(id:string,p:Awaited<ReturnType<typeof prepareCharts>>)=>{
         if(tracing&&p){
@@ -587,6 +592,23 @@ export async function paginate(
           throw new Error(
             "Slide " + (pages.length + 1) + " failed the final bounds check.",
           );
+        if(reader&&canSize&&area.querySelector("table")&&area.querySelector("figure[data-variant]")&&!manualFigure(area)){
+          const intent=reader.intent(Math.max(0,firstBlock),Math.min(original.blocks.length,last+1));
+          const candidate=assessSlide(intent,area,facetProofs,staticOutput);
+          if(candidate.status==="violation"&&candidate.repair==="representation"){
+            const copy=area.cloneNode(true) as HTMLElement;
+            const tables=Array.from(copy.querySelectorAll<HTMLElement>("table[data-figure],[data-figure]:has(table)"));
+            for(const f of Array.from(copy.querySelectorAll<HTMLElement>("figure[data-variant][data-figure]"))){
+              if(tables.some(t=>t.dataset.figure===f.dataset.figure))f.remove();
+            }
+            for(const empty of Array.from(copy.querySelectorAll(".viz-grid:empty,.atlas-stack:empty")))empty.remove();
+            const source=copy.innerHTML;
+            if(source!==area.innerHTML&&trial(source)&&geometry(area)){
+              html=source;
+              decision.rule="원표 유지 · 비교 표현 불일치";
+            }else trial(html);
+          }
+        }
         if (recovery) {
           recovery.mandatory.final++;
           recovery.total = recovery.optional.measured + recovery.mandatory.trials + recovery.mandatory.final;
@@ -747,7 +769,7 @@ export async function paginate(
         }
         const trace:SelectionTrace[]=reader?.report(firstBlock,last,sheet,gridProofs)??[];
         const review=reader&&finalReview(reader.intent(Math.max(0,firstBlock),Math.min(original.blocks.length,last+1)),
-          area,facetProofs,!!(policy.pref.pinned||policy.pref.alternate)||!!area.querySelector("figure[data-custom]"));
+          area,facetProofs,!!(policy.pref.pinned||policy.pref.alternate)||manualFigure(area),staticOutput);
         if (tracing) {
           for (const [key,record] of traces) {
             const present=Array.from(sheet.querySelectorAll<HTMLElement>("figure[data-figure]")).find(f=>f.dataset.figure===key);
@@ -756,8 +778,9 @@ export async function paginate(
             record.layout=present?(paired?"paired":"separate"):"source";
             const recipe=present?.dataset.recipe;
             const verified=!!recipe&&recipe===record.recipeCheck?.id&&record.recipeCheck.status==="complete"&&
-              !!review&&!review.reasons.some(code=>code.startsWith("recipe:"));
-            record.verified=present?(present.dataset.variant==="small-multiples"||verified?"marks":"existing"):"source";
+              review?.status==="pass"&&!review.reasons.some(code=>code.startsWith("recipe:"));
+            record.verified=present?(review?.status==="violation"||review?.status==="protected"?"pending":
+              present.dataset.variant==="small-multiples"||verified?"marks":"existing"):"source";
             trace.push({...record,recipe:verified?recipe:undefined,focus:record.verified==="marks"?record.focus:undefined});
           }
         }
@@ -1467,6 +1490,7 @@ export async function paginate(
                 policy.pref.density ?? s.density ?? "adaptive",
                 !modern,
                 modern && s.layoutEngine !== "blocks" ? s.semanticSelection : undefined,
+                reader?chartQuestion(original,original.blocks.indexOf(b)):undefined,
               )
             : undefined;
         registerSeries(id,prepared);
@@ -1671,6 +1695,8 @@ export async function paginate(
                     stack(other) +
                     "</article>";
                   if (!trial(html)) continue;
+                  if(reader&&!manualFigure(area)&&area.querySelector("figure[data-variant]")&&
+                     assessSlide(reader.intent(firstBlock,Math.min(original.blocks.length,activeBlock+1)),area,facetProofs,staticOutput).status==="violation")continue;
                   const stacks = Array.from(
                     area.querySelectorAll<HTMLElement>(".atlas-stack"),
                   );
@@ -2743,7 +2769,7 @@ export async function paginate(
       let textOnly51=new Set<number>();
       const prepareSlot=async(i:number,editing:typeof book)=>{
         const b=original.blocks[i];if(b.kind!=="table")return;
-        const result=await prepareCharts(b,blockId(i),editing,original.heading,pages.length,policy.pref.density??s.density??"adaptive",false,s.layoutEngine==="blocks"?undefined:s.semanticSelection);
+        const result=await prepareCharts(b,blockId(i),editing,original.heading,pages.length,policy.pref.density??s.density??"adaptive",false,s.layoutEngine==="blocks"?undefined:s.semanticSelection,reader?chartQuestion(original,i):undefined);
         if(!result)return;
         registerSeries(blockId(i),result);
         const custom=Object.keys(editing.options(result.entry.key)).length>0;
@@ -2759,7 +2785,7 @@ export async function paginate(
       const options51=structure&&canSize&&s.tier3BodyPolishing&&s.proseLayout!==false?candidates50(original,s,d.base,density,blockId,b=>hasApproval(b)||!!(pref?.hideAuto&&structure.charts.length)||!!b.node?.proposals?.some(p=>!!pref?.approved?.includes(p.view.key)),reader?.admit):undefined;
       const assessment:ReviewSearch|undefined=reader&&canSize?{
         keep:new Set(reader.together),
-        assess:(choice,node)=>assessSlide(choice.intent??reader.intent(choice.start,choice.end),node,facetProofs),
+        assess:(choice,node)=>assessSlide(choice.intent??reader.intent(choice.start,choice.end),node,facetProofs,staticOutput),
       }:undefined;
       const paths50=(()=>{
         if(!structure||!options51)return [];
@@ -2777,7 +2803,7 @@ export async function paginate(
           if(assessment)return search(eligible,priorTrack,probe,breaks,together,area,density,ledger52,true,reader?.ledger,assessment);
           return allocate(eligible,prior,probe,variant(s)==="E",breaks,together,area,()=>eligible,false);}
         const islands=allowed.flatMap(row=>row.filter(e=>e.figure&&e.shape==="measured-table"));
-        const composed=combine(allowed,original,d.base,density,blockId,locked51,tableSlots,islands);
+        const composed=combine(allowed,original,d.base,density,blockId,locked51,tableSlots,islands,reader);
         const pool=pace(composed,d.font,d.base,s.typographyMode!=="fixed");
         return search(reader?.rank(pool)??pool,priorTrack,probe,breaks,together,area,density,ledger52,!!reader,reader?.ledger,assessment);
       })();
@@ -2845,7 +2871,7 @@ export async function paginate(
           }
           markup=transform(markup,swaps)??"";if(markup&&account)account.final++;
           if(markup&&trial(held+pending+markup)&&verifiedGrid(area)&&insideBoard(area)&&geometry(area)&&receipts.every(valid=>valid())&&(picked.shape!=="s52-matrix"||onScale(area,scales))&&
-              (!assessment||!reader||assessSlide(reader.intent(firstBlock,picked.end),area,facetProofs).status!=="violation")){
+              (!assessment||!reader||assessSlide(reader.intent(firstBlock,picked.end),area,facetProofs,staticOutput).status!=="violation")){
             reader?.ledger.count({...picked,html:markup,benefit:picked.benefit??0},"chosen");
             if(account)account.committed++;decision.rule="원문 묶음 · "+picked.shape;
             decision.measured=picked.measured??1;decision.considered=picked.considered??decision.measured;
@@ -3507,7 +3533,7 @@ export async function paginate(
       if (!inBounds(content) || typeof measure(content, frame) === "string") return false;
       if(p.slideReview){
         const prior=p.slideReview;
-        const updated=finalReview(slideIntent(groups[p.group],prior.first,prior.end),content,undefined,prior.status==="protected");
+        const updated=finalReview(slideIntent(groups[p.group],prior.first,prior.end),content,proofsByGroup.get(p.group),prior.status==="protected",staticOutput);
         if(updated.status==="violation"||prior.status==="pass"&&updated.status!=="pass")return false;
         p.slideReview=updated;
       }
