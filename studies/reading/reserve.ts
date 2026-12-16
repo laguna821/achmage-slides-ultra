@@ -60,6 +60,32 @@ export function reserveProbes(bounded: (Choice & { scope52?: Window })[], rows: 
   return [...shortest.values(), ...picks];
 }
 
+// A raw leading paragraph/heading can be consumed by a following licensed
+// page. Submit this as one new interval, with a fresh intent and proof;
+// treating its prefix as another page would charge an invented break.
+export function prefixSurfaces(rows:Choice[][],parts:readonly (string|undefined)[],fences:ReadonlySet<number>){
+  return rows.map((row,start)=>{
+    if(!parts[start]||row.some(c=>c.figure||c.claims?.length))return [];
+    const extra:Choice[]=[];
+    let prefix="";
+    for(let at=start;at<Math.min(start+width,rows.length-1);at++){
+      const part=parts[at];
+      if(!part||fences.has(at+1))break;
+      prefix+=part;
+      const next=rows[at+1].filter(c=>c.figure||c.claims?.length);
+      if(!next.length)continue;
+      for(const c of next){
+        const claims=c.claims??(c.figure?[c.figure]:[]);
+        if(!claims.length||claims.some(f=>!f.license?.ok)||c.start!==at+1||!c.html)continue;
+        if(c.shape==="s52-matrix"||c.shape==="measured-table")continue;
+        extra.push({...c,start,html:prefix+c.html,intent:undefined,pageEnds:[c.end]});
+      }
+      break;
+    }
+    return extra;
+  });
+}
+
 // Source HTML is already escaped by the parser. A missing part is a lease,
 // non-flow block or editor boundary owned by the full native paginator.
 // The candidate is an exact contiguous slice. Its caller performs the same

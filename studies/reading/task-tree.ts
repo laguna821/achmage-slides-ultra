@@ -1,6 +1,6 @@
 import type {Block} from "../../src/v2/source";
 import type {DocumentGroup,OutlineNode} from "../document/ownership";
-import {actionOf,decisionKind,decisionScope,refersToResult,withdrawal,type DecisionScope,type Obligation,type Proposition,type ScopeRelation} from "../document/decision-scope";
+import {actionOf,resolveWithdrawal,decisionKind,decisionScope,refersToResult,withdrawal,type DecisionScope,type Obligation,type Proposition,type ScopeRelation} from "../document/decision-scope";
 
 export interface TaskPart {block:number;text:string;role:"heading"|"detail"|"condition"|"claim"}
 export interface TaskBranch {start:number;end:number;label:string;parts:TaskPart[];children:TaskBranch[]}
@@ -18,7 +18,7 @@ export const ask=/[?？]\s*$|(?:는가|인가|일까|나요|할까)[.。]?$|^(?:
 export const contrast=/^(?:반면|그러나|하지만|반론|반대\s*의견|이에\s*반해|한편으로|반대로|반례|대조적으로)|^(?:by contrast|in contrast|on the other hand|however|whereas|conversely|counterargument|counterexample)\b/iu;
 export const symmetry=/찬반|장단점|양면|대안\s*비교|비교\s*(?:검토|평가)|대조|득실|\b(?:versus|vs\.?|pros and cons|trade[- ]offs?|alternatives|both sides|compare|comparison)\b/iu;
 export const qualification=/^(?:다만|예외|단(?=[,，:\s])|한정|조건|제외|만약|주의\s*[:：]|적용\s*범위|조사\s*범위|분모)|(?:에\s*한함|에\s*한해|만\s*해당|경우에만|제외(?:한[다]?|했|함|된|되|$))|\b(?:only|unless|except|excluding|excluded|excludes|provided that|restricted to|subject to|conditional on|limited to|denominator|if)\b/iu;
-export const guarded=/않|아닌|아니[다었]|아님|불확실|가능성|여부|아직|잠정|수\s*있|추정|예상|가정|[가-힣]다면|\b(?:not|never|no|uncertain|possibly|may|might|could|would|unlikely|estimated|estimate|hypothetical|allegedly|if|unless)\b|n['’]t\b/iu;
+export const guarded=/필요(?:가|는|도)?\s*없|(?:하면|해선|해서는|서는)\s*안\s*(?:되|된|돼)|않|아닌|아니[다었]|아님|불확실|가능성|여부|아직|잠정|수\s*있|추정|예상|가정|[가-힣]다면|\b(?:not|never|no|uncertain|possibly|may|might|could|would|unlikely|estimated|estimate|hypothetical|allegedly|if|unless)\b|n['’]t\b/iu;
 export const quotation=/[“‘「『«]|(?:^|[\s,:])(?:"[^"]+"|'[^']+')|(?:라고|다고)\s*(?:말|밝|전|주장|답)|\b(?:according to|reportedly|said|stated|argued|claimed)\b/iu;
 export const decision=/(?:승인|요청|결정|권고|제안|채택|기각|보류|확정|추진|보고|중단|시행)(?:[을를]\s*(?:요청|결정|권고|제안))?\s*(?:한[다.]|합니다|합시다|한다|하자|해야|해\s*주|했[다습]|드립니다|바랍니다|임[.。]?$|함[.。]?$)|(?:해야|야만)\s*(?:한[다.]|합니다|된다|한다)|^(?:결정|요청|권고|제안)\s*[:：]|\b(?:we|i|you|the (?:team|board|committee))\s+(?:recommend|request|propose|approve|reject|decide|will|urge|ask|report)\b|\b(?:must|should|need to|needs to|recommendation:|decision:)\s*|^(?:please\s+)?(?:approve|reject|adopt|postpone|choose|increase|reduce|fund)\b/iu;
 export const conclusion=/^(?:결론|요컨대|결국|그러므로|따라서|종합하면|핵심은|요지는|권고안|요약하면)|^(?:in conclusion|conclusion|takeaway|therefore|thus|we conclude|our finding|we found|the finding)\b/iu;
@@ -99,12 +99,20 @@ function references(labels:{name:string;id:number}[],roots:number[]){
         const end=at+name.length;
         if(at&&/[\p{L}\p{N}]/u.test(text[at-1])||!cutoff.test(text.slice(end)))continue;
         if(/^(?:a|an|the)$/u.test(name)&&raw[at]===name[0]&&/^\s+\p{L}/u.test(text.slice(end)))continue;
-        hits.push({id,at,end});break;
+        hits.push({id,at,end});
       }
     }
     hits.sort((a,b)=>a.at-b.at||b.end-a.end);
     if(hits.some((hit,i)=>i&&hit.at<hits[i-1].end))return unresolved();
     if(hits.length){
+      const left=text.slice(0,hits[0].at),right=text.slice(hits.at(-1)!.end);
+      // A fully addressed chain consumes every conjunct, including the
+      // flanks. Repetition, disjunction and unknown neighbours are open.
+      if(new Set(hits.map(h=>h.id)).size!==hits.length||
+         /(?:\b(?:and|or)\b|[·/&+、]|과|와|및|또는|그리고|혹은)\s*$/iu.test(left)||
+         /[\p{L}\p{N}]+,\s*$/u.test(left)&&!condition.test(left)&&!qualification.test(left)&&!/(?:conclusion|therefore|thus),\s*$/iu.test(left)||
+         /^(?:(?:을|를|은|는|이|가)?\s*(?:\b(?:and|or)\b|[·/&+、]|과|와|및|또는|그리고|혹은)|\s*,\s*(?:\b(?:and|or)\b|\p{Lu}))/u.test(right)||
+         /^\s*,\s*(?:\b(?:and|or)\b|\p{Lu})/u.test(raw.slice(hits.at(-1)!.end)))return unresolved();
       const except=/\bexcept(?: for)?\s*$|\bexcluding\s*$/iu.test(text.slice(0,hits[0].at))||
         /^(?:을|를)?\s*(?:제외한|뺀|빼고)/u.test(text.slice(hits.at(-1)!.end));
       if(hits.some((hit,i)=>i&&!/^(?:\s|[,·/&+、]|과|와|및|그리고|\band\b)+$/iu.test(text.slice(hits[i-1].end,hit.at))))
@@ -261,10 +269,10 @@ function analyze(g:DocumentGroup,units:Unit[],parent:OutlineNode,end:number,alte
   return {tree,breaks,opposed:!!opposite,sourceOnly};
 }
 
-type SourceIndex={withdrawn:ReadonlySet<number>;readings:Reading[];projections:Reading[];obligations:Obligation[]};
+type SourceIndex={withdrawn:ReadonlySet<number>;uncertain:ReadonlySet<number>;readings:Reading[];projections:Reading[];obligations:Obligation[]};
 const indexes=new WeakMap<DocumentGroup,{key:string;source:SourceIndex}>();
 function sourceIndex(g:DocumentGroup):SourceIndex{
-  if(g.semantic?.provisional)return {withdrawn:new Set(),readings:[],projections:[],obligations:[]};
+  if(g.semantic?.provisional)return {withdrawn:new Set(),uncertain:new Set(),readings:[],projections:[],obligations:[]};
   // Repeated candidate measurements share one index. Include in-place
   // source edits and voice/protection changes, not just object identity.
   const key=JSON.stringify([g.heading,g.name,g.blocks.map(b=>[b.kind,b.node?.role,b.media?.length,sourceFlags(b),
@@ -277,27 +285,30 @@ function sourceIndex(g:DocumentGroup):SourceIndex{
   // A later approval does not shadow an earlier conclusion. References are
   // resolved against live source events of the requested kind, not the
   // visually nearest card. A protected block closes the discourse stack.
-  const active=new Map<string,number>();
+  const active:{block:number;kind:string;object?:string}[]=[];
+  const uncertain=new Set<number>();
   for(const {part,goal,quoted,unsupported,question} of units){
-    if(unsupported){active.clear();continue;}
+    if(unsupported){active.length=0;continue;}
     const {text,block}=part;
     if(quoted||question||example.test(text))continue;
     const reference=withdrawal.test(text)&&!guarded.test(text);
     if(reference){
-      const kind=decisionKind(text);
-      const match=active.get(kind);
-      if(match!==undefined){
-        withdrawn.add(match);
-        for(const [role,id] of active)if(id===match)active.delete(role);
+      const match=resolveWithdrawal(text,active);
+      if(match?.target!==undefined){
+        withdrawn.add(match.target);
+        active.splice(active.findIndex(e=>e.block===match.target),1);
+      }else{
+        uncertain.add(block);
+        for(const at of match?.ambiguous??[])uncertain.add(at);
       }
     }else if(goal){
       const kind=conclusion.test(text)?"conclusion":decisionKind(actionOf(text)?.verb??text);
-      active.set(kind,block);
-      if(kind!=="conclusion")active.set("decision",block);
+      active.push({kind,block,object:actionOf(text)?.object});
     }
   }
   // A numeral can match more than one family ending at the same source
   // position. Only an explicit set of names can break that tie.
+  const inactive=new Set([...withdrawn,...uncertain]);
   const endings=new Map<number,number[]>(),root=outlineOf(g);
   function index(node:OutlineNode){
     if(node.children.length>=2&&node.children.every(c=>c.level===node.children[0].level)){
@@ -327,12 +338,12 @@ function sourceIndex(g:DocumentGroup):SourceIndex{
       const key=start+"/"+stop;
       if(seen.has(key))continue;
       seen.add(key);
-      const slice=analyze(g,units,{...node,children},stop,[],withdrawn,{start,relations});
+      const slice=analyze(g,units,{...node,children},stop,[],inactive,{start,relations});
       if(slice&&!slice.sourceOnly&&slice.tree.status==="resolved")projections.push(slice);
     }
   }
   function visit(node:OutlineNode,end:number){
-    const record=analyze(g,units,node,end,endings.get(end)??[],withdrawn);
+    const record=analyze(g,units,node,end,endings.get(end)??[],inactive);
     if(record){
       if(!record.sourceOnly)found.push(record);
       project(node,end,record);
@@ -343,7 +354,7 @@ function sourceIndex(g:DocumentGroup):SourceIndex{
   if(g.blocks.length>=4)visit(root,g.blocks.length);
   const obligations=new Map<string,Obligation>();
   for(const {tree} of [...found,...projections])for(const o of tree.scope?.obligations??[])obligations.set(o.id,o);
-  const source={withdrawn,readings:found,projections,obligations:[...obligations.values()]};
+  const source={withdrawn,uncertain,readings:found,projections,obligations:[...obligations.values()]};
   indexes.set(g,{key,source});
   return source;
 }
@@ -362,6 +373,7 @@ export function taskObligations(g:DocumentGroup):readonly Obligation[]{
 // A shared statement remains shared even when the full treatment will
 // not fit. A flat slice cannot prove relationships to absent siblings.
 export function incompleteScope(g:DocumentGroup,start:number,end:number){
+  if([...sourceIndex(g).uncertain].some(at=>at>=start&&at<end))return true;
   if(!start&&end===g.blocks.length||g.blocks.length<4)return false;
   if(g.structure50?.tree?.to===g.blocks.length&&!g.structure50.tree.children.length)return false;
   const {readings,projections}=sourceIndex(g);

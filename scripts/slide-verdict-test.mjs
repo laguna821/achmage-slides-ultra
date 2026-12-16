@@ -9,7 +9,7 @@ const source = await build({stdin:{resolveDir:process.cwd(),contents:[
   'export {selection,allocate,stageTask,reopenWindows} from "./studies/reading/search"',
   'export {taskGaps} from "./studies/reading/task-tree"',
   'export {slideIntent} from "./studies/reading/slide-intent"',
-  'export {nativeSurfaces} from "./studies/reading/reserve"',
+  'export {nativeSurfaces,prefixSurfaces} from "./studies/reading/reserve"',
   'export {readPath,footprint} from "./studies/reading/spread"',
 ].join("\n")},plugins:[{name:"test-host",setup(b){
   b.onResolve({filter:/^obsidian$/},()=>({path:"test",namespace:"host"}));
@@ -22,6 +22,17 @@ function check(name,test){
 }
 const one=(key,extra={})=>({start:0,end:1,cost:0,benefit:1,shape:"same",html:"same",intent:{key,purpose:"comparison",status:"resolved",keep:[],boundaries:[],reasons:[],primary:[]},...extra});
 const a=one("both"),b=one("last");
+check("a measured licensed page may consume a plain prefix only under the same authority",()=>{
+  const figure={license:{ok:true,sourceOccurrenceId:"source-event"}};
+  const row=one("graphic",{html:"<figure></figure>",figure,start:1,end:2});
+  const prefixed=api.prefixSurfaces([[],[row]],["<p>Context</p>",undefined],new Set());
+  assert.equal(prefixed[0][0].html,"<p>Context</p>"+row.html);
+  assert.equal(prefixed[0][0].start,0);
+  assert.equal(prefixed[0][0].intent,undefined);
+  assert.equal(prefixed[0][0].figure,figure);
+  for(const [parts,fences] of [[[undefined,undefined],[]],[["<p>Context</p>",undefined],[1]]])
+    assert.equal(api.prefixSurfaces([[],[row]],parts,new Set(fences))[0].length,0);
+});
 check("the order of bands and the aligned columns inside them matter",()=>{
   function layout(...rows){
     const children=rows.flatMap((widths,i)=>{
@@ -327,6 +338,22 @@ check("a changed native suffix must be repriced after its prefix changes",()=>{
   const full=actual(0,[1,2,3],0,"before");
   assert.deepEqual(policy.realize([full],[]).map(e=>e.end),[1,2,3]);
   const latest=actual(1,[3],9,"after");
+  assert.deepEqual(policy.realize([latest],[]).map(e=>e.html),["A","B"]);
+  assert.equal(receipts[0].route.pages,2);
+  assert.deepEqual(policy.realize([latest],[]),[]);
+});
+check("a violated native suffix cannot retain the previous optimum",()=>{
+  const option=(start,end,html)=>one(html,{start,end,html,benefit:130});
+  const rows=[[option(0,1,"A")],[option(1,3,"B")],[]];
+  const receipts=[],policy={keep:new Set(),obligations:[{id:"q",start:0,end:3,required:[0,2]}],
+    assess:c=>({status:"pass",risk:c.html==="B"?2:0,reasons:[]})};
+  const area={querySelector:()=>null,querySelectorAll:()=>[]};
+  api.allocate(rows,[],()=>.6,[],[],area,"dense",receipts,true,undefined,policy);
+  const actual=(start,pageEnds,risk,continuation)=>({start,end:3,pageEnds,continuation,verdict:{status:"pass",risk,reasons:[]}});
+  const full=actual(0,[1,2,3],0,"before");
+  assert.deepEqual(policy.realize([full],[]).map(e=>e.end),[1,2,3]);
+  const latest=actual(1,[3],9,"after");
+  latest.verdict.status="violation";
   assert.deepEqual(policy.realize([latest],[]).map(e=>e.html),["A","B"]);
   assert.equal(receipts[0].route.pages,2);
   assert.deepEqual(policy.realize([latest],[]),[]);

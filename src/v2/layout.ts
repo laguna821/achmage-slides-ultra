@@ -9,7 +9,7 @@ import {authorize,gridReceipt,permit,receipt} from "../../studies/reading/rights
 import {measuredDecisions} from "../v3/decision";
 import {assessSlide,finalReview,type PageReview} from "../../studies/reading/review";
 import {chartQuestion,slideIntent} from "../../studies/reading/slide-intent";
-import {nativeSurfaces} from "../../studies/reading/reserve";
+import {nativeSurfaces,prefixSurfaces} from "../../studies/reading/reserve";
 import {taskGaps} from "../../studies/reading/task-tree";
 import {allocate as search,stageTask,reopenWindows,type ReviewSearch} from "../../studies/reading/search";
 import {allocate,geometry} from "../../studies/section/measure";
@@ -2859,11 +2859,12 @@ export async function paginate(
             return b.html;
           });
           const runs=nativeSurfaces(portions,forced,reader.obligations);
+          const combinations=prefixSurfaces(rows,portions,forced);
           return reader.rank(rows.map((row,i)=>{
             // Do not turn a single unadorned paragraph into its own forced
             // slide, or annex the raw source of a licensed visual occurrence.
             const plain=runs[i].filter(x=>x.end>i+1&&!rows.slice(i,x.end).some(xs=>xs.some(c=>c.figure||c.claims?.length)));
-            return plain.length?[...row,...plain]:row;
+            return plain.length||combinations[i].length?[...row,...combinations[i],...plain]:row;
           }));
         };
         if(!original.sectionIndex||variant(s)!=="E")
@@ -2932,7 +2933,9 @@ export async function paginate(
       const priceNative=()=>{
         if(!nativeTrial||!assessment?.realize)return;
         const printed=pages.slice(trialStart);
-        if(printed.some(p=>!p.slideReview||p.slideReview.status==="protected"))return;
+        if(printed.some(p=>!p.slideReview||p.slideReview.status==="protected")){
+          assessment.realize([],nativeTrial.prior);return;
+        }
         const runs:Parameters<NonNullable<ReviewSearch["realize"]>>[0]=[];
         // A heading carried into a chosen neighbour or a slice ending
         // outside its owner's interval is still open. It is never credited
@@ -2945,14 +2948,14 @@ export async function paginate(
             const pagesInRun=printed.filter(p=>p.slideReview!.end>start&&p.slideReview!.first<end);
             const observations=pagesInRun.map(p=>p.slideReview!);
             if(observations[0]?.first===start&&observations.at(-1)?.end===end&&
-                observations.every((v,j)=>v.first>=start&&v.end<=end&&v.status!=="violation"&&
+                observations.every((v,j)=>v.first>=start&&v.end<=end&&
                   (!j||v.first<=observations[j-1].end))){
               const last=pagesInRun.at(-1)!;
               runs.push({start,end,pageEnds:observations.map(v=>v.end),
                 sheets:pagesInRun.map(p=>({foot:p.direction52,verdict:p.slideReview!})),
                 continuation:JSON.stringify([last.direction52,last.slideReview?.slices?.length??0,
                   pagesInRun.map(p=>p.plan?.decision.grammar),book.entries.length]),
-                verdict:{status:observations.some(v=>v.status==="unknown")?"unknown":"pass",
+                verdict:{status:observations.some(v=>v.status==="violation")?"violation":observations.some(v=>v.status==="unknown")?"unknown":"pass",
                   risk:observations.reduce((n,v)=>n+v.risk,0),
                   reasons:[...new Set(observations.flatMap(v=>v.reasons))],
                   satisfied:observations.flatMap(v=>v.satisfied??[])}});

@@ -78,6 +78,44 @@ test("sharing records every donor and only the recipients using its occurrence",
   assert.deepEqual(row.shared.find(x=>x.role==="unit")?.receivers,[0,1]);
   assert.deepEqual(row.shared.find(x=>x.role==="field")?.receivers,[0,1,2]);
 });
+test("a bare measurement without a unit cannot be licensed as a population by spelling",async()=>{
+  for(const field of ["mass","thickness","weight","brightness","stress"]){
+    const raw="## Measures\n\nThe "+field+" was 13 for Amber and 17 for Ivory.";
+    assert.equal((await approvals(raw)).length,0,field);
+  }
+});
+test("a retracted ordinal revokes all and only comparisons containing that observation",async()=>{
+  const base="## Findings\n\nThe weight was 13 kg for Amber and 17 kg for Ivory. ";
+  for(const after of ["We withdraw the second value.","The second value was wrong.","The former result was invalid.",
+    "We withdraw the first measurement.","두 번째 값은 잘못되었다.","첫 번째 수치를 철회한다."]){
+    assert.equal((await approvals(base+after)).length,0,after);
+  }
+  for(const after of ["We withdraw the third value.","We withdraw the second proposal.","We did not withdraw the second value."]){
+    assert.equal((await approvals(base+after)).length,1,after);
+  }
+});
+test("scoped arguments survive even when no complete comparison grammar accepts the clause",async()=>{
+  for(const [text,wanted] of [
+    ["Analysts counted 15 parcels per hour in storage.",[["actor","Analysts"],["count","parcels"],["denominator","per hour"]]],
+    ["Of the applicants, 27% responded.",[["denominator","applicants"]]],
+    ["응답자 중 43%가 동의했다.",[["denominator","응답자"]]],
+    ["창고에서 직원이 상자 18개를 확인했다.",[["place","창고"],["count","상자"],["actor","직원"]]],
+  ]){
+    const raw="## Data\n\n"+text,doc=await collect(raw,tagPassages,true);
+    const partial=interpret(raw,doc).traces.filter(t=>t.reasons.includes("partial-observation"));
+    const refs=partial.flatMap(t=>t.rows.flatMap(r=>r.candidates));
+    for(const [role,term] of wanted)
+      assert.ok(refs.some(c=>c.role===role&&raw.slice(c.ref.start,c.ref.end)===term),role+"/"+term);
+    assert.ok(!partial.some(t=>t.status==="confirmed"));
+  }
+});
+test("a shared percentage cannot outlive a change in the population or denominator",async()=>{
+  for(const sentence of [
+    "집계한 응답률은 하늘이 21%, 바다가 24%였다. 두 값의 분모가 다르다.",
+    "The rate was 18% for Ash and 20% for Oak. These percentages use different denominators.",
+    "The cost was 21 dollars for Stone and 24 dollars for Timber. The amounts were measured on different bases."
+  ])assert.equal((await approvals("## Data\n\n"+sentence)).length,0);
+});
 const nearby=[
   ["Silva weighed 13 kilograms.","Orion weighed 17 kilograms.",["Silva","Orion"]],
   ["Granite took 13 minutes.","Marble 17 minutes.",["Granite","Marble"]],

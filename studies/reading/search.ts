@@ -147,13 +147,26 @@ export function allocate(rows:Choice[][],history:string[],probe:(html:string,sta
   // Neither unmeasured alternatives nor stale receipts are promoted.
   if(review)review.realize=(runs,prior)=>{
     let changed=false;
+    if(!runs.length){
+      if(active.some(e=>!e.html)&&receipts[0]?.route)receipts[0].route.exact=false;
+      return [];
+    }
     for(const run of runs){
       const {start,end,pageEnds}=run;
       if(!Number.isInteger(start)||!Number.isInteger(end)||start<0||end<=start||end>graph.length||
           !pageEnds?.length||pageEnds.at(-1)!==end||pageEnds.some((v,i)=>!Number.isInteger(v)||
             v<=start||v>(end)||i>0&&v<pageEnds[i-1])||
-          run.verdict?.status==="protected"||run.verdict?.status==="violation")continue;
+          run.verdict?.status==="protected")continue;
       if(Array.from(review.fences??[]).some(at=>at>start&&at<end))continue;
+      if(run.verdict?.status==="violation"||run.sheets?.some(s=>s.verdict.status==="violation")){
+        const row=graph[start],at=row.findIndex(x=>x.shape==="native-measured"||x.verdict?.reasons?.[0]==="native-pending");
+        if(at>=0){
+          row.splice(at,1);
+          changed=true;
+          if(receipts[0]?.route)receipts[0].route.exact=false;
+        }
+        continue;
+      }
       // Keep every proved page break addressable. Repeated terminal
       // positions are fragments of one block, never a new entry point.
       let from=start;

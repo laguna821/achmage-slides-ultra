@@ -410,7 +410,10 @@ function postposedTrack(s:Sentence):Reading|undefined{
     if(!subject?.field)return;
     if(post.condition&&subject.condition)return;
     const predicate=subject.predicate??copular[1];
-    const count=!s.slots.some(x=>x.unit)&&/s$/iu.test(subject.field.text)?subject.field:undefined;
+    // A bare subject, even with a plural-looking ending, does not
+    // certify a count. Require a cardinal construction with its own noun.
+    const count=!s.slots.some(x=>x.unit)&&/^(?:number|count|total)$/iu.test(subject.field.text)?
+      subject.entity:undefined;
     return {...basis,...subject,field:subject.field,axis:post.axis,predicate,count,
       condition:post.condition??subject.condition??basis.condition};
   }

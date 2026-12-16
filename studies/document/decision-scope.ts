@@ -74,6 +74,25 @@ export function decisionKind(text:string){
   if(/\brecommend(?:ation|s|ed)?\b|권고/iu.test(text))return "recommendation";
   return "decision";
 }
+// A retraction is an event reference, not a last-writer-wins register.
+// An explicit object can reach across newer decisions of the same type.
+// With no object, only a unique candidate or an explicit recency cue wins.
+export function resolveWithdrawal(text:string,events:readonly {block:number;kind:string;object?:string}[]){
+  const phrase=normalized(text).replace(/[.?!。？！]+$/u,"");
+  const match=withdrawal.exec(phrase);
+  if(!match)return;
+  const kind=decisionKind(match[0]);
+  const candidates=events.filter(e=>e.kind===kind||kind==="decision"&&e.kind!=="conclusion");
+  const left=phrase.slice(0,match.index).trim(),right=phrase.slice(match.index+match[0].length).trim();
+  const korean=/[가-힣]/u.test(match[0]);
+  const previous=/\b(?:previous|preceding|prior|last)\b|(?:앞선|직전|이전)(?:의)?$/u.test(phrase);
+  const named=korean?left.replace(/^(?:저희는|우리는|위원회는)\s+/u,"")
+    .replace(/(?:에 대한|의)$/u,"").replace(/^(?:(?:앞선|직전|이전)(?:의)?|그|해당|위)$/u,"").trim():
+    right.replace(/^(?:for|of|on|about|regarding)\s+/u,"").replace(genericObject,"").trim();
+  const eligible=named?candidates.filter(e=>e.object===named):previous?candidates.slice(-1):candidates;
+  return {target:eligible.length===1?eligible[0].block:undefined,ambiguous:eligible.map(e=>e.block)};
+}
+
 const ordered=(items:Iterable<number>)=>[...new Set(items)].sort((a,b)=>a-b);
 const same=(a:number[],b:number[])=>a.length===b.length&&a.every((n,i)=>n===b[i]);
 

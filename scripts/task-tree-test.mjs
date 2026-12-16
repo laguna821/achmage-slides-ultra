@@ -7,7 +7,7 @@ const bundle=await build({stdin:{contents:[
   'export {slideIntent} from "./studies/reading/slide-intent"',
   'export {outline} from "./studies/document/ownership"',
 ].join("\n"),resolveDir:process.cwd()},bundle:true,platform:"node",write:false,format:"esm",target:"es2022"});
-const {taskTrees,slideIntent,outline,taskAt,incompleteScope,taskObligations,compositionTrees}=await import("data:text/javascript;base64,"+
+const {withdrawnGoals,taskTrees,slideIntent,outline,taskAt,incompleteScope,taskObligations,compositionTrees}=await import("data:text/javascript;base64,"+
   Buffer.from(bundle.outputFiles[0].contents).toString("base64"));
 
 const p=(text,tag="p")=>({kind:"flow",html:"<"+tag+">"+text+"</"+tag+">"});
@@ -51,6 +51,41 @@ test("retractions remove only live matching decisions from independence and supp
   report.blocks.push(p("We withdraw the previous conclusion."));
   assert.deepEqual(taskObligations(report),[]);
   assert.notEqual(slideIntent(report,0,5).status,"resolved");
+});
+test("withdrawals resolve the complete typed object or preserve ambiguity across later events",()=>{
+  for(const [one,two,revoke,absent,unspecified] of [
+    ["We approve Alpha.","We approve Beta.","We withdraw the approval for Alpha.","We revoke the approval of Delta.","We withdraw the approval."],
+    ["신청서를 승인한다.","계획서를 승인한다.","신청서 승인을 철회한다.","예산 승인을 철회한다.","승인을 철회한다."],
+  ]){
+    const make=(a,b,c)=>group("Board",[p(a),p(b),p(c)]);
+    for(const [a,b,target] of [[one,two,0],[two,one,1]]){
+      const doc=make(a,b,revoke);
+      assert.deepEqual([...withdrawnGoals(doc)],[target]);
+      assert.equal(read(doc).status,"resolved");
+      assert.deepEqual(read(doc).primary,[two]);
+      for(const ambiguous of [absent,unspecified])assert.deepEqual([...withdrawnGoals(make(a,b,ambiguous))],[]);
+    }
+    const ambiguous=make(one,one,revoke);
+    assert.deepEqual([...withdrawnGoals(ambiguous)],[]);
+    assert.notEqual(read(ambiguous).status,"resolved");
+  }
+});
+test("a named group must exhaust the source coordination on both flanks",()=>{
+  for(const [a,b,claims] of [
+    ["Alpha","Beta",["Alpha and Beta and Gamma","Gamma and Alpha and Beta","Alpha and Beta or Gamma","Gamma, Alpha and Beta","Alpha and Beta and Alpha"]],
+    ["기관","학교",["기관과 학교와 기업","기업과 기관과 학교","기관과 학교 또는 기업","기관, 학교 및 기관"]]
+  ])for(const phrase of claims){
+    const line=a==="Alpha"?"Conclusion: assess "+phrase+" together.":"결론은 "+phrase+"를 함께 검토해야 한다.";
+    const doc=group("Review",[h(a),p("First."),h(b),p("Second."),p(line)]);
+    assert.deepEqual(taskObligations(doc),[],phrase);
+    assert.notEqual(read(doc).status,"resolved",phrase);
+  }
+});
+test("a joint obligation requires an affirmative claim about its necessity",()=>{
+  for(const text of ["결론은 강수와 풍속을 함께 검사할 필요가 없다.","결론은 강수와 풍속을 함께 검사하면 안 된다.",
+      "결론은 강수와 풍속을 함께 검사할 필요가 없다고 한다."]){
+    assert.deepEqual(taskObligations(group("점검",[...ko.slice(0,4),p(text)])),[]);
+  }
 });
 function verifyRanges(tree){
   const check=(items,start,end)=>assert.deepEqual(items.map(p=>p.block),Array.from({length:end-start},(_,i)=>start+i));

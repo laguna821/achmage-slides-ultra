@@ -169,7 +169,7 @@ export function extendsAnaphor(t:ResolutionTrace,part:ResolutionTrace){
 // A false assertion can be explicit in the following sentence even when
 // every number parses correctly. Only contextual retractions directed at
 // the figures can veto a previous, otherwise self-contained statement.
-const retraction=/\b(?:figures?|values?|rates?|numbers?|these|those|both|amounts?|counts?|results?|totals?|data|they)\b[^.?!]{0,120}\b(?:provisional|illustrative|invented|fabricated|falsified|fictional|hypothetical|examples?|targets?|forecasts?|projections?|estimates?|unconfirmed|unverified|incomparable|not\s+(?:actual|measured|verified|comparable)|(?:different|inconsistent|incompatible)\s+(?:(?:measurement|reporting|observation|reference|time|accounting)\s+)?(?:dates|periods|windows|currencies|definitions|units|populations|denominators))\b|(?:수치|결과|자료|값|금액|숫자|이는|모두)[^.!?]{0,72}(?:가정|예시|예측|가상|잠정|허구|조작|날조|허위|미확정|예상|미검증|추정|전망|실제가\s*아)|(?:분모|기간|집계\s*기준|대상|단위|통화)[^.!?]{0,28}(?:서로\s*)?(?:달라|달랐다|다르)|비교할\s*수\s*없/iu;
+const retraction=/\b(?:figures?|values?|rates?|percentages?|proportions?|numbers?|these|those|both|amounts?|counts?|results?|totals?|data|they)\b[^.?!]{0,120}\b(?:provisional|illustrative|invented|fabricated|falsified|fictional|hypothetical|examples?|targets?|forecasts?|projections?|estimates?|unconfirmed|unverified|incomparable|not\s+(?:actual|measured|verified|comparable)|(?:different|inconsistent|incompatible)\s+(?:(?:measurement|reporting|observation|reference|time|accounting)\s+)?(?:dates|periods|windows|currencies|definitions|units|populations|denominators|bases|samples|cohorts|scales))\b|(?:수치|결과|자료|값|금액|숫자|이는|모두)[^.!?]{0,72}(?:가정|예시|예측|가상|잠정|허구|조작|날조|허위|미확정|예상|미검증|추정|전망|실제가\s*아)|(?:분모|기간|집계\s*기준|대상|단위|통화)[^.!?]{0,28}(?:서로\s*)?(?:달라|달랐다|다르)|비교할\s*수\s*없/iu;
 // The directive may precede its object. Require either an explicit backward
 // reference or a complete bare prohibition; unrelated decisions remain local.
 const directive=/^(?:please\s+)?(?:(?:do\s+not|don['’]t|never)\s+compare|disregard|ignore|withdraw|discard)\s*(?:(?:these|those|both|the|the\s+preceding|the\s+above)\s+(?:figures?|values?|rates?|numbers?|amounts?|counts?|results?|totals?|data)|them|these|those)?[.!]?$/iu;
@@ -191,10 +191,33 @@ function withdrawal(text:string){
   const object=/(?:^|\s)(?:(?:앞의|앞서|위의?|해당|이|그|두|모든|전체|앞서\s*제시한)\s*)*(?:측정값|관측값|수치|숫자|금액|결과|값|자료|비율)(?:들)?(?:을|를|은|는|이|가|의)?\s*/u.exec(text);
   return !!object&&/^(?:(?:모두|전부|즉시|공식적으로|뒤늦게|일괄)\s+)*(?:철회|취소|폐기|무효화|번복)(?:했|하였|됐|되었|된|한|한다|합니다|되었습니다|된다|되었다|함|한다|$)/u.test(text.slice(object.index+object[0].length));
 }
+// Resolve a member reference against the actual ordered series before
+// applying a discourse veto. A bad observation invalidates its dependent
+// comparison, not another numeric event or an unrelated proposal.
+function memberVeto(text:string,length:number){
+  if(/\b(?:not|never|could|would|might|if|unless|will)\b|n['’]t\b|않|아니|예정|철회할|철회하지/iu.test(text))return -1;
+  const en=/\b(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|final|former|latter|\d+(?:st|nd|rd|th))\s+(?:figure|measurement|number|result|count|rate|total|value|reading|amount)\b/iu.exec(text);
+  const ko=/(?:^|\s)(첫|두|세|네|다섯|여섯|일곱|여덟|아홉|열|마지막|\d+)\s*(?:번\s*째|째)?\s*(?:측정값|관측값|수치|숫자|금액|결과|값|비율)/u.exec(text);
+  const key=(en??ko)?.[1].toLowerCase();
+  if(!key)return -1;
+  const words=en?["first","second","third","fourth","fifth","sixth","seventh","eighth","ninth","tenth"]:
+    ["첫","두","세","네","다섯","여섯","일곱","여덟","아홉","열"];
+  const i=/^(?:last|final|마지막)$/u.test(key)?length-1:/^\d/u.test(key)?parseInt(key,10)-1:
+    key==="former"||key==="latter"?length===2?Number(key==="latter"):-1:words.indexOf(key);
+  if(i<0||i>=length)return -1;
+  const mention=(en??ko)!;
+  const left=text.slice(0,mention.index).trim(),right=text.slice(mention.index+mention[0].length).trim();
+  const verb=revoke.exec(left);
+  const direct=verb&&/^(?:(?:the|our|my)\s*)?$/iu.test(left.slice(verb.index+verb[0].length).trim());
+  const invalid=/^(?:is|was|has been|had been)\s+(?:wrong|incorrect|erroneous|invalid|inaccurate|unreliable|withdrawn|retracted|revoked|discarded)\b/iu.test(right)||
+    /^(?:을|를|은|는|이|가)?\s*(?:철회|취소|폐기|무효|잘못|틀렸|오류|부정확)/u.test(right);
+  return direct||invalid?i:-1;
+}
+const incompatibleBasis=/(?:두|모든|각|이|위|해당|이들|그)?\s*(?:수치|금액|측정값|비율|값|자료|결과)(?:들)?(?:의|은|는|이|가)?\s*(?:분모|집계\s*기준|대상\s*집단|척도|모집단|표본|산정\s*기준|기준\s*시점|기준|단위)(?:은|는|이|가)?\s*(?:서로\s*)?(?:다르(?:다|며|고|기|게)|달랐|일치하지\s*않|상이하)/u;
 function retracts(text:string){
   const s=text.trim();
   if(/(?:철회|취소|폐기)하지\s*않|(?:철회|취소|폐기)한\s*것이\s*아니/u.test(s))return false;
-  return withdrawal(s)||retraction.test(s)||directive.test(s)||withdrawn.test(s)||takenBack.test(s);
+  return withdrawal(s)||incompatibleBasis.test(s)||retraction.test(s)||directive.test(s)||withdrawn.test(s)||takenBack.test(s);
 }
 
 // One forward pass keeps the currently addressable source set. A blank
@@ -225,6 +248,8 @@ export function discourseVetoes(raw:string,doc:MaterialReport,traces:ResolutionT
         for(const t of active){
           const unit=declaredUnit(witness(raw,owner,p.start,p.end),t.rows.length);
           const conflict=unit&&t.rows.some(row=>row.unit?.text!==unit.text);
+          const member=memberVeto(text,t.rows.length);
+          if(member>=0)veto.set(t.rows[member].value.start,"qualified-comparison");
           if(retract||conflict)for(const row of t.rows)
             veto.set(row.value.start,conflict?"conflicting-unit-declaration":"qualified-comparison");
         }

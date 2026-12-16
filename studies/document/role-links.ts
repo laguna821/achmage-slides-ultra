@@ -1,6 +1,7 @@
 import {alignRoleSolutions,matchDistinct} from "../../src/v6/binding/constraints";
 import {assign,frame,key,observationRoles,occurrence,sharedRoles,witness,type ObservationFrame,type Role,
   type RoleCandidate,type SearchEvidence,type SharedRole,type SourceRef} from "../../src/v6/binding/model";
+import {literalUnit} from "../event/units";
 import type {Clause} from "../event/model";
 import type {SyntaxForest} from "./grammar";
 
@@ -125,6 +126,54 @@ export function observeClause(p:Clause,forest:SyntaxForest,observed:readonly Rol
         add("axis",node,"syntax");
         if(node.role==="topic"||node.role==="object")add("field",node,"syntax");
       }
+    }
+    // Local argument observations are independent of a successful chart
+    // grammar. Preserve the argument span, not the case suffix or determiner.
+    const addSpan=(role:Role,start:number,end:number,basis:string)=>{
+      if(start<lo||end>hi||end<=start)return;
+      add(role,witness(p.raw,p.owner,start,end),"syntax",undefined,basis);
+    };
+    if(forest.predicate&&forest.actor&&forest.actor.end<=m.value.start&&
+        forest.predicate.start>=lo&&forest.predicate.end<=hi)
+      addSpan("actor",forest.actor.start,forest.actor.end,"agent");
+    const left=p.raw.slice(lo,m.value.start),right=p.raw.slice(m.value.end,hi);
+    // A counter is a measure, not the population it counts. The latter
+    // is supplied by an adjacent nominal or the head of a cardinal NP.
+    if(m.unit&&/^(?:개|건|명|대|회|장|곳|통|마리|권|개소|팀|가구|상자|자루|병)$/u.test(m.unit.text)){
+      const n=p.words.filter(w=>w.end<=m.value.start&&w.start>=lo).at(-1);
+      if(n&&/^(?:NNG|NNP|SL)$/u.test(n.tag)&&!p.raw.slice(n.end,m.value.start).trim())
+        addSpan("count",n.start,n.end,"counted-head");
+    }
+    const noun=p.words.find(w=>w.start>=m.value.end&&w.end<=hi);
+    if(noun?.language==="en"&&noun.tag==="NOUN"&&!p.raw.slice(m.value.end,noun.start).trim()&&
+        noun.lemma&&!literalUnit(noun.text)&&!literalUnit(noun.lemma)&&/s$/iu.test(noun.text)&&noun.lemma!==noun.text.toLowerCase())
+      addSpan("count",noun.start,noun.end,"counted-head");
+    const scope=/(?:^|[.;]\s*)(?:of|among|out of)\s+(?:the\s+)?([^,;]+?),\s*$/diu.exec(left)??
+      /(?:^|[\s,])([\p{L}\p{N}]+)\s+(?:중|가운데)\s*$/du.exec(left);
+    if(scope?.indices?.[1]&&m.unit?.text==="%")
+      addSpan("denominator",lo+scope.indices[1][0],lo+scope.indices[1][1],"population");
+    const per=/\bper\s+(?:[a-z-]+\s+)?[a-z-]+(?=\s*(?:[,.;]|$)|\s+(?:for|on|in|at|and|or|over|with|by)\b)/iu.exec(right);
+    if(per){
+      const start=m.value.end+per.index;
+      addSpan("denominator",start,start+per[0].length,"rate-base");
+    }
+    for(const a of left.matchAll(/(?:^|\s)([\p{L}\p{N}]+당)(?=\s)/dgu)){
+      const loc=a.indices![1];
+      addSpan("denominator",lo+loc[0],lo+loc[1],"rate-base");
+    }
+    for(const node of forest.nodes){
+      if(node.start<lo||node.end>hi||node.start<m.right&&node.end>m.left)continue;
+      if(node.role==="oblique"&&/^(?:에서|에는|에선|에서는|at|in)$/iu.test(node.mark))
+        addSpan("place",node.start,node.end,"local-adjunct");
+      if(node.role==="subject"&&/^[이가]$/u.test(node.mark)){
+        if(forest.nodes.some(v=>v.role==="predicate"&&v.start>=m.right))
+          addSpan("actor",node.start,node.end,"case-subject");
+      }
+      if(node.role==="subject"&&node.end<=m.value.start&&/^\s+(?:is|are|was|were)\s*$/iu.test(p.raw.slice(node.end,m.value.start)))
+        addSpan("field",node.start,node.end,"copular-subject");
+      if(node.role==="oblique"&&node.mark==="of"&&node.end<=m.value.start&&
+          forest.nodes.some(x=>x.role==="subject"&&x.end<node.start))
+        addSpan("entity",node.start,node.end,"nominal-complement");
     }
     for(const ref of p.dates)add("time",ref,"calendar",undefined,"date");
     const front=p.raw.slice(p.start,p.amounts[0].left);
