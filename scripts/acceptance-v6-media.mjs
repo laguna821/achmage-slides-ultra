@@ -80,7 +80,7 @@ try {
       "`![](https://never.example/secret)`",
     ].join("\n\n");
     const read = async (text, settings = {}, options = {}) => {
-      const deck = await compose(text, vault, { ...defaults, ...settings }, {},
+      const deck = await compose(text, vault, { ...defaults, layoutEngine:"blocks", ...settings }, {},
         { sourcePath: "test.md", ...options });
       const html = new DOMParser().parseFromString(deck.html, "text/html");
       return {
@@ -91,6 +91,9 @@ try {
         frames: deck.videoArtifactDraft?.frames.length, slides: deck.slideCount,
       };
     };
+    // Production semantic mode must not fetch anything, even with a media provider.
+    const safety = await read(mixed.slice(local.length), {layoutEngine:"semantic",semanticSelection:"combined",externalImages:true});
+    const earlyCalls=calls.length;
     const first = await read(mixed, {}, { livePreview: true, editable: true });
     const capture = await read(mixed, {}, { captureVideoArtifact: true });
     const disabled = await read(mixed, { externalImages: false });
@@ -98,11 +101,15 @@ try {
     const offline = await read(mixed);
     const plain = await read(local);
     const hit = await read(local);
-    return { first, capture, disabled, offline, plain, hit, calls: calls.sort() };
+    return { safety,earlyCalls,first, capture, disabled, offline, plain, hit, calls: calls.sort() };
   });
   const counts = (loaded, failed, blocked, cached = 0) =>
     ({ loaded, included: loaded, failed, blocked, cached });
   const domains = { "images.example": 3, "private.example": 1, "127.0.0.1": 1, "i.ytimg.com": 1 };
+  assert.equal(media.earlyCalls,0);
+  assert.deepEqual(media.safety.report, {
+    externalImages:false, domains,local:counts(0,0,0),external:counts(0,0,5),poster:counts(0,0,1),
+  });
   assert.deepEqual(media.first.report, {
     externalImages: true, domains, local: counts(1, 1, 0), external: counts(1, 2, 2), poster: counts(1, 0, 0),
   });
@@ -201,7 +208,7 @@ try {
     const app = { vault, workspace: { getActiveFile: () => file, on() {}, getLeavesOfType: () => [] } };
     const plugin = new AchmageSlides();
     plugin.app = app;
-    plugin.settings = { ...defaults, externalImages: false };
+    plugin.settings = { ...defaults, layoutEngine:"blocks", externalImages: false };
     plugin.renderer = new NoteRenderer(plugin.settings);
     const view = new SlidePreviewView({app,containerEl:root},plugin);
     await view.onOpen();

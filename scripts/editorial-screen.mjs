@@ -25,6 +25,16 @@ const {browser,page,errors,requests}=await harness(root);
 const screen=await browser.newPage({viewport:{width:1920,height:1080}});
 await screen.route(/^https?:/,r=>{requests.push("external");return r.abort()});
 try {
+ const titles=await page.evaluate(async()=>{
+   const present=async(origin,text,engine="semantic")=>{
+     const r=await compose(text,{}, {...defaults,layoutEngine:engine,cacheLayouts:false,externalImages:false}, {},
+       {title:"File title",titleOrigin:origin,sourcePath:"File title.md",livePreview:true,editable:true});
+     return r.preview.pages.map(p=>new DOMParser().parseFromString(p.html,"text/html").querySelector(".area")?.textContent??"").join("").split("File title").length-1;
+   };
+   const body="## First section\n\nA clear line.";
+   return [await present("file",body),await present("explicit",body),await present("file","# File title\n\n"+body),await present("file",body,"blocks")];
+ });
+ if(titles.join(",")!=="0,1,1,1")errorsSeen.push(["semantic","title","file, explicit, authored, blocks",titles]);
  for(const density of ["adaptive","dense","sparse"])for(const [id,md] of cases){
   const deck=await page.evaluate(async({md,density})=>{
    const s={...defaults,layoutEngine:"semantic",semanticSelection:"combined",externalImages:false,density,motion:"reduce",cacheLayouts:false};

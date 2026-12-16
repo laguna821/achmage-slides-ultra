@@ -101,7 +101,8 @@ try {
  }
  assert.equal(evidence.pair.read,0);assert(paired.review?.every(r=>r.status==="pass"));
  const prose=await page.evaluate(async()=>{
-  const text=["## 사업별 참여 인원","동관의 참여자는 120명이고 서관의 참여자는 85명이다.","### 현장 실습","참여 기관은 신청서를 제출한다.","### 결과 확인","담당자는 출석 기록을 확인한다.","## Workshop","In 2025, enrollment was 80 people in Seoul and 95 people in Busan.","> The original claim is retained.","- First group","- Second group"].join("\n\n");
+  const text=["## 사업별 참여 인원","동관의 참여자는 120명이고 서관의 참여자는 85명이다.","### 현장 실습","참여 기관은 신청서를 제출한다.","### 결과 확인","담당자는 출석 기록을 확인한다.","## Workshop","In 2025, enrollment was 80 people in Seoul and 95 people in Busan.","> The original claim is retained.","- First group","- Second group",
+    "## 항목별 예산","| 구역 | 예산 |\n|---|---|\n| 동관 | 30억 원 |\n| 서관 | 20억 원 |"].join("\n\n");
   const options={sourcePath:"Policy.md",editable:true,livePreview:true};
   const run=async mode=>(await compose(text,{}, {...defaults,semanticSelection:mode,cacheLayouts:false,externalImages:false}, {},options)).preview.pages;
   const a=await run("baseline"),b=await run("combined"),c=await run("combined");
@@ -113,7 +114,9 @@ try {
  evidence.prose=prose;save();
  assert(prose.deterministic&&prose.repeatedProof&&prose.kinds.includes("paragraph")&&prose.kinds.includes("quote")&&prose.kinds.includes("list"));
  const obligations=prose.traces.flatMap(t=>t.path?[t.path]:[]);
- assert(obligations.some(p=>p.stage==="visible"&&p.authorization==="licensed"&&p.chosen&&p.fit&&p.probed&&p.generated));
+ assert(obligations.some(p=>p.kind==="prose"&&p.authorization==="licensed"&&!p.shown&&!p.chosen));
+ assert(!obligations.some(p=>p.kind==="prose"&&p.shown));
+ assert(obligations.some(p=>p.kind==="table"&&p.stage==="visible"&&p.authorization==="licensed"&&p.chosen&&p.fit&&p.probed&&p.generated));
  assert(obligations.some(p=>p.authorization==="refused"&&!p.shown&&!p.chosen));
  assert.deepEqual(errors,[]);assert.deepEqual(requests,[]);
  console.log(JSON.stringify({pages:result.pages,initial:evidence.initial.ids.length,replay:evidence.replay.ids.length,back:evidence.back.ids.length,prose:prose.kinds}));

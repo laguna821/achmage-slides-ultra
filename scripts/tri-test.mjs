@@ -28,10 +28,21 @@ const run=async (root,legacy)=>{
   for(const layout of ["B","C","D"])await compose(md,vault,{...settings,__tri6:{meaning:"A",layout}},{},{...opt,resolvedDocument:frozen});
   if(hash()!==before)throw Error("layout mutated an observation");
   let errors=0;
-  for(const [text,s] of [[md+"!",settings],[md,{...settings,__tri6:{meaning:"C",layout:"A"}}],[md,{...settings,externalImages:true}]]){
+  for(const [text,s] of [[md+"!",settings],[md,{...settings,__tri6:{meaning:"C",layout:"A"}}],[md,{...settings,headingDivider:[]}]]){
     try{await compose(text,vault,s,{},{...opt,resolvedDocument:frozen})}catch(e){if(e.message==="Incompatible source snapshot")errors++}
   }
   if(errors!==3)throw Error("invalid replay not rejected");
+  // The offline policy normalizes both external flags to false. Only a
+  // mode where the effective resource policy changes must reject replay.
+  const same=await compose(md,vault,{...settings,externalImages:true},{},{...opt,resolvedDocument:frozen});
+  if(effect(same)!==a||same.media.externalImages)throw Error("offline replay leaked a different policy");
+  let baseline;
+  const separate={...settings,semanticSelection:"baseline"};
+  await compose(md,vault,separate,{},{...opt,onResolved:r=>baseline=r});
+  let rejected=false;
+  try{await compose(md,vault,{...separate,externalImages:true},{},{...opt,resolvedDocument:baseline})}
+  catch(e){rejected=e.message==="Incompatible source snapshot"}
+  if(!rejected)throw Error("changed resource policy was not rejected");
   return a;
  },{md:fixture,legacy});
  assert.equal(requests.length+errors.length,0);

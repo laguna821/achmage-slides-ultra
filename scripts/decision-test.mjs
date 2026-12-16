@@ -80,10 +80,14 @@ for(const [event,state] of [["generated","selection"],["probed","measurement"],[
 }
 l.visible("wrong");assert.equal(l.report(0,6)[0].stage,"commit");
 l.visible(proof.sourceOccurrenceId);assert.equal(l.report(0,6)[0].stage,"visible");
-const linked=readingPolicy({...g,structure50:{tree,breaks:[2,3,4],charts:[
- {first:2,last:3,license:{...proof,labels:["A","B"]},reading:{kind:"prose"}}]}});
+const licensedSource={...g,structure50:{tree,breaks:[2,3,4],charts:[
+ {first:2,last:3,license:{...proof,labels:["A","B"]},reading:{kind:"prose"}}]}};
+const linked=readingPolicy(licensedSource);
 assert.deepEqual(linked.breaks,[]);
-assert(linked.admit(proof.sourceOccurrenceId));
+assert(!linked.admit(proof.sourceOccurrenceId),"A prose license cannot grant automatic display");
+const edited=readingPolicy(licensedSource,new Set([proof.sourceOccurrenceId]));
+assert(edited.admit(proof.sourceOccurrenceId));
+assert(!edited.admit("nonexistent"));
 assert(!linked.admit("nonexistent"));
 const grid=readingLedger({name:"Separate table",blocks:[{kind:"table",verifiedSeries:[proof]}]});
 assert.equal(grid.report(0,0)[0].kind,"table");
