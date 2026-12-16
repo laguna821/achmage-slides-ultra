@@ -110,6 +110,16 @@ check("a proven whole task beats a less expensive split but cannot purchase a vi
   assert.deepEqual(api.readPath([[a,{...whole,verdict:{status:"violation",risk:0}}],[tail]],[]),[a,tail]);
   assert.deepEqual(api.readPath([[a,{...whole,completesTask:false}],[tail]],[]),[a,tail]);
 });
+check("a wider proven page must not be split to earn credit for a smaller intact task",()=>{
+  const pass={status:"pass",risk:0};
+  const joined=one("all",{end:3,html:"overview",cost:8,verdict:pass});
+  const bonded=one("two",{end:2,html:"small",completesTask:true,cost:5,verdict:pass});
+  const orphan=one("last",{start:2,end:3,html:"orphan",cost:110,verdict:pass});
+  for(const row of [[joined,bonded],[bonded,joined]]){
+    assert.deepEqual(api.readPath([row,[],[orphan]],[]),[joined]);
+    assert.deepEqual(api.readPath([[{...joined,verdict:{status:"violation"}},bonded],[],[orphan]],[]),[bonded,orphan]);
+  }
+});
 check("hierarchy gets a fit probe before cosmetic sizes even when a local graphic is eligible",()=>{
   const whole=one("whole",{shape:"s51-tree-join",html:"join",end:4,benefit:2,
     intent:{...a.intent,hierarchy:{status:"resolved"}}});
