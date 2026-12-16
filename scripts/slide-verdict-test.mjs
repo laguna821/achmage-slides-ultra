@@ -342,6 +342,19 @@ check("a changed native suffix must be repriced after its prefix changes",()=>{
   assert.equal(receipts[0].route.pages,2);
   assert.deepEqual(policy.realize([latest],[]),[]);
 });
+check("a leading anonymous fragment cannot charge a second unknown for the same later obligation",()=>{
+  const unknown=(start,end)=>one("source",{start,end,verdict:{status:"unknown",risk:2,reasons:["unresolved-intent"]}});
+  let result;
+  const solve=rows=>{
+    api.readPath(rows,[],0,{requireReceipt:true,compact:true,obligations:[{id:"named",start:1,end:3,required:[1,2]}],
+      summary:s=>result=s});
+    return result;
+  };
+  const whole=solve([[unknown(0,3)],[],[]]),split=solve([[unknown(0,1)],[unknown(1,3)],[]]);
+  assert.equal(whole.unresolved,1);
+  assert.equal(split.unresolved,whole.unresolved);
+  assert.equal(split.pages,2);
+});
 check("partial receipt updates invalidate the unobserved active suffix",()=>{
   const rows=[[],[one("mid",{html:"M",start:1,end:2,benefit:130})],[]],receipts=[];
   const policy={keep:new Set(),obligations:[{id:"q",start:0,end:3,required:[0,2]}],

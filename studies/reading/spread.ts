@@ -124,8 +124,11 @@ export function readPath<T extends Profile>(lines:T[][],prior:string[],start=0,p
        // count as a measured sheet or prove that a split is avoidable.
        const joined=pending&&p.pending&&!policy.fences?.has(i);
        const mergeGeneric=generic&&p.generic&&!policy.fences?.has(i);
-       const anonymous=pending&&!affected.length&&(!joined||p.anonymous);
-       const replaceAnonymous=joined&&p.anonymous&&!!affected.length;
+       // An unresolved run has one temporary charge until an actual
+       // source obligation is found. Distinct measured pages stay distinct.
+       const continuing=joined||mergeGeneric;
+       const anonymous=(pending||generic)&&!affected.length&&(!continuing||p.anonymous);
+       const replaceAnonymous=continuing&&p.anonymous&&!!affected.length;
        const history=policy.resume?.at===i?policy.resume.prior.slice(-2):p.last;
        const last=joined?history:[...history,f].slice(-2);
        const split=new Set(p.split),doubt=new Set(p.doubt);
