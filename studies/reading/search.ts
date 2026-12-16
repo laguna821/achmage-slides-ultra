@@ -12,11 +12,15 @@ const distinct=(a:Choice[],key:(x:Choice)=>string|number)=>{
 };
 // The opportunity budget belongs to the start position. A large family of
 // point sizes must never crowd all other boundaries out of the search.
-export function selection(input:Choice[],rows?:Choice[][]){
+export function selection(input:Choice[],rows?:Choice[][],semantic=false){
   const ranked = distinct(input.slice().sort(priority),x=>x.end+"|"+x.html);
   const rights=rows?opportunities(ranked):[];
-  const bounded=[...new Set([...rights,...distinct(ranked,x=>x.end),...distinct(ranked,x=>x.shape),...ranked])].slice(0,64).sort(priority);
-  const probes=[...new Set([...rights,
+  // One representation per independently licensed occurrence before cosmetic repeats.
+  // The remaining probes retain the existing page-boundary and width coverage.
+  const protectedChoices=semantic?distinct(ranked.filter(x=>x.figure?.license?.ok),x=>
+    x.figure!.license!.sourceOccurrenceId).slice(0,3):[];
+  const bounded=[...new Set([...rights,...protectedChoices,...distinct(ranked,x=>x.end),...distinct(ranked,x=>x.shape),...ranked])].slice(0,64).sort(priority);
+  const probes=[...new Set([...rights,...protectedChoices,
     ...(rows?reserveProbes(bounded,rows):[]), ...bounded.slice(0,2), ...distinct(bounded,c=>c.end).slice(0,3),
     ...distinct(bounded,c=>c.shape).slice(0,3), ...bounded.slice().sort((a,b)=>a.end-b.end||priority(a,b)).slice(0,1),
     ...bounded
@@ -25,16 +29,18 @@ export function selection(input:Choice[],rows?:Choice[][]){
 }
 export type SurfaceCost={generated:number;shortlist:number;probes:number;rejected:number;carry:number;final:number;committed:number};
 export function allocate(rows:Choice[][],history:string[],probe:(html:string,start:number)=>number|undefined,
-  breaks:number[],coupled:number[],area:HTMLElement,density:string,receipts:SurfaceCost[]=[]){
+  breaks:number[],coupled:number[],area:HTMLElement,density:string,receipts:SurfaceCost[]=[],semantic=false,ledger?:import("./intent").ReadingLedger){
   const graph=rows.map((row,i)=>{
-    const {probes,considered,bounded}=selection(row,density==="dense"?rows:undefined);
+    const {probes,considered,bounded}=selection(row,density==="dense"?rows:undefined,semantic);
     const options:(Edge & {foot?:string;aligned?:boolean})[]=[];
     const receipt={generated:row.length,shortlist:considered,probes:0,rejected:0,carry:0,final:0,committed:0};
     receipts[i]=receipt;
     for(const c of density==="dense"?feedback(probes,bounded,()=>options.length):probes){
       receipt.probes++;
+      ledger?.count(c,"probed");
       const fill=probe(c.html,i);if(fill===undefined||!Number.isFinite(fill))continue;
       const live=geometry(area);if(!live)continue;
+      ledger?.count(c,"fit");
       const desired=density==="dense"?.53:density==="sparse"?.19:.38;
       const voidCost=Math.round(145*Math.max(0,desired-fill));
       const boundary=(coupled.includes(c.end)?86:0)-(breaks.includes(c.end)?8:0);

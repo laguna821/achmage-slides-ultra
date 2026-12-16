@@ -52,6 +52,7 @@ export const TYPOGRAPHIC_SCALES: Record<
 export interface AchmageSettings {
   /** Settings schema version for migrations */
   settingsVersion: number;
+  semanticSelection?: import("./v3/selection").SelectionMode;
   layoutEngine?: "v2" | "semantic" | "blocks";
   typographyMode?: "auto" | "fixed";
   density?: import("./v3/semantic").Density;
@@ -344,6 +345,17 @@ export class AchmageSettingTab extends PluginSettingTab {
             await save(true);
           }),
       );
+      if (s.layoutEngine !== "blocks") row(
+        kr ? "문서 해석과 조판" : "Document interpretation and layout",
+        kr ? "개발판 기본값은 D입니다. A로 돌아가도 원표와 직접 편집은 유지됩니다." : "D is the development default. A retains the source tables and edits.",
+      ).addDropdown(d => choices(d, kr
+        ? {baseline: "A · 5.1 기준", rules: "B · 전체 판단 기준", forms: "C · 소형 추이", combined: "D · 전체 판단과 소형 추이"}
+        : {baseline: "A · 5.1", rules: "B · Rules", forms: "C · Small multiples", combined: "D · Both"})
+        .setValue(s.semanticSelection ?? "combined")
+        .onChange(async value => {
+          s.semanticSelection = value === "rules" || value === "forms" || value === "combined" ? value : "baseline";
+          await save(true);
+        }));
       row(
         kr ? "글자 크기 조정" : "Type sizing",
         kr

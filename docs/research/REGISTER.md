@@ -149,6 +149,10 @@
 | R-142 | `same-page-reading-ceiling` | 현재 그림만 고쳤을 때 근거를 같이 보여 줄 수 있는 최대 관계 수 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-142.md) |
 | R-143 | `korean-line-break-choice` | 어절과 카드 높이를 언제 함께 결정해야 하는가 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-143.md) |
 | R-144 | `document-release-51` | 문서 조판과 원표 비교를 함께 제공하는 5.1.0 배포 | complete | 2026-12-16 | 2027-01-16 | [open](reports/R-144.md) |
+| R-145 | `infographic-catalog-adoption` | 공냥이 인포그래픽의 유형·조각·조합을 Ultra에 이식하는 범위 | complete | 2026-12-16 | 2027-01-16 | [open](reports/R-145.md) |
+| R-146 | `evidence-bound-visual-choice` | 원문을 보존하는 결정론적 도식 선택과 복합 화면 검증 | complete | 2026-12-16 | 2027-01-16 | [open](reports/R-146.md) |
+| R-147 | `layered-choice-and-entrance` | 문서 전체의 회피 조건과 도식별 재진입 재생 | complete | 2026-12-16 | 2027-01-16 | [open](reports/R-147.md) |
+| R-148 | `whole-slide-message-hierarchy` | 한 장의 중심 메시지와 조립 후 시각 위계 판정 | complete | 2026-12-16 | 2027-01-16 | [open](reports/R-148.md) |
 <!-- research-register:end -->
 
 자동 생성 구간은 직접 수정하지 않는다. 보고서 frontmatter를 수정한 뒤 `npm run research:sync`를 실행한다.

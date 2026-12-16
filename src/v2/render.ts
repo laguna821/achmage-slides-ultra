@@ -75,7 +75,7 @@ export async function compose(
   Object.assign(s,{__doc50:variant(s)});
   const snapshot=options.resolvedDocument;
   const isolated=!!(snapshot||options.onResolved);
-  const parseKey=isolated?JSON.stringify([(s as {__section51?:boolean}).__section51,(s as {__cues51?:boolean}).__cues51,variant(s),meaningArm(s),controlReading(s),s.layoutEngine,s.headingDivider,
+  const parseKey=isolated?JSON.stringify([(s as {__section51?:boolean}).__section51,(s as {__cues51?:boolean}).__cues51,variant(s),meaningArm(s),controlReading(s),s.layoutEngine,s.semanticSelection,s.headingDivider,
     s.externalImages!==false,path,options.title,options.titleOrigin]):"";
   if(snapshot&&!snapshot.matches(markdown,vault,parseKey))throw Error("Incompatible source snapshot");
   if (s.layoutEngine !== "v2") d.css += semanticCss + atlasCss;

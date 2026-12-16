@@ -1,3 +1,4 @@
+import { facetSafe } from "./selection";
 import { escape } from "../v2/source";
 import { axisTicks, markLabel, represented, seriesMeasures, timeAxis } from "./domain";
 import {
@@ -186,6 +187,7 @@ export function paintChart(
   labels?: string[],
   preserveSource = false,
   boardPrimary?: "bullet",
+  facets = false,
 ) {
   const { head, rows, cols: c, numbers: num, unit, metrics, observations } = p;
   if (observations && !seriesMeasures(p, k, edit.kind === k, boardPrimary)) return "";
@@ -287,7 +289,36 @@ export function paintChart(
     const f = range(xs, zero);
     return (x: number) => 360 - f(x) * 310;
   };
-  if (k === "timeline") {
+  if (facets && k === "line" && observations) {
+    if (!facetSafe(p)) return "";
+    const { series, per, times, offsets } = observations;
+    const lo = Math.min(...values), top = Math.max(...values), span = top-lo;
+    const panels = Math.ceil(series.length/2), height = 420/panels;
+    if (!Number.isFinite(span) || span <= 0) return "";
+    for (let j=0; j<series.length; j++) {
+      const [group, ids] = series[j], heading = caption(group,ids);
+      if (Array.from(heading).length>15) return "";
+      const left = j%2*400+84, right = j%2*400+380, y0 = Math.floor(j/2)*height+38;
+      const y1 = (Math.floor(j/2)+1)*height-30;
+      const x = (i:number) => left + (right-left)*offsets[i];
+      const y = (v:number) => y1-(v-lo)/span*(y1-y0);
+      out += '<g data-series-panel="'+j+'" data-domain="'+lo+','+top+'">' +
+        txt(left,y0-13,heading,"start",19,key) +
+        txt(left-9,y0+5,String(top),"end",16) + txt(left-9,y1+5,String(lo),"end",16) +
+        txt(left,y1+23,times[0],"start",16) + txt(right,y1+23,times[times.length-1],"end",16) +
+        seg(left,y0,right,y0,line,1.6) + seg(left,y1,right,y1,line,1.6);
+      if (lo<0 && top>0) out+=seg(left,y(0),right,y(0),ink,1);
+      for (let h=1; h<per.length; h++)
+        out+=seg(x(h-1),y(val(per[h-1][j])),x(h),y(val(per[h][j])),key,3)
+          .replace("<path ",'<path data-trace-start="'+offsets[h-1]+'" data-trace-end="'+offsets[h]+'" ');
+      for (let h=0; h<per.length; h++) {
+        const i=per[h][j], px=x(h), py=y(val(i));
+        out+=mark(i,dot(px,py,5,edit.focus===i?a:key),px,py,"cross",
+          [heading,at(i),raw(i)].join(" · "),group).replace("<g ",'<g data-trace-time="'+offsets[h]+'" ');
+      }
+      out+="</g>";
+    }
+  } else if (k === "timeline") {
     const starts = all.map((i) => dateKey(rows[i][c.start!])),
       ends = all.map((i) => dateKey(rows[i][c.end!])),
       x = range([...starts, ...ends]),
@@ -1682,10 +1713,10 @@ export function paintChart(
     ? k === "bullet" ? c.target : k === "slope" || k === "dumbbell" ? c.before : undefined
     : undefined;
   const companion = k === "bullet" ? c.target : k === "skyline" ? c.total : undefined;
-  const title = chartNames[k] + " · " + measure(v, shared) +
+  const title = (facets ? "동일 축 소형 추이" : chartNames[k]) + " · " + measure(v, shared) +
     (observations && companion != null ? " · " + measure(companion) : "");
   return (
-    '<figure class="chart viz" data-viz="ztd:' +
+    '<figure class="chart viz" ' + (facets ? 'data-variant="small-multiples" ' : '') + 'data-viz="ztd:' +
     k +
     '" tabindex="0" aria-label="' +
     escape(title) +

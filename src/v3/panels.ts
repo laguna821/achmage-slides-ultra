@@ -1,3 +1,4 @@
+import { chooseVisuals, type SelectionMode, type Option } from "./selection";
 import { place } from "./geography";
 import { seriesNames } from "./domain";
 import type { DiagramSpec } from "../v2/atlas";
@@ -123,6 +124,7 @@ export async function prepareCharts(
   page: number,
   density: Density,
   legacy = false,
+  mode: SelectionMode = "baseline",
 ) {
   const head = b.head.map(plain),
     rows = b.rows.map((r) => r.map(plain));
@@ -216,6 +218,14 @@ export async function prepareCharts(
     why.push("집계와 개별 관측을 분리해 원표 유지");
   const intent = gridIntent(licensed, patch, count);
   const specialist = intent === "source" && !licensed?.length && !b.tableProtected;
+  const selection = !legacy && mode !== "baseline" && p && !b.tableProtected && !entry.hidden &&
+    !summary && !Object.keys(patch).length && (intent==="native" || specialist)
+    ? chooseVisuals(p,valid,context,mode) : undefined;
+  const ordered: Option[] = selection?.ordered ?? valid;
+  const rejected = (option:Option, reason:string) => {
+    if(selection)selection.rejected.push({kind:option.kind,reason,instead:[]});
+  };
+  const alternates: {html:string;reason:string}[] = [];
   const certified: License[] = [];
   if (!entry.hidden && !summary && licensed && intent === "verified") {
     // Commit the complete set or none of it. Every panel shares one editor
@@ -251,48 +261,69 @@ export async function prepareCharts(
       (!p.observations || seriesNames(p.observations, chartLabels)) &&
       (!patch.kind || valid.some((z) => z.kind === patch.kind))
     ) {
-      for (const option of valid.slice(0, 64)) {
+      let primaryTask: string | undefined;
+      for (const option of ordered.slice(0, 64)) {
+        const alternate = !!selection && primaryTask===option.task && !board && alternates.length<2;
+        if (!alternate && (board?.candidates ?? candidates).length>=count) continue;
         if (
           (patch.kind && option.kind !== patch.kind) ||
-          tasks.has(option.task) ||
-          (specialist && !typedChannel(p, option.kind, chartLabels, board?.primary))
-        )
-          continue;
-        if (!patch.kind && candidates.length && option.score < 86) continue;
+          (tasks.has(option.task) && !alternate) ||
+          (specialist && !typedChannel(p, option.kind, chartLabels, board?.primary) &&
+            !(selection?.question==="direction" && (mode==="rules"||mode==="combined") &&
+              option.kind==="slope" && p.cols.before!=null && p.cols.value!=null &&
+              p.unit[p.cols.before]===p.unit[p.cols.value] && rows.length<=6 &&
+              typedChannel(p,"dumbbell",chartLabels)))
+        ) { rejected(option,"channel-or-owner"); continue; }
+        if (!alternate && !patch.kind && candidates.length && option.score < 86) { rejected(option,"secondary-evidence"); continue; }
         const simple =
           option.kind === "bar" &&
           originalBar &&
           !patch.kind &&
           patch.focus == null &&
           !patch.channels;
-        const html = simple
+        let html = simple
           ? standard()
-          : paintChart(p, option.kind, id, patch, chartLabels, specialist, board?.primary).replace(
+          : paintChart(p, option.kind, id, patch, chartLabels, specialist, board?.primary, option.facets).replace(
               "<figure ",
               "<figure" + tag + " ",
             );
-        if (!html || /(?:NaN|Infinity)(?:[, "])/.test(html) || html.length > 1700000)
-          continue;
+        if (!html || /(?:NaN|Infinity)(?:[, "])/.test(html) || html.length > 1700000) { rejected(option,"encoding-failed"); continue; }
+        const reason = chartNames[option.kind] + " · " + option.reason;
+        if (selection) {
+          html = html.replace("<figure ", '<figure data-selection="'+mode+'" data-channel="'+option.kind+'" ');
+          if (alternate) {
+            alternates.push({html,reason});
+            continue;
+          }
+          primaryTask ??= option.task;
+          if (option.facets) {
+            const line = paintChart(p, option.kind, id, patch, chartLabels, specialist, board?.primary);
+            if (line && line.length<=1700000 && !/(?:NaN|Infinity)(?:[, "])/.test(line))
+              alternates.push({html:line.replace("<figure ", "<figure"+tag+' data-selection="'+mode+'" data-channel="line" '),reason:"공통 시간축 · 선형 대안"});
+          }
+        }
         const views = board ?? { candidates, why };
         views.candidates.push(html);
-        views.why.push(chartNames[option.kind] + " · " + option.reason);
+        views.why.push(reason);
         tasks.add(option.task);
-        if (views.candidates.length === count) break;
+        if (views.candidates.length === count && (!selection || board)) break;
         // The measured board takes a prefix alongside the original table.
         // Keep its extra views out of every standalone and split-page path.
         if (p.observations && !patch.kind && !patch.channels &&
-            candidates.length === 1 && option.kind === "bullet")
+            candidates.length === 1 && count>1 && option.kind === "bullet")
           board = { primary: option.kind, candidates: [...candidates], why: [...why] };
       }
     }
-    if (!specialist && !candidates.length && originalBar && !patch.kind && !patch.channels) {
+    if (!specialist && !candidates.length && originalBar && !patch.kind && !patch.channels && (!selection || ordered.some(o=>o.kind==="bar"))) {
       candidates.push(standard());
       why.push("2열 수치 표 · 원표와 막대");
     }
   }
   if (licensed && !candidates.length && !entry.hidden && !summary && !Object.keys(patch).length)
     why.push("원표에 조건과 값을 함께 보존");
-  return { certified, entry, tag, candidates, why, board, summary, considered: p?.candidates.length ?? 0 };
+  if (selection?.rejected.length) why.push("제외 · " + selection.rejected.map(x=>x.kind+" ("+x.reason+")").join(", "));
+  const witness = p && candidates.some(html=>html.includes('data-variant="small-multiples"')) ? {id,profile:p} : undefined;
+  return { selection, witness, alternates, certified, entry, tag, candidates, why, board, summary, considered: p?.candidates.length ?? 0 };
 }
 export function panelHtml(charts: string[]) {
   return charts.length === 1
