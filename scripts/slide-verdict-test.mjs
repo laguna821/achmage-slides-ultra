@@ -228,6 +228,7 @@ async function browserChecks(){
       assert.equal(snapshot.staticTrace.rows,21);
       assert.equal(snapshot.staticTrace.race,false);
       assert(!snapshot.staticTrace.reasons.includes("veto:72"));
+      assert(!snapshot.staticTrace.reasons.includes("peer-missing"));
     });
     check("manual edits refresh their own evidence and leave the cached source intact",()=>{
       assert(snapshot.edited.pages[0].edited);

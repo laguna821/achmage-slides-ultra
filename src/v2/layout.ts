@@ -545,9 +545,11 @@ export async function paginate(
         const slices=Array.from(listSlices.values()).filter(s=>s.block>=first&&s.block<end);
         return slices.length?slideIntent(original,first,end,slices):reader!.intent(first,end);
       }
-      function listRange(from:number,n:number){
+      function listRange(from:number,n:number,columns?:number[]){
         const b=original.blocks[activeBlock];
         if(reader&&b?.kind==="list"&&(from>0||n<b.items.length))listSlices.set(activeBlock,{block:activeBlock,from,to:from+n});
+        if(reader&&b?.kind==="table"&&columns&&(from>0||n<b.rows.length||columns.length<b.head.length))
+          listSlices.set(activeBlock,{block:activeBlock,from,to:from+n,columns:[...columns]});
       }
       const companions = new Map<number, number>();
       const ledger52:import("../../studies/reading/search").SurfaceCost[]=[];
@@ -1109,6 +1111,7 @@ export async function paginate(
         atom: (i: number) => string,
         keep = false,
         listOffset?:number,
+        columns?:number[],
       ) {
         if (recovery) recovery.split = true;
         let at = 0;
@@ -1141,7 +1144,7 @@ export async function paginate(
             n--;
           if (!n) {
             const first = atom(at);
-            if(listOffset!==undefined)listRange(at+listOffset,1);
+            if(listOffset!==undefined)listRange(at+listOffset,1,columns);
             if (trial(pending + first)) commit(pending + first, kind);
             else split(pending + first, kind);
             pending = "";
@@ -1149,7 +1152,7 @@ export async function paginate(
             continue;
           }
           const html = pending + make(at, n);
-          if(listOffset!==undefined)listRange(at+listOffset,n);
+          if(listOffset!==undefined)listRange(at+listOffset,n,columns);
           pending = "";
           at += n;
           if (keep && at === total) held = html;
@@ -2061,6 +2064,7 @@ export async function paginate(
                 )
                 .join("") +
               "</div>",
+            false,0,cols,
           );
         }
         if (graph) {

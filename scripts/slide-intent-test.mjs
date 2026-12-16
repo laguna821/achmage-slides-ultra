@@ -99,6 +99,14 @@ test("native continuations compare only the owned source rows without changing t
  assert.notEqual(first.key,second.key);assert.equal(read(g).peers.length,4);
  assert.equal(api.slideIntent(g,0,1,[{block:0,from:1,to:5}]).status,"unknown");
 });
+test("a page of a divided table never recomputes the winner from incomplete rows",()=>{
+ const g=group("마지막 달에 감소한 지역은 어디인가",[longTable()]);
+ const partial=api.slideIntent(g,0,1,[{block:0,from:0,to:6,columns:[0,1,2]}]);
+ assert.equal(partial.status,"unknown");
+ assert(partial.reasons.includes("continued-table"));
+ assert.deepEqual(partial.primary,read(g).primary);
+ assert.equal(api.slideIntent(g,0,1,[{block:0,from:0,to:6,columns:[1,5]}]).status,"unknown");
+});
 test("a condition after a table needs a proven owner before choosing a focus",()=>{
  const r=read(group("지역별 신청 추이",[longTable(),flow("단, 긴급 접수는 제외한다.")]));
  assert.equal(r.status,"unknown");assert(r.reasons.includes("unattached-qualification"));

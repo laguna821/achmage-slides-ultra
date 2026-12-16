@@ -105,7 +105,7 @@ type TableTask={
   table:number; column?:number; columns?:number[]; rows:number[][]; periods?:string[];
   unit:string; operation:"compare"|"increase"|"decrease"|"trend";
 };
-export type SourceSlice={block:number;from:number;to:number};
+export type SourceSlice={block:number;from:number;to:number;columns?:number[]};
 export interface SlideIntent {
   slices?:SourceSlice[];
   key:string;
@@ -465,13 +465,19 @@ function reading(g:DocumentGroup,rows:Located[],intent:SlideIntent,title:string)
 
 export function slideIntent(g:DocumentGroup,start:number,end:number,slices:readonly SourceSlice[]=[]):SlideIntent {
   let valid=Number.isInteger(start)&&Number.isInteger(end)&&start>=0&&end>=start&&end<=g.blocks.length;
+  let continuedTable=false;
   if(valid&&slices.length){
     const blocks=g.blocks.slice(),seen=new Set<number>();
-    for(const {block,from,to} of slices){
+    for(const {block,from,to,columns} of slices){
       const b=blocks[block];
-      if(![block,from,to].every(Number.isInteger)||block<start||block>=end||seen.has(block)||b.kind!=="list"||
-         from<0||to<=from||to>b.items.length){valid=false;break}
+      if(![block,from,to].every(Number.isInteger)||block<start||block>=end||seen.has(block)||from<0||to<=from){valid=false;break}
       seen.add(block);
+      if(b.kind==="table"){
+        if(to>b.rows.length||!columns?.length||columns.some((c,i)=>!Number.isInteger(c)||c<0||c>=b.head.length||i>0&&c<=columns[i-1])){valid=false;break}
+        continuedTable ||= from>0||to<b.rows.length||columns.length<b.head.length;
+        continue;
+      }
+      if(b.kind!=="list"||columns||to>b.items.length){valid=false;break}
       blocks[block]={...b,items:b.items.slice(from,to),start:b.start===null?null:b.start+from};
     }
     g={...g,blocks};
@@ -489,6 +495,7 @@ export function slideIntent(g:DocumentGroup,start:number,end:number,slices:reado
   if(valid){
     if(slices.length)intent.slices=slices.map(s=>({...s}));
     reading(g,rows,intent,title);
+    if(continuedTable&&intent.status==="resolved")unknown(intent,"continued-table");
     if(intent.status==="resolved"){
       for(const r of rows){
         if(r.role!=="evidence"&&r.role!=="example"||r.parent<start||r.voice!=="author")continue;
