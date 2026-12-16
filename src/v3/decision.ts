@@ -207,7 +207,7 @@ type Box=Pick<DOMRect,"left"|"top"|"width"|"height">;
 type Point=[number,number];
 type PairWitness={profile:DataProfile;pair?:{row:number};facts?:Facts};
 type Side={heading:string;rows:{
-  name:string;cell:string;x:number;y:number;width:number;height:number;emphasized:boolean;visible:boolean
+  name:string;cell:string;x:number;y:number;width:number;height:number;emphasized:boolean;visible:boolean;aligned?:boolean
 }[]};
 
 export function compareSides(sides:readonly Side[],proof?:PairWitness):string[] {
@@ -228,7 +228,7 @@ export function compareSides(sides:readonly Side[],proof?:PairWitness):string[] 
       if(!r.visible||r.height<=0||![r.x,r.y,r.width,r.height].every(Number.isFinite))issues.add("recipe:hidden");
       if(!cell||cell.n<0||!r.name||r.name!==a.rows[i].name||
         p&&(field==null||name==null||r.cell!==p.rows[i]?.[field]||r.name!==p.rows[i]?.[name]))issues.add("recipe:source");
-      if(Math.abs(r.x-side.rows[0].x)>.5||Math.abs(r.y-a.rows[i].y)>.5||
+      if(r.aligned===false||Math.abs(r.x-side.rows[0].x)>.5||Math.abs(r.y-a.rows[i].y)>.5||
          i>0&&r.y<=side.rows[i-1].y||a.rows[i].x+a.rows[i].width>=b.rows[i].x)issues.add("recipe:alignment");
       if(cell)bars.push({value:cell.n,width:r.width});
     }
@@ -251,15 +251,19 @@ function sidesOf(figure:HTMLElement):Side[] {
     if(viewport&&(rect.top<viewport.top-1||rect.left<viewport.left-1||rect.bottom>viewport.bottom+1||rect.right>viewport.right+1))return false;
     return true;
   }
-  return Array.from(figure.querySelectorAll<SVGGElement>("[data-compare-side]"),side=>{
+  return Array.from(figure.querySelectorAll<SVGGElement>("[data-compare-side]"),(side,k)=>{
     const heading=side.querySelector("text"), visible=shown(figure)&&shown(side)&&shown(heading);
     const rows=Array.from(side.querySelectorAll<SVGGElement>("[data-vm]"),row=>{
       const [label,value]=Array.from(row.querySelectorAll("text")),bar=row.querySelector("rect");
-      const rect=bar?.getBoundingClientRect();
+      const rect=bar?.getBoundingClientRect(),left=label?.getBoundingClientRect(),right=value?.getBoundingClientRect();
+      const viewport=side.closest("svg")?.getBoundingClientRect();
+      const aligned=!!(rect&&left&&right&&viewport&&left.right<=rect.left+1&&right.left>=rect.right-1&&
+        left.left>=viewport.left+viewport.width*k/2-1&&right.right<=viewport.left+viewport.width*(k+1)/2+1&&
+        [left,right].every(t=>Math.abs(t.top+t.height/2-rect.top-rect.height/2)<=rect.height/2));
       const bold=(el:Element)=>!!el&&!!view&&Number(view.getComputedStyle(el).fontWeight)>700;
       return {name:label?.textContent??"",cell:value?.textContent??"",
         x:rect?.left??NaN,y:rect?.top??NaN,width:rect?.width??NaN,height:rect?.height??NaN,
-        visible:visible&&shown(row)&&shown(bar)&&shown(label)&&shown(value),
+        aligned,visible:visible&&shown(row)&&shown(bar)&&shown(label)&&shown(value),
         emphasized:bold(label)&&bold(value)};
     });
     return {heading:heading?.textContent??"",rows};

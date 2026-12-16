@@ -364,6 +364,7 @@ function reading(g:DocumentGroup,rows:Located[],intent:SlideIntent,title:string)
           block.rows.some(row=>row.length>=2&&row.every(c=>plain(c)&&preceding.text.includes(plain(c))))?
           preceding:before;
         if(fact.text)intent.links!.push({from:anchor(fact.text),to});
+        else unknown(intent,"unattached-qualification");
       }
     }
     if(!["decision","question","claim"].includes(r.role))continue;

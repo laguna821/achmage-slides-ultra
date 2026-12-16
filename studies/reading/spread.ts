@@ -1,5 +1,4 @@
 import type {Edge} from "../document/planner";
-import {unknownRisk} from "./slide-verdict";
 
 // Track the principal reading direction of actual ink-bearing siblings.
 // A change in colour, a CSS class or a 2px nudge is not a new composition.
@@ -53,7 +52,7 @@ type Profile=Edge & {foot?:string;aligned?:boolean};
 type Path<T>={cost:number;broken:number;unresolved:number;risk:number;last:string[];from?:Path<T>;edge?:T};
 const cmp=(a:string,b:string)=>a===b?0:a<b?-1:1;
 function order<T>(a:Path<T>,b:Path<T>){
- return a.broken-b.broken||a.risk-b.risk||a.cost-b.cost||a.unresolved-b.unresolved;
+ return a.broken-b.broken||a.unresolved-b.unresolved||a.risk-b.risk||a.cost-b.cost;
 }
 export function readPath<T extends Profile>(lines:T[][],prior:string[],start=0){
  const paths=Array.from({length:lines.length+1},()=>new Map<string,Path<T>>());
@@ -61,6 +60,7 @@ export function readPath<T extends Profile>(lines:T[][],prior:string[],start=0){
  for(let i=start;i<lines.length;i++){
    const ordered=lines[i].slice().sort((a,b)=>a.cost-b.cost||b.end-a.end||cmp(a.shape,b.shape)||cmp(a.foot??"",b.foot??"")||
      cmp(a.intent?.key??"",b.intent?.key??"")||cmp(a.html??"",b.html??""));
+   const provenEnds=new Set(ordered.filter(e=>e.verdict?.status==="pass"&&!e.breaksObligation).map(e=>e.end));
    for(const p of paths[i].values())for(const e of ordered){
      if(e.start!==i||e.end<=i||e.end>lines.length||!Number.isFinite(e.cost)||e.verdict?.status==="violation")continue;
      const f=e.foot??"";
@@ -69,11 +69,16 @@ export function readPath<T extends Profile>(lines:T[][],prior:string[],start=0){
      const priorIntent=p.edge?.intent;
      const repeated=!!priorIntent&&!!e.intent&&priorIntent.purpose===e.intent.purpose&&
        priorIntent.primary.length>0&&priorIntent.primary.every(t=>e.intent!.primary.includes(t));
+     const review=e.verdict;
+     const uncertainty=review?.status==="unknown";
+     const generic=uncertainty&&review.reasons?.length===1&&review.reasons[0]==="unresolved-intent";
+     const deferred=uncertainty&&review.reasons?.[0]==="native-pending";
+     const unverified=uncertainty&&(!(generic||deferred)||provenEnds.has(e.end));
      const candidate:Path<T>={
        from:p,last,edge:e,
        broken:p.broken+Number(!!e.breaksObligation),
-       unresolved:p.unresolved+(e.verdict?.status==="unknown"?e.end-i:0),
-       risk:p.risk+(e.verdict?.status==="unknown"?Math.max(0,e.verdict.risk-unknownRisk-1):e.verdict?.risk??0),
+       unresolved:p.unresolved+Number(unverified),
+       risk:p.risk+(generic||deferred?0:review?.risk??0),
        cost:p.cost+e.cost+matchCost(p.last,f,!!e.aligned)+(repeated&&!e.aligned?12:0)
      };
      const dest=paths[e.end],current=dest.get(key);

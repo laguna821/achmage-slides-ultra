@@ -6,6 +6,7 @@ import {onScale,type Scale} from "../../studies/reading/band";
 import {panels} from "../../studies/reading/excerpt";
 import {transform} from "../../studies/reading/transaction";
 import {authorize,gridReceipt,permit,receipt} from "../../studies/reading/rights";
+import {measuredDecisions} from "../v3/decision";
 import {assessSlide,finalReview,type PageReview} from "../../studies/reading/review";
 import {chartQuestion,slideIntent} from "../../studies/reading/slide-intent";
 import {allocate as search,type ReviewSearch} from "../../studies/reading/search";
@@ -511,6 +512,9 @@ export async function paginate(
           area.replaceChildren(...Array.from(fragment(doc, html).childNodes));
         latestTrial = html;
         fits = inBounds(area)&&(!tracing||!html.includes('data-variant="small-multiples"')||facetReceipt(area,facetProofs))&&(!copies||!html.includes("data-pair-id=")||copies.trial(area))&&(!html.includes("data-grid-series=")||gridReceipt(area,gridProofs));
+        if(fits&&reader&&(html.includes("data-viz=")||html.includes("data-variant="))&&!manualFigure(area)){
+          fits=!measuredDecisions(area,staticOutput,facetProofs).reasons.some(reason=>/^(recipe|veto):/.test(reason));
+        }
         if(reader&&pairedSources.size&&html.includes('data-variant="before-after-two-up"')){
           for(const f of Array.from(area.querySelectorAll<HTMLElement>('figure[data-variant="before-after-two-up"]'))){
             const pair=pairedSources.get(f.dataset.figure??"");
@@ -605,13 +609,13 @@ export async function paginate(
           throw new Error(
             "Slide " + (pages.length + 1) + " failed the final bounds check.",
           );
-        if(reader&&canSize&&area.querySelector("table")&&area.querySelector("figure[data-variant]")&&!manualFigure(area)){
+        if(reader&&canSize&&area.querySelector("table")&&area.querySelector("figure.chart")&&!manualFigure(area)){
           const intent=reader.intent(Math.max(0,firstBlock),Math.min(original.blocks.length,last+1));
           const candidate=assessSlide(intent,area,facetProofs,staticOutput);
           if(candidate.status==="violation"&&candidate.repair==="representation"){
             const copy=area.cloneNode(true) as HTMLElement;
             const tables=Array.from(copy.querySelectorAll<HTMLElement>("table[data-figure],[data-figure]:has(table)"));
-            for(const f of Array.from(copy.querySelectorAll<HTMLElement>("figure[data-variant][data-figure]"))){
+            for(const f of Array.from(copy.querySelectorAll<HTMLElement>("figure.chart[data-figure]"))){
               if(tables.some(t=>t.dataset.figure===f.dataset.figure))f.remove();
             }
             for(const empty of Array.from(copy.querySelectorAll(".viz-grid:empty,.atlas-stack:empty")))empty.remove();
@@ -1716,7 +1720,7 @@ export async function paginate(
                     stack(other) +
                     "</article>";
                   if (!trial(html)) continue;
-                  if(reader&&!manualFigure(area)&&area.querySelector("figure[data-variant]")&&
+                  if(reader&&!manualFigure(area)&&area.querySelector("figure.chart")&&
                      assessSlide(reader.intent(firstBlock,Math.min(original.blocks.length,activeBlock+1)),area,facetProofs,staticOutput).status==="violation")continue;
                   const stacks = Array.from(
                     area.querySelectorAll<HTMLElement>(".atlas-stack"),

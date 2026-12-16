@@ -69,10 +69,17 @@ check("unresolved source is not a reason to give up a measured sibling family",(
   const path=api.allocate([[family],[]],[],()=>.68,[],[1],area,"dense",[],true,undefined,hooks);
   assert.equal(path[0].html,"family");
 });
+check("equally scoped unverifiable evidence never wins on price",()=>{
+  const safe=one("main",{cost:100,verdict:{status:"pass",risk:0,reasons:[]}});
+  for(const reason of ["primary-unobserved","evidence-owner-ambiguous","native-pending","anchor-ambiguous"]){
+    const weak=one("main",{cost:99,verdict:{status:"unknown",risk:reason==="native-pending"?0:11,reasons:[reason]}});
+    assert.equal(api.readPath([[weak,safe]],[])[0],safe,reason);
+  }
+});
 check("a fully measured fragment cannot displace its larger safe context just by being resolved",()=>{
-  const whole=one("group",{end:2,cost:10,verdict:{status:"unknown",risk:11}});
+  const whole=one("group",{end:2,cost:10,verdict:{status:"unknown",risk:11,reasons:["unresolved-intent"]}});
   const fragment=one("title",{cost:135,verdict:{status:"pass",risk:0}});
-  const tail=one("tail",{start:1,end:2,cost:135,verdict:{status:"unknown",risk:11}});
+  const tail=one("tail",{start:1,end:2,cost:135,verdict:{status:"unknown",risk:11,reasons:["unresolved-intent"]}});
   assert.deepEqual(api.readPath([[fragment,whole],[tail]],[]),[whole]);
 });
 check("reopening the affected suffix never remeasures rejected surfaces",()=>{
@@ -99,7 +106,7 @@ async function browserChecks(){
   try{
     const {runVisibleStructureProbes}=await import("./visible-structure-test.mjs");
     const kit=await build({stdin:{resolveDir:process.cwd(),contents:
-      'export * from "./studies/reading/slide-verdict";export * from "./studies/section/visible-structure";'},
+      'export * from "./studies/reading/slide-verdict";export * from "./studies/section/visible-structure";export {measuredDecisions} from "./src/v3/decision";'},
       bundle:true,write:false,globalName:"surfaceProbeApi"});
     await page.addScriptTag({content:kit.outputFiles[0].text});
     const probes=await page.evaluate(runVisibleStructureProbes);
@@ -149,7 +156,25 @@ async function browserChecks(){
       const shifted=firstSections.replace("설명.","처음 문단의 길이를 바꾼다.");
       const resumed=await render(shifted);
       const fresh=await render(shifted,{cacheLayouts:false});
-      return {results,cold,warm,changed,off,dual,conflicts,tied,paint,font,paintControl,fontControl,scoped,edited,restored,region,pairedProof,resumed,fresh};
+      const host=document.createElement("section");
+      host.style.cssText="width:1800px;background:white;color:black;position:absolute;top:0;left:0";
+      document.body.append(host);
+      const original=await compose("## Which category had the largest increase from before to after?\n\n"+pair,{}, {...defaults,semanticSelection:"combined",density:"sparse",externalImages:false,cacheLayouts:false},{},options);
+      host.innerHTML="<style>"+original.preview.css+"</style>"+original.preview.pages[0].html;
+      const marks=[...host.querySelectorAll("[data-compare-side]")][0].querySelectorAll("[data-vm]");
+      const numericText=[marks[0],marks[1]].map(row=>row.querySelectorAll("text")[1]);
+      const inspect=()=>surfaceProbeApi.measuredDecisions(host,false).reasons;
+      const validPair=inspect();
+      const dy=numericText.map(t=>t.getBoundingClientRect().top);
+      numericText.forEach((t,i)=>t.style.transform="translateY("+((dy[1-i]-dy[i])/t.getScreenCTM().d)+"px)");
+      const badPair=inspect();
+      host.remove();
+      const races=Array.from({length:7},(_,i)=>["2026-01","2026-02","2026-03"].map((m,j)=>["R"+(i+1),m,String((i*5+j*3)%36+10)])).flat();
+      const contest="## 지역별 순위\n\n"+["항목|월|전환율(%)","---|---|---",...races.map(r=>r.join("|"))].map(r=>"|"+r+"|").join("\n");
+      const film=await compose(contest,{}, {...defaults,semanticSelection:"combined",density:"sparse",cacheLayouts:false,externalImages:false},{},{captureVideoArtifact:true,sourcePath:"Static.md"});
+      const staticTrace={race:film.html.includes('data-viz="ztd:barRace"'),rows:film.preview.pages.reduce((n,p)=>n+new DOMParser().parseFromString(p.html,"text/html").querySelectorAll("tbody tr").length,0),
+        reasons:film.slideReviews.flatMap(r=>r.reasons),choices:film.preview.pages.flatMap(p=>p.selectionTrace?.flatMap(t=>t.choices)??[])};
+      return {validPair,badPair,staticTrace,results,cold,warm,changed,off,dual,conflicts,tied,paint,font,paintControl,fontControl,scoped,edited,restored,region,pairedProof,resumed,fresh};
     },{grid,pair:table(["Name","Before","After"],[["North","50","57"],["Central","65","93"],["South","80","73"]])});
     fs.writeFileSync(path.join(out,"page-reviews.json"),JSON.stringify(snapshot,null,2));
     check("a real composed page carries its independent final verdict",()=>{
@@ -178,6 +203,15 @@ async function browserChecks(){
     });
     check("an approved pair is visible at the final width with a measured scale",()=>{
       assert(snapshot.dual.pages.some(p=>p.recipe==="before-after-two-up"&&p.review?.status==="pass"));
+    });
+    check("a bar must keep its own visible number when only positions change",()=>{
+      assert.deepEqual(snapshot.validPair,[]);
+      assert(snapshot.badPair.includes("recipe:alignment"));
+    });
+    check("a static veto governs standalone and joined automatic comparison output",()=>{
+      assert.equal(snapshot.staticTrace.rows,21);
+      assert.equal(snapshot.staticTrace.race,false);
+      assert(!snapshot.staticTrace.reasons.includes("veto:72"));
     });
     check("manual edits refresh their own evidence and leave the cached source intact",()=>{
       assert(snapshot.edited.pages[0].edited);

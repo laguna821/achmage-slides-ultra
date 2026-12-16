@@ -3,7 +3,6 @@ import type {Box,Point,VisibleStructure,VisibleText} from "../section/visible-st
 import {observedPlots} from "../section/visible-structure";
 import {visibleName} from "./visible-name";
 
-export const unknownRisk=10;
 export interface SlideVerdict {
   status:"pass"|"violation"|"unknown"|"protected";
   reasons:string[];
@@ -199,13 +198,16 @@ export function slideVerdict(intent:SlideIntent,visible:VisibleStructure):SlideV
     }
   }
   function result():SlideVerdict {
-    const risk=issues.size+Math.min(9,metrics.supportRisk)+(status==="violation"?100:status==="unknown"?unknownRisk:0);
+    const risk=issues.size+Math.min(9,metrics.supportRisk)+(status==="violation"?100:status==="unknown"?10:0);
     return {status,reasons:Array.from(issues),risk,repair,metrics};
   }
   if(intent.status!=="resolved"){
     if(intent.status==="protected")flag("protected-source","preserve","protected");
     else if(intent.status==="conflict")flag("conflicting-purposes","boundary","violation");
-    else flag("unresolved-intent","source");
+    else {
+      flag("unresolved-intent","source");
+      if(intent.reasons?.includes("unattached-qualification"))flag("anchor-ambiguous","source");
+    }
     return result();
   }
   if(!visible.items.length||visible.width<=0||visible.height<=0){
@@ -258,7 +260,7 @@ export function slideVerdict(intent:SlideIntent,visible:VisibleStructure):SlideV
     const targets=owners?.length?owners:focus.concat(intent.evidence??[]);
     const anchors=Array.from(new Set(targets.flatMap(read)));
     if(notes.length!==1||anchors.length!==1){
-      if(owners?.length||targets.length===1)flag("anchor-ambiguous","source");
+      flag("anchor-ambiguous","source");
       continue;
     }
     const issue=association(visible,anchors[0],notes[0]);

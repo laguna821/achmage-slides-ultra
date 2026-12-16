@@ -91,6 +91,10 @@ const read=(g,start=0,end=g.blocks.length)=>{
   return intent;
 };
 
+test("a condition after a table needs a proven owner before choosing a focus",()=>{
+ const r=read(group("지역별 신청 추이",[longTable(),flow("단, 긴급 접수는 제외한다.")]));
+ assert.equal(r.status,"unknown");assert(r.reasons.includes("unattached-qualification"));
+});
 test("a whole table retains its axis, coordinates and explicit answer obligations",()=>{
   const table=longTable();
   const source=group("지역별 신청 추이",[table]);

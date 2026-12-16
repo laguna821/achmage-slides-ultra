@@ -31,6 +31,10 @@ async function unitTests(){
     expect(source,slide(claim,{...except,cropped:true}),"violation","qualifier-unreadable");
     expect({...source,evidence:["Inspection log"]},slide(claim,except),"violation","evidence-missing");
   });
+  test("a qualifier alongside two plausible peers needs a unique source owner",()=>{
+    const pair={...source,purpose:"comparison",primary:[],peers:[claim.text,rival.text]};
+    expect(pair,slide({...claim,size:20,weight:450},except,rival),"unknown","anchor-ambiguous");
+  });
   test("uncertainty, conflict and protected edits stay distinct even with the same words",()=>{
     expect(source,slide(),"unknown","no-observations");
     expect(source,slide(rival),"unknown","primary-unobserved");

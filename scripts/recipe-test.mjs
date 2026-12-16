@@ -191,6 +191,7 @@ for(const [columns,rows,context] of [
  [["Name","Before (kg)","After (m)"],pairs,beforeAfter],
  [["Name","Before","Forecast"],pairs,beforeAfter],
  [["Name","Before","After (kg)"],pairs,beforeAfter],
+ [["Name","Before (°C)","After (°C)"],pairs,beforeAfter],
  [["Name","Previous owner","After"],pairs,beforeAfter],
  [["항목","기준값","실적"],pairs,"전후 비교에서 가장 크게 증가한 항목은 무엇인가"]
 ]){
@@ -200,7 +201,7 @@ for(const [columns,rows,context] of [
 }
 const afterOnly=api.profile(["Name","After"],pairs.map(([name,,v])=>[name,v]),undefined,undefined,true);
 assert.notEqual(afterOnly?.sourceRoles[1],"value","paired header aliases must not create stray comparison rights");
-console.log(JSON.stringify({completePairs:3,counterexamples:11,aliases:"contextual"}));
+console.log(JSON.stringify({completePairs:3,counterexamples:12,aliases:"contextual"}));
 
 assert.equal(typeof api.measuredDecisions,"function","real output can revise a layout recommendation");
 const box=(left,top,width,height)=>({left,top,width,height});

@@ -1,4 +1,5 @@
 
+import {makeElement} from "./dom";
 import {slideIntent} from "../../studies/reading/slide-intent";
 import {attachBundle} from "../v4/liveFonts";
 import type {design} from "./presets";
@@ -22,7 +23,7 @@ function styleEngineVersion(): string {
   return runtime.process?.versions?.chrome ?? (runtime.process ? "desktop" : "browser");
 }
 async function fontMetrics(host:Document,d:ReturnType<typeof design>){
-  const plane=host.createElementNS("http://www.w3.org/1999/xhtml","iframe") as HTMLIFrameElement;
+  const plane=makeElement(host,"iframe");
   plane.className="achmage-measure-plane";
   plane.setAttribute("aria-hidden","true");host.body.appendChild(plane);
   try{

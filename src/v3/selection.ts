@@ -1,5 +1,6 @@
 import type { ChartKind, DataProfile, VisualizationSpec } from "./profile";
 import { dateKey, numeric, summaryRow } from "./profile";
+import { permitsLength } from "../../studies/reading/unit-scale";
 import { represented, seriesDomain } from "./domain";
 import { pairedFocus, trendFocus } from "../../studies/reading/slide-intent";
 import { alternatives, chartTypes, recipes } from "./selectionIndex";
@@ -81,7 +82,7 @@ function pairedPlan(p:DataProfile,heading:string):PairPlan|undefined {
   const {cols:c,head,rows,numbers,unit,sourceRoles}=p;
   const name=c.label??c.group, before=c.before, after=c.value;
   if(name==null||before==null||after==null||head.length!==3||rows.length<2||rows.length>6||
-    sourceRoles[after]!=="value"||sourceRoles[before]!=="before"||unit[before]!==unit[after]||
+    sourceRoles[after]!=="value"||sourceRoles[before]!=="before"||unit[before]!==unit[after]||!permitsLength(unit[before])||
     !/^(?:이전|전|변경전|전년|before|previous)$/iu.test(head[before].replace(/\s/g,"").replace(/[（([].*$/,""))||
     !exactColumn(p,before)||!exactColumn(p,after))return;
   const width=(s:string)=>Array.from(s).reduce((w,ch)=>w+(/[a-z0-9.,]/u.test(ch)?12:19),0);

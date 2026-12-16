@@ -775,7 +775,8 @@ export async function adjusted(
         : p.plan;
       output[i] = { ...p, plan, html: el.outerHTML, ...(p.slideReview?{
         slideReview:editedReview(p.slideReview,area),
-        selectionTrace:p.selectionTrace?.map(t=>({...t,recipe:undefined,focus:undefined,verified:"pending" as const})),
+        selectionTrace:p.selectionTrace?.map(t=>({...t,recipe:undefined,recipeCheck:undefined,focus:undefined,
+          path:t.path?{...t.path,shown:0,chosen:0,stage:"commit" as const}:undefined,verified:"pending" as const})),
       }:{}) };
     }
   } finally {
