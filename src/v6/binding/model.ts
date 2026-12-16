@@ -11,7 +11,7 @@ export type RoleCandidate={role:Role;ref:SourceRef;via:"syntax"|"measure"|"calen
   /** Defeated candidates remain evidence. They never enter the live domain. */
   against?:string[]};
 export type MissingRole="absent"|"ellipsis"|"not-applicable"|"unparsed";
-export type SearchEvidence={state:"none"|"unique"|"multiple"|"limit";complete:boolean;states:number;
+export type SearchEvidence={source?:"observations";state:"none"|"unique"|"multiple"|"limit";complete:boolean;states:number;
   /** Proven complete assignments, saturated at two. A partial path contributes zero. */
   solutions?:number};
 export interface ObservationFrame extends Partial<Record<Role,SourceRef>>{

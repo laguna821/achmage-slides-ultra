@@ -151,6 +151,15 @@ export function allocate(rows:Choice[][],history:string[],probe:(html:string,sta
       if(active.some(e=>!e.html)&&receipts[0]?.route)receipts[0].route.exact=false;
       return [];
     }
+    // A refresh is a single generation. If a carried or interrupted sheet
+    // cannot be priced, older prices for it must not certify a new route.
+    const witnessed=active.filter(e=>e.shape==="native-measured");
+    if(witnessed.some(e=>!runs.some(r=>r.start<=e.start&&r.end>=e.end&&
+        r.pageEnds?.at(-1)===r.end&&r.verdict&&r.verdict.status!=="protected"))){
+      incomplete=true;
+      if(receipts[0]?.route)receipts[0].route.exact=false;
+      return [];
+    }
     for(const run of runs){
       const {start,end,pageEnds}=run;
       if(!Number.isInteger(start)||!Number.isInteger(end)||start<0||end<=start||end>graph.length||

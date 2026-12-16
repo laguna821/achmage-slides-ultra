@@ -18,7 +18,7 @@ export const ask=/[?？]\s*$|(?:는가|인가|일까|나요|할까)[.。]?$|^(?:
 export const contrast=/^(?:반면|그러나|하지만|반론|반대\s*의견|이에\s*반해|한편으로|반대로|반례|대조적으로)|^(?:by contrast|in contrast|on the other hand|however|whereas|conversely|counterargument|counterexample)\b/iu;
 export const symmetry=/찬반|장단점|양면|대안\s*비교|비교\s*(?:검토|평가)|대조|득실|\b(?:versus|vs\.?|pros and cons|trade[- ]offs?|alternatives|both sides|compare|comparison)\b/iu;
 export const qualification=/^(?:다만|예외|단(?=[,，:\s])|한정|조건|제외|만약|주의\s*[:：]|적용\s*범위|조사\s*범위|분모)|(?:에\s*한함|에\s*한해|만\s*해당|경우에만|제외(?:한[다]?|했|함|된|되|$))|\b(?:only|unless|except|excluding|excluded|excludes|provided that|restricted to|subject to|conditional on|limited to|denominator|if)\b/iu;
-export const guarded=/필요(?:가|는|도)?\s*없|(?:하면|해선|해서는|서는)\s*안\s*(?:되|된|돼)|않|아닌|아니[다었]|아님|불확실|가능성|여부|아직|잠정|수\s*있|추정|예상|가정|[가-힣]다면|\b(?:not|never|no|uncertain|possibly|may|might|could|would|unlikely|estimated|estimate|hypothetical|allegedly|if|unless)\b|n['’]t\b/iu;
+export const guarded=/수\s*없|필요(?:가|는|도)?\s*없|(?:하면|해선|해서는|서는)\s*안\s*(?:되|된|돼)|않|아닌|아니[다었]|아님|불확실|가능성|여부|아직|잠정|수\s*있|추정|예상|가정|[가-힣]다면|\b(?:not|never|no|uncertain|possibly|may|might|could|would|unlikely|estimated|estimate|hypothetical|allegedly|if|unless)\b|n['’]t\b/iu;
 export const quotation=/[“‘「『«]|(?:^|[\s,:])(?:"[^"]+"|'[^']+')|(?:라고|다고)\s*(?:말|밝|전|주장|답)|\b(?:according to|reportedly|said|stated|argued|claimed)\b/iu;
 export const decision=/(?:승인|요청|결정|권고|제안|채택|기각|보류|확정|추진|보고|중단|시행)(?:[을를]\s*(?:요청|결정|권고|제안))?\s*(?:한[다.]|합니다|합시다|한다|하자|해야|해\s*주|했[다습]|드립니다|바랍니다|임[.。]?$|함[.。]?$)|(?:해야|야만)\s*(?:한[다.]|합니다|된다|한다)|^(?:결정|요청|권고|제안)\s*[:：]|\b(?:we|i|you|the (?:team|board|committee))\s+(?:recommend|request|propose|approve|reject|decide|will|urge|ask|report)\b|\b(?:must|should|need to|needs to|recommendation:|decision:)\s*|^(?:please\s+)?(?:approve|reject|adopt|postpone|choose|increase|reduce|fund)\b/iu;
 export const conclusion=/^(?:결론|요컨대|결국|그러므로|따라서|종합하면|핵심은|요지는|권고안|요약하면)|^(?:in conclusion|conclusion|takeaway|therefore|thus|we conclude|our finding|we found|the finding)\b/iu;
@@ -109,9 +109,9 @@ function references(labels:{name:string;id:number}[],roots:number[]){
       // A fully addressed chain consumes every conjunct, including the
       // flanks. Repetition, disjunction and unknown neighbours are open.
       if(new Set(hits.map(h=>h.id)).size!==hits.length||
-         /(?:\b(?:and|or)\b|[·/&+、]|과|와|및|또는|그리고|혹은)\s*$/iu.test(left)||
+         /(?:\b(?:and|or|as well as)\b|[·/&+、]|과|와|및|또는|그리고|혹은)\s*$/iu.test(left)||
          /[\p{L}\p{N}]+,\s*$/u.test(left)&&!condition.test(left)&&!qualification.test(left)&&!/(?:conclusion|therefore|thus),\s*$/iu.test(left)||
-         /^(?:(?:을|를|은|는|이|가)?\s*(?:\b(?:and|or)\b|[·/&+、]|과|와|및|또는|그리고|혹은)|\s*,\s*(?:\b(?:and|or)\b|\p{Lu}))/u.test(right)||
+         /^(?:(?:을|를|은|는|이|가)?\s*(?:\b(?:and|or|as well as)\b|[·/&+、]|과|와|및|또는|그리고|혹은)|\s*,\s*(?:\b(?:and|or)\b|\p{Lu}))/u.test(right)||
          /^\s*,\s*(?:\b(?:and|or)\b|\p{Lu})/u.test(raw.slice(hits.at(-1)!.end)))return unresolved();
       const except=/\bexcept(?: for)?\s*$|\bexcluding\s*$/iu.test(text.slice(0,hits[0].at))||
         /^(?:을|를)?\s*(?:제외한|뺀|빼고)/u.test(text.slice(hits.at(-1)!.end));

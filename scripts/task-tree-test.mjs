@@ -72,7 +72,7 @@ test("withdrawals resolve the complete typed object or preserve ambiguity across
 });
 test("a named group must exhaust the source coordination on both flanks",()=>{
   for(const [a,b,claims] of [
-    ["Alpha","Beta",["Alpha and Beta and Gamma","Gamma and Alpha and Beta","Alpha and Beta or Gamma","Gamma, Alpha and Beta","Alpha and Beta and Alpha"]],
+    ["Alpha","Beta",["Alpha and Beta and Gamma","Gamma and Alpha and Beta","Alpha and Beta or Gamma","Alpha and Beta as well as Gamma","Gamma, Alpha and Beta","Alpha and Beta and Alpha"]],
     ["기관","학교",["기관과 학교와 기업","기업과 기관과 학교","기관과 학교 또는 기업","기관, 학교 및 기관"]]
   ])for(const phrase of claims){
     const line=a==="Alpha"?"Conclusion: assess "+phrase+" together.":"결론은 "+phrase+"를 함께 검토해야 한다.";
@@ -82,10 +82,21 @@ test("a named group must exhaust the source coordination on both flanks",()=>{
   }
 });
 test("a joint obligation requires an affirmative claim about its necessity",()=>{
-  for(const text of ["결론은 강수와 풍속을 함께 검사할 필요가 없다.","결론은 강수와 풍속을 함께 검사하면 안 된다.",
+  for(const text of ["결론은 강수와 풍속을 함께 검사할 필요가 없다.","결론은 강수와 풍속을 함께 검사하면 안 된다.","결론은 강수와 풍속을 함께 검사할 수 없다.",
       "결론은 강수와 풍속을 함께 검사할 필요가 없다고 한다."]){
     assert.deepEqual(taskObligations(group("점검",[...ko.slice(0,4),p(text)])),[]);
   }
+});
+test("the agent of a passive retraction and event time are not the withdrawn object",()=>{
+  for(const text of ["The approval was withdrawn by the board.","We withdraw the approval for Alpha today."]){
+    const doc=group("Board",[p("We approve Alpha."),p(text),p("We approve Beta.")]);
+    assert.deepEqual([...withdrawnGoals(doc)],[0]);
+    assert.deepEqual(read(doc).primary,["We approve Beta."]);
+    assert.notEqual(slideIntent(doc,0,1).status,"resolved");
+  }
+  const unknown=group("Board",[p("We approve Alpha."),p("We withdraw the approval for an unspecified client.")]);
+  assert.deepEqual([...withdrawnGoals(unknown)],[]);
+  assert.notEqual(slideIntent(unknown,0,1).status,"resolved");
 });
 function verifyRanges(tree){
   const check=(items,start,end)=>assert.deepEqual(items.map(p=>p.block),Array.from({length:end-start},(_,i)=>start+i));

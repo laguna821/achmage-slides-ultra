@@ -89,6 +89,59 @@ function authorizedCost(prior:string|undefined,part:Sentence){
       names.length>1&&/\b(?:who|which|that)\b/iu.test(target)&&names.slice(0,-1).every(k=>recipients.has(k)));
   });
 }
+// Join independent clause observations without requiring any complete
+// sentence rule to have proposed a track. Each recipient owns its axis,
+// number and unit. Only an overt event can lend its head, and no lexical
+// residue (e.g. a changed agent, denominator or date) can be bypassed.
+function assembleObservations(run:readonly Sentence[],source?:Observations):Reading|undefined{
+  if(!source||run.length<2||run.some(s=>s.slots.length!==1))return;
+  const axes:Ref[]=[],members:NonNullable<Reading["members"]>=[];
+  let field:Ref|undefined,predicate:Ref|undefined;
+  const dimension=run[0].slots[0].unit;
+  if(!dimension||!literalUnit(dimension.text))return;
+  for(const [i,s] of run.entries()){
+    const {clause:c,span}=s,slot=s.slots[0],unit=slot.unit;
+    if(!unit||unit.text!==dimension.text||slot.denominator||c.scope!=="body"||c.dates.length||
+        c.conditions?.length||c.guards.some(x=>x!=="cardinality")||unasserted(span.text))return;
+    const f=source.get(slot.value.start);
+    if(!f||f.value.owner!==slot.value.owner||f.value.end!==slot.value.end)return;
+    const heads=(basis:string)=>[...new Map(f.candidates.filter(x=>!x.against?.length&&x.basis===basis)
+      .map(x=>[occurrence(x.ref),x.ref])).values()];
+    const events=heads("event-head"),pairs=heads("paired-axis");
+    if(events.length>1||pairs.length>1||(!events.length&&!i))return;
+    const local=events[0];
+    if(local){
+      if(field&&field.text.normalize("NFC").toLowerCase()!==local.text.normalize("NFC").toLowerCase())return;
+      field??=local;
+    }
+    let axis:Ref|undefined=pairs[0];
+    if(!axis&&i&&!local){
+      // An ellipsis must be a complete nominal remnant before its own
+      // measure. A pronoun, conjunction or free adjective is not such a row.
+      const np=c.words.filter(w=>w.end<=slot.left&&w.start>=span.start);
+      if(!np.length||!np.every(w=>["PROPN","NOUN","NNP","NNG","SL"].includes(w.tag)))return;
+      axis=witness(c.raw,c.owner,np[0].start,np.at(-1)!.end);
+    }
+    if(!axis||axis.owner!==c.owner||axis.end>slot.left||axis.start<span.start||
+       !validName(axis)||axes.some(x=>x.text.toLowerCase()===axis!.text.toLowerCase()))return;
+    const syntax=heads("finite-head").filter(x=>local&&x.start===local.start&&x.end===local.end);
+    const verb=syntax[0];
+    if(!i)predicate=verb;
+    if(local&&!!predicate!==!!verb)return;
+    const parts=[axis,slot.value,unit,...local?[local]:[]].sort((a,b)=>a.start-b.start);
+    let at=span.start;
+    for(const part of parts){
+      if(part.start<at||part.end>span.end||part.owner!==c.owner||part.text!==c.raw.slice(part.start,part.end))return;
+      const rest=c.raw.slice(at,part.start).trim();
+      if(rest&&!/^(?:이|가|은|는|에서|에서는|the|a|an)$/iu.test(rest))return;
+      at=part.end;
+    }
+    if(!/^(?:이었|였|이)?(?:다|습니다)?[.。]?$/u.test(c.raw.slice(at,span.end).trim()))return;
+    axes.push(axis);members.push({field:local,predicate:verb});
+  }
+  if(!field||!fieldAgrees(field,dimension))return;
+  return {field,predicate,axis:axes,members};
+}
 function narrative(raw:string,run:Sentence[],previous:Clause|undefined,budget:number,following?:Clause,observed?:Observations){
   const a=run[0],last=run.at(-1)!;
   const ko=hangul.test(a.span.text);
@@ -100,6 +153,8 @@ function narrative(raw:string,run:Sentence[],previous:Clause|undefined,budget:nu
     if(unasserted(approved?part.span.text.replace(/\bwill\s+(?=cost\s+[£€$₩])/iu,""):part.span.text))return;
   }
   const readings=(ko?[koreanRun(run,previous)]:englishReadings(run,previous)).filter((r):r is Reading=>!!r);
+  const assembled=assembleObservations(run,observed);
+  if(assembled)readings.push(assembled);
   const slots=run.flatMap(s=>s.slots);
   const declared=following&&!following.amounts.length&&following.scope==="body"&&!raw.slice(last.span.end,following.start).trim()?
     declaredUnit(witness(raw,following.owner,following.start,following.end),slots.length):undefined;
@@ -123,7 +178,7 @@ function narrative(raw:string,run:Sentence[],previous:Clause|undefined,budget:nu
       evidence=joint;
     }
     const t=bind(a.span.start,declared?following!.end:last.span.end,slots,reading,"prose",run.length===1,budget,declared,evidence);
-    if(t){paths.push(t);budget=Math.max(0,budget-(t.search?.states??0))}
+    if(t){if(t.search&&reading===assembled)t.search.source="observations";paths.push(t);budget=Math.max(0,budget-(t.search?.states??0))}
   }
   return paths;
 }
@@ -195,7 +250,8 @@ function withdrawal(text:string){
 // applying a discourse veto. A bad observation invalidates its dependent
 // comparison, not another numeric event or an unrelated proposal.
 function memberVeto(text:string,length:number){
-  if(/\b(?:not|never|could|would|might|if|unless|will)\b|n['’]t\b|않|아니|예정|철회할|철회하지/iu.test(text))return -1;
+  const assertion=text.replace(/,\s*not\s+(?:the\s+)?(?:first|second|third|fourth|fifth|former|latter|last)\b.*$/iu,"");
+  if(/\b(?:not|never|could|would|might|if|unless|will)\b|n['’]t\b|않|아니|예정|철회할|철회하지/iu.test(assertion))return -1;
   const en=/\b(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|final|former|latter|\d+(?:st|nd|rd|th))\s+(?:figure|measurement|number|result|count|rate|total|value|reading|amount)\b/iu.exec(text);
   const ko=/(?:^|\s)(첫|두|세|네|다섯|여섯|일곱|여덟|아홉|열|마지막|\d+)\s*(?:번\s*째|째)?\s*(?:측정값|관측값|수치|숫자|금액|결과|값|비율)/u.exec(text);
   const key=(en??ko)?.[1].toLowerCase();

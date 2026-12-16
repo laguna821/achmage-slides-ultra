@@ -86,11 +86,13 @@ export function resolveWithdrawal(text:string,events:readonly {block:number;kind
   const left=phrase.slice(0,match.index).trim(),right=phrase.slice(match.index+match[0].length).trim();
   const korean=/[가-힣]/u.test(match[0]);
   const previous=/\b(?:previous|preceding|prior|last)\b|(?:앞선|직전|이전)(?:의)?$/u.test(phrase);
+  const adjunct=/\s+(?:today|tomorrow|yesterday|(?:this|last)\s+(?:week|year|month|morning|evening))$/u;
+  const english=/\b(?:was|is|been)\s+\w+$/u.test(match[0])&&/^by\s+/u.test(right)?"":right.replace(adjunct,"");
   const named=korean?left.replace(/^(?:저희는|우리는|위원회는)\s+/u,"")
     .replace(/(?:에 대한|의)$/u,"").replace(/^(?:(?:앞선|직전|이전)(?:의)?|그|해당|위)$/u,"").trim():
-    right.replace(/^(?:for|of|on|about|regarding)\s+/u,"").replace(genericObject,"").trim();
+    english.replace(/^(?:for|of|on|about|regarding)\s+/u,"").replace(genericObject,"").trim();
   const eligible=named?candidates.filter(e=>e.object===named):previous?candidates.slice(-1):candidates;
-  return {target:eligible.length===1?eligible[0].block:undefined,ambiguous:eligible.map(e=>e.block)};
+  return {target:eligible.length===1?eligible[0].block:undefined,ambiguous:(eligible.length?eligible:candidates).map(e=>e.block)};
 }
 
 const ordered=(items:Iterable<number>)=>[...new Set(items)].sort((a,b)=>a-b);

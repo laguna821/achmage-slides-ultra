@@ -412,7 +412,8 @@ function postposedTrack(s:Sentence):Reading|undefined{
     const predicate=subject.predicate??copular[1];
     // A bare subject, even with a plural-looking ending, does not
     // certify a count. Require a cardinal construction with its own noun.
-    const count=!s.slots.some(x=>x.unit)&&/^(?:number|count|total)$/iu.test(subject.field.text)?
+    const count=!s.slots.some(x=>x.unit)&&/^(?:number|count)$/iu.test(subject.field.text)&&subject.entity&&
+      c.words.some(w=>w.tag==="NOUN"&&w.end===subject.entity!.end&&!!w.lemma&&w.lemma!==w.text.toLowerCase())?
       subject.entity:undefined;
     return {...basis,...subject,field:subject.field,axis:post.axis,predicate,count,
       condition:post.condition??subject.condition??basis.condition};

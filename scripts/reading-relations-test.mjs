@@ -86,7 +86,7 @@ test("a bare measurement without a unit cannot be licensed as a population by sp
 });
 test("a retracted ordinal revokes all and only comparisons containing that observation",async()=>{
   const base="## Findings\n\nThe weight was 13 kg for Amber and 17 kg for Ivory. ";
-  for(const after of ["We withdraw the second value.","The second value was wrong.","The former result was invalid.",
+  for(const after of ["We withdraw the second value.","We withdraw the second value, not the first.","The second value was wrong.","The former result was invalid.",
     "We withdraw the first measurement.","두 번째 값은 잘못되었다.","첫 번째 수치를 철회한다."]){
     assert.equal((await approvals(base+after)).length,0,after);
   }
@@ -115,6 +115,40 @@ test("a shared percentage cannot outlive a change in the population or denominat
     "The rate was 18% for Ash and 20% for Oak. These percentages use different denominators.",
     "The cost was 21 dollars for Stone and 24 dollars for Timber. The amounts were measured on different bases."
   ])assert.equal((await approvals("## Data\n\n"+sentence)).length,0);
+});
+test("roles assemble a complete comparison independently of a successful sentence template",async()=>{
+  // Switch off the complete-track proposals, leaving the local slot observers.
+  setReadingVariants([]);
+  try{
+    for(const delim of [" ","\n\n"]){
+      const raw="## Data\n\n"+["Granite weighed 13 kg.","Marble 17 kg.","Slate 19 kg."].join(delim);
+      const doc=await collect(raw,tagPassages,true),{traces,certificates}=interpret(raw,doc);
+      const match=traces.find(t=>t.search?.source==="observations"&&license(raw,t,doc,certificates).ok);
+      assert.ok(match);
+      assert.deepEqual(match.rows.map(r=>r.axis.text),["Granite","Marble","Slate"]);
+      assert.deepEqual(match.shared.find(s=>s.role==="field").receivers,[0,1,2]);
+      for(const change of ["Marble 17 litres.","Marble rejected 17 kg.","Marble 17 kg per day.","Marble 17.",
+        "If available, Marble 17 kg.","Marble 17 kg yesterday.","Marble or Opal 17 kg."]){
+        const altered=raw.replace("Marble 17 kg.",change);
+        const evidence=interpret(altered,await collect(altered,tagPassages,true));
+        assert.ok(!evidence.traces.some(t=>t.search?.source==="observations"&&t.status==="confirmed"),change);
+      }
+    }
+  }finally{setReadingVariants(undefined)}
+});
+test("case-marked observations carry their own axes through a shared head in a separate paragraph",async()=>{
+  const raw="## 측정\n\n무게는 초록반이 13kg이었다.\n\n파랑반은 17kg이었다.";
+  const doc=await collect(raw,tagPassages,true),{traces}=interpret(raw,doc);
+  const assembly=traces.find(t=>t.search?.source==="observations");
+  assert.ok(assembly);
+  assert.deepEqual(assembly.rows.map(r=>r.axis.text),["초록반","파랑반"]);
+  assert.deepEqual(assembly.shared.find(s=>s.role==="field").receivers,[0,1]);
+  assert.equal((await approvals(raw)).length,1);
+});
+test("an aggregate noun does not prove countability of its complement",async()=>{
+  for(const noun of ["mass","revenue","weight","volume","energy"]){
+    assert.equal((await approvals("## Data\n\nThe total of "+noun+" was 13 for Amber and 17 for Ivory.")).length,0);
+  }
 });
 const nearby=[
   ["Silva weighed 13 kilograms.","Orion weighed 17 kilograms.",["Silva","Orion"]],

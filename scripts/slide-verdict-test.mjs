@@ -342,6 +342,17 @@ check("a changed native suffix must be repriced after its prefix changes",()=>{
   assert.equal(receipts[0].route.pages,2);
   assert.deepEqual(policy.realize([latest],[]),[]);
 });
+check("partial receipt updates invalidate the unobserved active suffix",()=>{
+  const rows=[[],[one("mid",{html:"M",start:1,end:2,benefit:130})],[]],receipts=[];
+  const policy={keep:new Set(),obligations:[{id:"q",start:0,end:3,required:[0,2]}],
+    assess:()=>({status:"pass",risk:0,reasons:[]})};
+  api.allocate(rows,[],()=>.6,[],[],{querySelector:()=>null,querySelectorAll:()=>[]},"dense",receipts,true,undefined,policy);
+  const run=(start,end,pageEnds,continuation)=>({start,end,pageEnds,continuation,verdict:{status:"pass",risk:0,reasons:[]}});
+  const path=policy.realize([run(0,3,[1,2,3],"old")],[]);
+  assert.deepEqual(path.map(e=>e.html),[undefined,"M",undefined]);
+  policy.realize([run(0,1,[1],"changed")],[]);
+  assert.equal(receipts[0].route.exact,false);
+});
 check("a violated native suffix cannot retain the previous optimum",()=>{
   const option=(start,end,html)=>one(html,{start,end,html,benefit:130});
   const rows=[[option(0,1,"A")],[option(1,3,"B")],[]];
