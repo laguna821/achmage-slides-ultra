@@ -1,8 +1,8 @@
 # Achmage Slides Ultra 1920
 
-> **Development branch · P-058.** The installation instructions below apply to 5.1.0. The local 6.0 preview tests the scope of shared claims, nested evidence and local qualifications against their rendered positions. Adaptive and dense modes prefer one readable slide for one supported task. Independent decisions, manual edits, uncertainty and explicit sparse settings retain their own constraints. Rules and combined modes keep source media offline. See the [execution record](docs/execution/E-058.md) for measured limits and pending reader validation.
+> **Development branch · P-059.** The 6.0 development engine tracks source spans, checks which observations can legitimately share a field or unit, and measures whether a page keeps one decision with its supporting evidence. It runs locally. Independent evaluation still finds missed comparisons, incorrect grouping and unresolved reading order. The preview remains under review. The installation instructions below apply to 5.1.0. See the [execution record](docs/execution/E-059.md).
 
-> **개발 브랜치 안내**　아래 설치 안내는 5.1.0 공개판에 해당합니다. P-058은 공통 결론이 어느 근거까지 적용되는지 원문에서 찾고, 조판한 뒤 보이는 영역과 순서를 다시 확인합니다. 혼합형·고밀도형은 하나의 과제가 읽기 하한과 귀속 검사를 통과하면 한 장을 우선합니다. 별개 결정은 나누고, 저밀도와 수동 편집은 그대로 존중합니다. 규칙·통합 모드에서는 외부 이미지와 영상 표지를 자동으로 내려받지 않습니다. 한영 수치 비교는 항목과 단위가 입증된 표현만 허용합니다. 실제 독해 효과와 공개 승격 여부는 [실행 기록](docs/execution/E-058.md)에 구분해 둡니다.
+> **개발 브랜치 안내**　P-059는 수치와 지표의 원문 위치, 여러 근거가 하나의 판단을 이루는 범위, 실제 화면에서 보이는 귀속을 따로 검증합니다. 혼합형과 고밀도형에서는 같은 판단의 조건과 근거가 읽히는 한 장을 우선합니다. 수동 편집과 저밀도 설정을 보존합니다. 새 원고에서는 비교를 놓치거나 독립 결정을 한 장에 잘못 묶는 문제가 남았습니다. [검증 결과와 남은 문제](docs/execution/E-059.md)를 확인하세요. 아래 설치 안내는 5.1.0 공개판용입니다.
 
 **5.1.0** · [Install or update](#install-or-update) · [Release notes · 한국어 안내](docs/release/5.1.0.md) · [Document composition](studies/section) · [Chart selection](src/v3/panels.ts) · [Research](docs/research/REGISTER.md)
 
