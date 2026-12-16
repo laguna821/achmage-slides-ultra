@@ -1,6 +1,8 @@
 import type {Block} from "../../src/v2/source";
 import type {DocumentGroup} from "../document/ownership";
 import {represented,seriesDomain} from "../../src/v3/domain";
+import {ask,conclusion,contrast,decision,example,guarded,isHeading,plain,qualification,quotation,sourceFlags,
+  symmetry,taskAt,type TaskTree} from "./task-tree";
 
 type Series = {label:string; values:readonly number[]};
 type Window = "all"|"last";
@@ -107,6 +109,7 @@ type TableTask={
 };
 export type SourceSlice={block:number;from:number;to:number;columns?:number[]};
 export interface SlideIntent {
+  hierarchy?:TaskTree;
   slices?:SourceSlice[];
   key:string;
   purpose:Purpose;
@@ -135,8 +138,6 @@ function fingerprint(text:string){
   }
   return (a>>>0).toString(36)+"."+(b>>>0).toString(36);
 }
-const plain=(value:string)=>value.replace(/<br\s*\/?>|<\/(?:p|li)>/giu," ").replace(/<[^>]*>/gu,"")
-  .replaceAll("&lt;","<").replaceAll("&gt;",">").replaceAll("&quot;",'"').replaceAll("&#39;","'").replaceAll("&amp;","&").trim();
 const anchor=(text:string)=>Array.from(text).slice(0,48).join("").trimEnd();
 const distinct=(v:string[])=>new Set(v.map(normalized)).size===v.length;
 const temporal=/^(?:시점|시기|기간|월|년월|연도|년도|날짜|일자|분기|time|month|year|date|quarter|period)$/iu;
@@ -248,16 +249,7 @@ function tableIntent(intent:SlideIntent,heading:string,table:number,grid?:TrendG
   }
 }
 
-const ask=/[?？]\s*$|(?:는가|인가|일까|나요|할까)[.。]?$|^(?:which|who|how|when|what|why|where)\b/iu;
-const contrast=/^(?:반면|그러나|하지만|반론|반대\s*의견|이에\s*반해|한편으로|반대로|반례|대조적으로)|^(?:by contrast|in contrast|on the other hand|however|whereas|conversely|counterargument|counterexample)\b/iu;
-const symmetry=/찬반|장단점|양면|대안\s*비교|비교\s*(?:검토|평가)|대조|득실|\b(?:versus|vs\.?|pros and cons|trade[- ]offs?|alternatives|both sides|compare|comparison)\b/iu;
 const reason=/^(?:따라서|그렇기에|그러므로|이\s*때문에|이로\s*인해|이에\s*따라|왜냐하면|근거\s*[:：]|이유\s*[:：])|(?:을|를)\s*(?:근거|이유|바탕)로|(?:때문에|로\s*인해|덕분에)|^evidence\s*:|\b(?:because|therefore|consequently|as a result|for this reason|based on|given this|thus|in light of|evidence for)\b/iu;
-const qualification=/^(?:다만|예외|단(?=[,，:\s])|한정|조건|제외|만약|주의\s*[:：]|적용\s*범위|조사\s*범위|분모)|(?:에\s*한함|에\s*한해|만\s*해당|경우에만|제외(?:한[다]?|했|함|된|되|$))|\b(?:only|unless|except|excluding|excluded|excludes|provided that|restricted to|subject to|conditional on|limited to|denominator|if)\b/iu;
-const guarded=/않|아닌|아니[다었]|아님|불확실|가능성|여부|아직|잠정|수\s*있|추정|예상|가정|[가-힣]다면|\b(?:not|never|no|uncertain|possibly|may|might|could|would|unlikely|estimated|estimate|hypothetical|allegedly|if|unless)\b|n['’]t\b/iu;
-const quotation=/[“「『«]|(?:^|[\s,:])"[^"]+"|(?:라고|다고)\s*(?:말|밝|전|주장|답)|\b(?:according to|reportedly|said|stated|argued|claimed)\b/iu;
-const decision=/(?:승인|요청|결정|권고|제안|채택|기각|보류|확정|추진|보고|중단|시행)(?:[을를]\s*(?:요청|결정|권고|제안))?\s*(?:한[다.]|합니다|합시다|한다|하자|해야|해\s*주|했[다습]|드립니다|바랍니다|임[.。]?$|함[.。]?$)|(?:해야|야만)\s*(?:한[다.]|합니다|된다|한다)|^(?:결정|요청|권고|제안)\s*[:：]|\b(?:we|i|you|the (?:team|board|committee))\s+(?:recommend|request|propose|approve|reject|decide|will|urge|ask|report)\b|\b(?:must|should|need to|needs to|recommendation:|decision:)\s*|^(?:please\s+)?(?:approve|reject|adopt|postpone|choose|increase|reduce|fund)\b/iu;
-const conclusion=/^(?:결론|요컨대|결국|그러므로|따라서|종합하면|핵심은|요지는|권고안|요약하면)|^(?:in conclusion|conclusion|takeaway|therefore|thus|we conclude|our finding|we found|the finding)\b/iu;
-const example=/^(?:예를\s*들|가령|예컨대|예시|사례|예\s*[:：])|^(?:for example|for instance|example|case study|e\.g\.)\b/iu;
 const definition=/^(?:정의|용어)\s*[:：]|(?:이란|이란\s*말은|란)\s+.+(?:이다|뜻|의미|말한다|가리킨다)|\b(?:is defined as|refers to|means|definition:)\s*/iu;
 const statement=/\d+(?:[.,]\d+)?\s*(?:%|원|일|분|명|건|회|점|개|배|시간|days?\b|hours?\b|people\b|units?\b)/iu;
 
@@ -267,7 +259,6 @@ type SourceBlock={
 };
 type Located=SourceBlock & Span;
 const descriptors=new WeakMap<Block,{key:string;source:SourceBlock}>();
-const isHeading=(b:Block)=>b.kind==="flow"&&(b.node?.role==="heading"||/^<h[1-6]\b/iu.test(b.html));
 function roleOf(text:string,b:Block,voice:Span["voice"]):Role {
   if(voice==="quotation")return "quotation";
   if(isHeading(b))return "heading";
@@ -284,20 +275,17 @@ function roleOf(text:string,b:Block,voice:Span["voice"]):Role {
   if(decision.test(text))return "decision";
   if(conclusion.test(text)||b.node?.role==="conclusion")return "claim";
   if(/^(?:근거|이유|자료|\b(?:evidence|because|data)\b)\s*[:：]?/iu.test(text))return "evidence";
-  if(b.semantics?.relations.some(r=>r.status==="confirmed"&&r.kind==="sequence"))return "sequence";
-  if(b.semantics?.relations.some(r=>r.status==="confirmed"&&r.kind==="comparison"))return "comparison";
+  if(b.semantics?.relations?.some(r=>r.status==="confirmed"&&r.kind==="sequence"))return "sequence";
+  if(b.semantics?.relations?.some(r=>r.status==="confirmed"&&r.kind==="comparison"))return "comparison";
   if(statement.test(text)||b.node?.role==="evidence")return "evidence";
   return "context";
 }
 
 function describe(b:Block):SourceBlock {
-  const graph=b.semantics?.graph;
-  const quoted=b.node?.role==="quote"||b.kind==="flow"&&/^<blockquote\b/iu.test(b.html)||graph?.units.some(u=>u.voice==="quotation");
-  const fixed=!!(b.restricted||b.superseded||b.kind==="code"||b.clips?.length||b.kind==="table"&&b.tableProtected||
-    graph?.units.some(u=>u.task===false||u.fenced));
+  const {quoted,fixed}=sourceFlags(b);
   const contents=b.kind==="flow"?b.html:b.kind==="table"?[b.head,b.rows]:b.kind==="list"?[b.start,b.items]:[b.lang,b.text];
-  const key=JSON.stringify([b.kind,b.node?.role,b.node?.source.hash,fixed,quoted,b.readWithNext,contents,
-    b.semantics?.relations.map(r=>[r.kind,r.status])]);
+  const key=JSON.stringify([b.kind,b.node?.role,b.node?.source?.hash,fixed,quoted,b.readWithNext,contents,
+    b.semantics?.relations?.map(r=>[r.kind,r.status])]);
   const cached=descriptors.get(b);
   if(cached?.key===key)return cached.source;
   const entries=b.kind==="list"?b.items.map(plain):undefined;
@@ -346,6 +334,40 @@ function reading(g:DocumentGroup,rows:Located[],intent:SlideIntent,title:string)
     if(r.role==="heading"||g.blocks[r.block].readWithNext)bind(r.block,r.block+1);
   }
   for(const p of g.structure50?.charts??[])if(p.license)bind(p.first,p.last);
+  // An authored family is checked by occurrence and containment. Repeating
+  // its local evidence in flat text links would lose the occurrence again.
+  const family=!intent.slices&&rows.filter(r=>r.role==="heading").length>=2?taskAt(g,start,end):undefined;
+  if(family){
+    const {tree,opposed,breaks}=family;
+    intent.hierarchy=tree;
+    for(const [i,part] of tree.relations.entries()){
+      const prior=tree.relations[i-1];
+      if(prior&&part.role==="condition"&&prior.block===part.block-1&&
+        part.owners.length===prior.owners.length&&part.owners.every((id,k)=>id===prior.owners[k]))
+        bind(prior.block,part.block);
+    }
+    if(opposed&&tree.status==="resolved")bind(tree.branches[0].start,tree.branches.at(-1)!.end-1);
+    intent.keep=[...keep].sort((a,b)=>a-b);
+    if(tree.status==="conflict"){
+      intent.boundaries=breaks.filter(k=>!keep.has(k));
+      if(intent.boundaries.length){
+        intent.status="conflict";
+        intent.reasons.push("independent-purposes");
+      }else unknown(intent,"bound-independent-purposes");
+      return;
+    }
+    if(tree.status==="unknown"){unknown(intent,"unresolved-scope");return}
+    const shared=[...tree.lead,...tree.tail].filter(p=>p.role==="claim");
+    if(shared.length===1&&!opposed){
+      const goal=shared[0];
+      intent.purpose=rows[goal.block-start].role==="decision"?"decision":"claim";
+      intent.primary=[anchor(goal.text)];
+    }else{
+      intent.purpose=opposed?"contrast":ask.test(tree.lead[0]?.text??title)?"question":"lookup";
+      intent.peers=tree.branches.map(b=>anchor(b.label));
+    }
+    return;
+  }
   const symmetric=symmetry.test(title);
   let previousGoal:Located|undefined;
   for(const [i,r] of content.entries()){
@@ -497,13 +519,21 @@ export function slideIntent(g:DocumentGroup,start:number,end:number,slices:reado
     reading(g,rows,intent,title);
     if(continuedTable&&intent.status==="resolved")unknown(intent,"continued-table");
     if(intent.status==="resolved"){
+      const occurrences=new Map<string,number>();
+      if(intent.hierarchy)for(const r of rows){
+        const key=normalized(anchor(r.text));
+        occurrences.set(key,(occurrences.get(key)??0)+1);
+      }
       for(const r of rows){
         if(r.role!=="evidence"&&r.role!=="example"||r.parent<start||r.voice!=="author")continue;
         const owner=rows[r.parent-start];
         if(owner?.role!=="heading"||!owner.text||!r.text)continue;
-        const to=anchor(r.text);
+        const from=anchor(owner.text),to=anchor(r.text);
+        if(intent.hierarchy&&(occurrences.get(normalized(from))!==1||occurrences.get(normalized(to))!==1||
+          !intent.hierarchy.relations.some(part=>part.block===r.block&&part.role==="detail"&&
+            part.owners.length===1&&part.owners[0]===r.parent)))continue;
         if(!intent.evidence!.includes(to))intent.evidence!.push(to);
-        intent.links!.push({from:anchor(owner.text),to});
+        intent.links!.push({from,to});
       }
     }
   }else unknown(intent,"invalid-interval");

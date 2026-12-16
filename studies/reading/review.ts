@@ -8,7 +8,7 @@ import type {FacetWitness} from "../../src/v3/selectionProof";
 export type PageReview=SlideVerdict & {
   slices?:SlideIntent["slices"];
   phase:"final"; purpose:SlideIntent["purpose"]; first:number; end:number; key:string;
-  window?:SlideIntent["window"]; answerCount:number; policy:1;
+  window?:SlideIntent["window"]; answerCount:number; policy:2;
 };
 export function assessSlide(intent:SlideIntent,area:HTMLElement,proofs?:ReadonlyMap<string,FacetWitness>,staticOutput?:boolean):SlideVerdict {
   const result=slideVerdict(intent,visibleStructure(area));
@@ -21,7 +21,7 @@ export function assessSlide(intent:SlideIntent,area:HTMLElement,proofs?:Readonly
     ...(veto?{status:"violation",repair:"representation"} as const:{})};
 }
 export function finalReview(intent:SlideIntent,area:HTMLElement,proofs?:ReadonlyMap<string,FacetWitness>,locked=false,staticOutput?:boolean):PageReview {
-  const review:PageReview={phase:"final",policy:1,first:intent.scope.start,end:intent.scope.end,
+  const review:PageReview={phase:"final",policy:2,first:intent.scope.start,end:intent.scope.end,
     ...(intent.slices?{slices:intent.slices}:{}),key:intent.key,purpose:intent.purpose,answerCount:intent.primary.length,window:intent.window,
     ...assessSlide(intent,area,proofs,staticOutput)};
   if(locked){

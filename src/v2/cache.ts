@@ -243,7 +243,7 @@ export class LayoutCache {
         !Array.isArray(value.pages) ||
         (settings.layoutEngine!=="blocks"&&settings.layoutEngine!=="v2"&&
           (settings.semanticSelection==="combined"||settings.semanticSelection==="rules")&&
-          value.pages.some(p=>p.slideReview?.phase!=="final"||p.slideReview.policy!==1)) ||
+          value.pages.some(p=>p.slideReview?.phase!=="final"||p.slideReview.policy!==2)) ||
         !Array.isArray(value.entries) ||
         !Array.isArray(value.parts)
       )
@@ -362,7 +362,7 @@ export class LayoutCache {
     )
       return false;
     const current = this.groups[group];
-    if(prior.some(p=>p.slideReview&&slideIntent(current,p.slideReview.first,p.slideReview.end).key!==p.slideReview.key))return false;
+    if(prior.some(p=>p.slideReview&&slideIntent(current,p.slideReview.first,p.slideReview.end,p.slideReview.slices).key!==p.slideReview.key))return false;
     const heading = current.headingSource;
     const ranges = new Map(
       current.semantic?.nodes.map((n) => [n.id, n.source]),

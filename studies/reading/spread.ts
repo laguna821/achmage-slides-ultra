@@ -49,14 +49,14 @@ export function matchCost(prior:string[],current:string,aligned:boolean){
  return 0;
 }
 type Profile=Edge & {foot?:string;aligned?:boolean};
-type Path<T>={cost:number;broken:number;unresolved:number;risk:number;last:string[];from?:Path<T>;edge?:T};
+type Path<T>={cost:number;broken:number;unresolved:number;kept:number;risk:number;last:string[];from?:Path<T>;edge?:T};
 const cmp=(a:string,b:string)=>a===b?0:a<b?-1:1;
 function order<T>(a:Path<T>,b:Path<T>){
- return a.broken-b.broken||a.unresolved-b.unresolved||a.risk-b.risk||a.cost-b.cost;
+ return a.broken-b.broken||a.unresolved-b.unresolved||b.kept-a.kept||a.risk-b.risk||a.cost-b.cost;
 }
 export function readPath<T extends Profile>(lines:T[][],prior:string[],start=0){
  const paths=Array.from({length:lines.length+1},()=>new Map<string,Path<T>>());
- paths[start].set("",{cost:0,broken:0,unresolved:0,risk:0,last:prior.slice(-2)});
+ paths[start].set("",{cost:0,broken:0,unresolved:0,kept:0,risk:0,last:prior.slice(-2)});
  for(let i=start;i<lines.length;i++){
    const ordered=lines[i].slice().sort((a,b)=>a.cost-b.cost||b.end-a.end||cmp(a.shape,b.shape)||cmp(a.foot??"",b.foot??"")||
      cmp(a.intent?.key??"",b.intent?.key??"")||cmp(a.html??"",b.html??""));
@@ -76,6 +76,7 @@ export function readPath<T extends Profile>(lines:T[][],prior:string[],start=0){
        from:p,last,edge:e,
        broken:p.broken+Number(!!e.breaksObligation),
        unresolved:p.unresolved+Number(uncertainty),
+       kept:p.kept+(e.completesTask&&review?.status==="pass"?e.end-e.start-1:0),
        risk:p.risk+(generic||deferred?0:review?.risk??0),
        cost:p.cost+e.cost+matchCost(p.last,f,!!e.aligned)+(repeated&&!e.aligned?12:0)
      };

@@ -1,3 +1,4 @@
+import {comparisonsIn,extendsAnaphor,relationGuard} from "../reading/comparisons";
 import {numeralLedger} from "../reading/quantity";
 import {retainObservations} from "../reading/intent";
 import {syntax} from "./grammar";
@@ -118,6 +119,23 @@ export function interpret(raw:string,doc:MaterialReport,opts:Options={}){
       (held.some(h=>cross(t,h))?"protected-reading":
         complete.some(x=>x!==t&&cross(x,t))?"competing-bindings":undefined);
     if(why){t.status="suggested";t.reasons=[...t.reasons,why]}
+  }
+  // Recover a complete construction only when no competing accepted
+  // reading or bounded search owns any of its values. Retain weaker parses
+  // in the ledger as alternatives without letting a subset claim the set.
+  const recovered=comparisonsIn(raw,doc,parts.map(a=>a.p),limit);
+  for(const t of recovered){
+    const overlaps=all.filter(p=>cross(t,p));
+    if(overlaps.some(p=>p.status==="confirmed"&&!extendsAnaphor(t,p)||p.reasons.includes("search-limit")))continue;
+    if(t.rows.some(r=>blocked.get(r.value.start)==="search-limit"))continue;
+    for(const p of overlaps)if(p.status==="confirmed"){
+      p.status="suggested";p.reasons=[...p.reasons,"continued-comparison"];
+    }
+    all.push(t);
+  }
+  for(const t of all)if(t.status==="confirmed"){
+    const guard=relationGuard(raw,doc,t);
+    if(guard){t.status="suggested";t.reasons=[...t.reasons,guard]}
   }
   const certificates=parts.map(({p,tree,options})=>({start:p.start,end:p.end,forest:tree,
     bindings:options.map(o=>({field:o.field,axes:o.axis})),held:p.amounts.map(m=>blocked.get(m.value.start)).filter(Boolean),

@@ -16,14 +16,20 @@ const distinct=(a:Choice[],key:(x:Choice)=>string|number)=>{
 export function selection(input:Choice[],rows?:Choice[][],semantic=false){
   const ranked = distinct(input.slice().sort(priority),x=>x.end+"|"+(semantic?x.intent?.key??"":"")+"|"+x.html);
   const purposes=semantic?distinct(ranked.filter(x=>x.intent),x=>x.intent!.key):[];
+  const complete=semantic?ranked.filter(c=>c.intent?.hierarchy?.status==="resolved"&&c.shape.startsWith("s51-tree-")):[];
+  const full=complete.filter(c=>c.end===complete[0].end);
+  const families=distinct(full,c=>c.extent?.family??c.shape).slice(0,2);
+  const floors=families.map(first=>full.filter(c=>c.extent?.family===first.extent?.family)
+    .reduce((a,b)=>(a.extent?.em??0)<=(b.extent?.em??0)?a:b));
+  const whole=[...new Set([...families,...floors])];
   const rights=rows?opportunities(ranked):[];
   // One representation per independently licensed occurrence before cosmetic repeats.
   // The remaining probes retain the existing page-boundary and width coverage.
   const protectedChoices=semantic?distinct(ranked.filter(x=>x.figure?.license?.ok),x=>
     x.figure!.license!.sourceOccurrenceId).slice(0,3):[];
-  const bounded=[...new Set([...rights,...protectedChoices,...purposes,...distinct(ranked,x=>x.end),...distinct(ranked,x=>x.shape),...ranked])].slice(0,64).sort(priority);
+  const bounded=[...new Set([...whole,...rights,...protectedChoices,...purposes,...distinct(ranked,x=>x.end),...distinct(ranked,x=>x.shape),...ranked])].slice(0,64).sort(priority);
   const bonded=semantic?distinct(bounded.filter(c=>c.shape.startsWith("s51-message")),c=>c.shape).slice(0,2):[];
-  const probes=[...new Set([...rights,...protectedChoices,...bonded,
+  const probes=[...new Set([...whole,...rights,...protectedChoices,...bonded,
     ...purposes.filter(c=>bounded.includes(c)).slice(0,3),
     ...(rows?reserveProbes(bounded,rows):[]), ...bounded.slice(0,2), ...distinct(bounded,c=>c.end).slice(0,3),
     ...distinct(bounded,c=>c.shape).slice(0,3), ...bounded.slice().sort((a,b)=>a.end-b.end||priority(a,b)).slice(0,1),
@@ -31,11 +37,28 @@ export function selection(input:Choice[],rows?:Choice[][],semantic=false){
   ])].slice(0,8);
   return {considered:bounded.length,probes,bounded};
 }
+// Do not publish half of a connected reading task. Advance only over an
+// authored bond and measured neighbours. Native pages and locks are fences.
+// A failed proof drops all drafts (including figure occurrence counters).
+export async function stageTask<T>(first:Edge,selected:Map<number,Edge>,keep:ReadonlySet<number>|undefined,
+  fences:ReadonlySet<number>,initial:T,stage:(e:Edge,prior:T,index:number)=>Promise<T|undefined>){
+  const ready:Array<{edge:Edge;value:T}>=[];
+  let previous=initial;
+  for(let e:Edge|undefined=first;e?.html;){
+    const value=await stage(e,previous,ready.length);
+    if(value===undefined)return {ready:[],failed:e};
+    ready.push({edge:e,value});previous=value;
+    if(e.end<=e.start||fences.has(e.end)||!keep?.has(e.end))break;
+    e=selected.get(e.end);
+  }
+  return {ready,failed:undefined};
+}
+
 export type SurfaceCost={excluded?:Record<string,number>;generated:number;shortlist:number;probes:number;rejected:number;carry:number;final:number;committed:number};
 export type ReviewSearch={
   assess:(choice:Choice,area:HTMLElement)=>NonNullable<Edge["verdict"]>;
   keep:Set<number>;
-  reject?:(failed:Edge,prior:string[])=>Edge[];
+  reject?:(failed:Edge,prior:string[],restart?:number)=>Edge[];
 };
 export function allocate(rows:Choice[][],history:string[],probe:(html:string,start:number)=>number|undefined,
   breaks:number[],coupled:number[],area:HTMLElement,density:string,receipts:SurfaceCost[]=[],semantic=false,ledger?:import("./intent").ReadingLedger,review?:ReviewSearch){
@@ -62,7 +85,9 @@ export function allocate(rows:Choice[][],history:string[],probe:(html:string,sta
       const emphasis=density==="sparse"&&c.end-i>3?16*(c.end-i-3):0;
       const cost=139+live.cost+c.cost+boundary+voidCost+emphasis-Math.min(c.benefit,138);
       const aligned=c.shape.startsWith("record")||c.shape.startsWith("registry")||c.shape==="table";
-      options.push({...c,cost,measured:probes.length,considered,foot:footprint(area,!!review),aligned,
+      const completesTask=density!=="sparse"&&verdict?.status==="pass"&&c.intent?.status==="resolved"&&
+        (c.intent.hierarchy?.status==="resolved"||c.shape.startsWith("s51-message")&&c.intent.keep.length>0);
+      options.push({...c,cost,measured:probes.length,considered,foot:footprint(area,!!review),aligned,completesTask,
         ...(review?{verdict,breaksObligation:review.keep.has(c.start)||review.keep.has(c.end)}:{})});
     }
     receipt.rejected=receipt.probes-options.length;
@@ -70,11 +95,11 @@ export function allocate(rows:Choice[][],history:string[],probe:(html:string,sta
       ...(review?{verdict:{status:"unknown" as const,risk:0,reasons:["native-pending"]}}:{})});
     return preferLedger(options);
   });
-  if(review)review.reject=(failed,prior)=>{
+  if(review)review.reject=(failed,prior,restart=failed.start)=>{
     const row=graph[failed.start],index=row.indexOf(failed);
-    if(index<0||!failed.html)return [];
+    if(index<0||!failed.html||!Number.isInteger(restart)||restart<0||restart>failed.start)return [];
     row.splice(index,1);
-    return readPath(graph,prior,failed.start);
+    return readPath(graph,prior,restart);
   };
   return readPath(graph,history);
 }

@@ -1,3 +1,4 @@
+import {composedComparison} from "./comparisons";
 import type { ResolutionTrace, SourceRef } from "../../src/v6/binding/model";
 import type { MaterialReport } from "../../src/v6/materials/model";
 import type { SyntaxForest } from "../document/grammar";
@@ -23,6 +24,32 @@ const interval = (r:Span)=>r.start+"-"+r.end;
 const decline = (reason:string):Refusal=>({ok:false,reason});
 const heads = new Set(["subject","topic","object","agent","oblique"]);
 const content = new Set(["NOUN","PROPN","NNG","NNP","ADJ","ADV","MAG","MM","SL","SH"]);
+
+// An English participial modifier and its object are part of an axis
+// only when every named member has that same overt modifier, a parallel
+// nominal head, and a distinct, witnessed measurement predicate outside it.
+// An uninflected homograph inside "the ... at <measure>" must also be
+// enclosed on both sides. A finite verb or an unaccounted gap still fails.
+function nominalAxis(raw:string,t:ResolutionTrace,axis:SourceRef,doc:MaterialReport){
+  if(!composedComparison(t)||t.kind!=="prose")return false;
+  const members=t.rows.map(r=>r.axis!);
+  const words=doc.blocks[axis.owner].passages?.flatMap(p=>p.words)??[];
+  const insideName=words.filter(w=>inside(w,axis));
+  const verbs=insideName.filter(w=>w.tag==="VERB");
+  if(verbs.length!==1||insideName.some(w=>!["NOUN","ADJ","PROPN","VERB"].includes(w.tag)))return false;
+  const v=verbs[0],i=insideName.indexOf(v);
+  if(i===0)return false;
+  if(i===insideName.length-1){
+    const prior=words[words.indexOf(insideName[0])-1];
+    const value=t.rows.find(r=>r.axis===axis)?.value;
+    return !!value&&prior?.tag==="DET"&&!raw.slice(prior.end,axis.start).trim()&&
+      v.text.toLowerCase()===v.lemma&&/^\s+at\s+[£€$₩]?$/iu.test(raw.slice(axis.end,value.start));
+  }
+  const modifier=raw.slice(axis.start,v.end).toLowerCase()+" ";
+  return v.text.toLowerCase()==="using"&&members.every(r=>r.text.toLowerCase().startsWith(modifier))&&
+    t.rows[0].axis!.end<t.rows[0].value.start&&
+    /^\s+\p{L}+\s+$/u.test(raw.slice(t.rows[0].axis!.end,t.rows[0].value.start));
+}
 
 // The extractor, document structure and presentation have separate vetoes.
 // No sampling, voting, domain lexicon, or dependence on a previous rendering.
@@ -56,8 +83,9 @@ export function license(raw:string,t:ResolutionTrace,doc:MaterialReport,certs:Ce
         // One printed header cannot bridge two grammatical heads or change
         // from the object of one predicate to the subject of another.
         const natural=nodes.filter(n=>heads.has(n.role)&&overlaps(n,ref));
-        if(natural.some(a=>natural.some(b=>!overlaps(a,b))))return decline("argument-crossing");
-        if(nodes.some(n=>n.role==="predicate"&&inside(n,ref)&&!inside(ref,n)))return decline("predicate-crossing");
+        const crossing=natural.some(a=>natural.some(b=>!overlaps(a,b)))?"argument-crossing":
+          nodes.some(n=>n.role==="predicate"&&inside(n,ref)&&!inside(ref,n))?"predicate-crossing":undefined;
+        if(crossing&&!(role==="axis"&&nominalAxis(raw,t,ref,doc)))return decline(crossing);
       }
       const b=doc.blocks[ref.owner];
       if(!b||b.scope!==scope||!inside(ref,b))return decline("owner");
@@ -82,7 +110,14 @@ export function license(raw:string,t:ResolutionTrace,doc:MaterialReport,certs:Ce
     if(t.kind==="table"&&cells?.some(c=>c.owner===v.owner&&inside(v,c)&&next.start>=c.end))continue;
     // An unaccounted for qualifier adjacent to a value makes its scope
     // uncertain. Preserve the text until the modifier has its own witness.
-    if(content.has(next.tag) && !raw.slice(end,next.start).trim())return decline("unbound-qualifier");
+    if(content.has(next.tag) && !raw.slice(end,next.start).trim()){
+      // A final distributive closes a one-to-one axis list. It is not an
+      // adjective on the last measure. Require the complete ordered parse.
+      const closes=composedComparison(t)&&row===rows.at(-1)&&/^respectively$/iu.test(next.text)&&
+        rows.every(r=>r.axis&&r.axis.end<=rows[0].value.start)&&
+        /^[.。]?$/u.test(raw.slice(next.end,t.end).trim());
+      if(!closes)return decline("unbound-qualifier");
+    }
   }
   const sourceOccurrenceId=rows.map(r=>interval(r.value)).join("_");
   const semanticClaimId=JSON.stringify([scope,rows.map(r=>roles.map(k=>r[k]?.text))]);

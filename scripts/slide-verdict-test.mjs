@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 const source = await build({stdin:{resolveDir:process.cwd(),contents:[
-  'export {selection,allocate} from "./studies/reading/search"',
+  'export {selection,allocate,stageTask} from "./studies/reading/search"',
   'export {readPath,footprint} from "./studies/reading/spread"',
 ].join("\n")},plugins:[{name:"test-host",setup(b){
   b.onResolve({filter:/^obsidian$/},()=>({path:"test",namespace:"host"}));
@@ -102,6 +102,55 @@ check("reopening the affected suffix never remeasures rejected surfaces",()=>{
   assert.equal(fallback[0].html,undefined);
   assert.equal(count,2);
 });
+check("a proven whole task beats a less expensive split but cannot purchase a violation",()=>{
+  const whole=one("whole",{end:2,html:"whole",completesTask:true,cost:300,verdict:{status:"pass",risk:0}}),tail={...b,start:1,end:2};
+  assert.deepEqual(api.readPath([[a,whole],[tail]],[]),[whole]);
+  assert.deepEqual(api.readPath([[a,{...whole,verdict:{status:"violation",risk:0}}],[tail]],[]),[a,tail]);
+  assert.deepEqual(api.readPath([[a,{...whole,completesTask:false}],[tail]],[]),[a,tail]);
+});
+check("hierarchy gets a fit probe before cosmetic sizes even when a local graphic is eligible",()=>{
+  const whole=one("whole",{shape:"s51-tree-join",html:"join",end:4,benefit:2,
+    intent:{...a.intent,hierarchy:{status:"resolved"}}});
+  const variants=Array.from({length:51},(_,i)=>one("fig"+i,{html:"x"+i,benefit:100+i,shape:"g"+i,figure:{}}));
+  for(const row of [[...variants,whole],[whole,...variants.reverse()]]){
+    const p=api.selection(row,undefined,true);
+    assert.ok(p.probes.includes(whole));
+    assert.ok(p.probes.length<=8&&p.considered<=64);
+  }
+});
+check("a failed successor can reopen a previous measured edge without crossing the frozen prefix",()=>{
+  const hooks={assess:()=>({status:"pass",risk:0,reasons:[]}),keep:new Set()};
+  const area={querySelector:()=>null,querySelectorAll:()=>[]};
+  let calls=0;
+  const start=one("start",{html:"start",benefit:130});
+  const second=one("second",{start:1,end:2,html:"second",benefit:130});
+  const wider=one("both",{start:1,end:3,html:"wider",benefit:35});
+  const last=one("last",{start:2,end:3,html:"last",benefit:130});
+  const p=api.allocate([[start],[second,wider],[last]],[],()=>{calls++;return .95},[],[],area,"adaptive",[],true,undefined,hooks);
+  assert.deepEqual(p.map(e=>e.html),["start","second","last"]);
+  const repaired=hooks.reject(p[2],[],1);
+  assert.deepEqual(repaired.map(e=>e.html),["wider"]);
+  assert.equal(calls,4);
+  assert.equal(hooks.reject(p[2],[],1).length,0);
+});
+{
+  const x=one("intro"),y=one("body",{start:1,end:2}),z=one("next",{start:2,end:3});
+  const picked=new Map([[0,x],[1,y],[2,z]]),both=new Set([1,2]),none=new Set();
+  const seen=[];
+  const run=async(edge,before,offset)=>{
+    seen.push([edge.start,before,offset]);
+    return edge===y?undefined:before+1;
+  };
+  const result=await api.stageTask(x,picked,both,none,10,run);
+  assert.equal(result.failed,y);
+  assert.deepEqual(result.ready,[]);
+  assert.deepEqual(seen,[[0,10,0],[1,11,1]]);
+  const blocked=await api.stageTask(x,picked,both,new Set([1]),10,run);
+  assert.equal(blocked.ready.length,1);
+  assert.equal(blocked.ready[0].value,11);
+  assert.equal((await api.stageTask(x,picked,none,none,10,run)).ready.length,1);
+  console.log("PASS late rejection withholds earlier staged pages, preserving forced and independent boundaries");
+}
 if(process.argv.includes("--browser"))await browserChecks();
 assert.deepEqual(failures,[]);
 async function browserChecks(){

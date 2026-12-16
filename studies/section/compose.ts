@@ -10,6 +10,8 @@ import {partitions} from "../reading/spread";
 import {keepSourceGrids,ledgerFallback} from "../reading/sourcegrid";
 import {alternatives} from "../reading/options";
 import {protectedFlow} from "./cues";
+import {taskTrees,type TaskPart} from "../reading/task-tree";
+import {groupBody,taskLayouts} from "./task-layout";
 
 type Piece={figure?:Choice["figure"];html:string;weight:number;kind:string;owner:number;i:number};
 type SetOfPieces={items:Piece[];weight:number};
@@ -168,17 +170,17 @@ export function combine(map:Choice[][],g:Indexed,base:number,density:string,id:P
   const ceiling=bodyMinimum(base);
   const attached=new Set([...captions,...reader?.together??[]]);
   const windows=dense?pieces.map((_,i)=>reserveWindow(pieces,i,captions)):[];
-  function add(rows:SetOfPieces[],shape:string,cols:number,emphasis:number,benefit:number){
+  function add(rows:SetOfPieces[],shape:string,cols:number,emphasis:number,benefit:number,structured?:string){
     const flat=rows.flatMap(r=>r.items),start=flat[0].i,end=flat.at(-1)!.i+1;
     if(flat.some((x,k)=>x.i!==start+k)||end-start<2||flat.at(-1)?.kind==="heading")return;
     const expressions=flat.filter(x=>x.figure);
     const figure=expressions[0]?.figure;
     const weight=sum(flat);
     const scale=rows.length>=2&&weight/rows.length<=16?1.29:weight<=17?1.29:weight<=42?1.13:1;
-    const family=JSON.stringify([shape,emphasis,rows.map(row=>row.items.length)]);
+    const family=JSON.stringify([shape,emphasis,cols,rows.map(row=>row.items.length)]);
     const sizes=[Math.round(base*scale),base,Math.max(ceiling,Math.round(base*(dense?.93:1))),ceiling];
     if(rows.length>1&&weight/rows.length<=20)sizes.unshift(Math.round(base*1.55));
-    const content=rows.map(card).join("");
+    const content=structured??rows.map(card).join("");
     const claims=bundle(expressions.map(x=>x.figure!),content,dense?3:sparse?1:2);
     if(!claims)return;
     if(claims.length>1){
@@ -188,8 +190,8 @@ export function combine(map:Choice[][],g:Indexed,base:number,density:string,id:P
       benefit+=24*claims.length;
     }
     for(const size of new Set(sizes)){
-      const css="--s51-cols:"+cols+";--s51-left:"+emphasis+"fr;--s51-right:"+(100-emphasis)+"fr;--s51-size:"+size+"px";
-      const html='<article class="s51 '+shape+(claims.length>1?" s52-ledger":"")+'" data-grammar="'+shape+'" style="'+css+'">'+content+'</article>';
+      const css="--s51-cols:"+(structured?6:cols)+";--s51-left:"+emphasis+"fr;--s51-right:"+(100-emphasis)+"fr;--s51-size:"+size+"px";
+      const html='<article class="s51 '+shape+(structured?" s58-task":"")+(claims.length>1?" s52-ledger":"")+'" data-grammar="'+shape+'" style="'+css+'">'+content+'</article>';
       const cost=Math.round(Math.max(0,base-size)*1.6);
       const scope52=windows[start];
       map[start].push({start,end,shape,benefit,cost,html,figure,extent:{family,width:emphasis,columns:cols,em:size,floor:ceiling,preferred:base},claims,...(scope52?.end===end?{scope52}:{})});
@@ -225,6 +227,29 @@ export function combine(map:Choice[][],g:Indexed,base:number,density:string,id:P
         add([wrap(compact)],"s51-message-source",1,50,72);
       }
       start=end-1;
+    }
+  }
+  if(reader&&!sparse)for(const tree of taskTrees(g)){
+    const {start,end}=tree;
+    if(tree.status!=="resolved"||captions.has(start)||captions.has(end))continue;
+    const range=pieces.slice(start,end);
+    if(!range.every((p):p is Piece=>!!p&&!tables.get(p.i)?.custom&&p.kind!=="offline"))continue;
+    const intent=reader.intent(start,end);
+    if(intent.status!=="resolved"||!intent.hierarchy)continue;
+    const at=(i:number)=>range[i-start];
+    const render=(parts:TaskPart[])=>parts.map(part=>identity(at(part.block))).join("");
+    const band=(parts:TaskPart[])=>parts.length?'<div class="s51-card s58-band">'+parts.map(p=>{
+      const item=at(p.block);
+      return identity(p.role==="claim"&&item.kind==="text"?{...item,kind:"principal"}:item);
+    }).join("")+'</div>':"";
+    const common=(items:TaskPart[])=>wrap(items.map(x=>at(x.block)));
+    const parts=[common(tree.lead),...tree.branches.map(b=>wrap(range.slice(b.start-start,b.end-start))),
+      common(tree.tail)].filter(r=>r.items.length);
+    for(const layout of taskLayouts(tree,i=>at(i).weight)){
+      const body=tree.branches.map((b,i)=>'<div class="s51-card" style="--s58-span:'+layout.widths[i]+'">'+
+        groupBody(b,render,layout.nestedColumns)+'</div>').join("");
+      const markup=band(tree.lead)+body+band(tree.tail);
+      add(parts,"s51-tree-"+layout.kind,layout.columns,50,138,markup);
     }
   }
   // Sibling panels may have heterogeneous leaf kinds. Each panel is a

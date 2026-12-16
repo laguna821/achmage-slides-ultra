@@ -55,6 +55,10 @@ function contrast(fg:Color,bg:Color,opacity:number){
   const ratio=luminance(paint(fg,bg,opacity))/luminance(bg);
   return Math.max(ratio,1/ratio);
 }
+function borderVisible(css:string,backdrop:Color,opacity:number){
+  const fg=color(css);
+  return fg?contrast(fg,backdrop,opacity)>1.01:css!=="transparent";
+}
 function intersection(a:Box,b:Box,horizontal=true,vertical=true):Box {
   const x=horizontal?Math.max(a.x,b.x):a.x,y=vertical?Math.max(a.y,b.y):a.y;
   const w=horizontal?Math.min(a.x+a.w,b.x+b.w)-x:a.w,h=vertical?Math.min(a.y+a.h,b.y+b.h)-y:a.h;
@@ -111,7 +115,8 @@ export function visibleStructure(area:HTMLElement):VisibleStructure {
       const opaque=bg&&bg[3]*opacity>.95;
       if(opaque&&css.position!=="static")covers.push({node:el,box:bounds()});
       if(tag==="table"||(tag!=="td"&&tag!=="th"&&
-        ((parseFloat(css.borderTopWidth)>0&&parseFloat(css.borderBottomWidth)>0)||
+        ((parseFloat(css.borderTopWidth)>0&&parseFloat(css.borderBottomWidth)>0&&
+          borderVisible(css.borderTopColor,backdrop,opacity)&&borderVisible(css.borderBottomColor,backdrop,opacity))||
          (bg&&bg[3]>.1&&contrast(bg,parent.bg,opacity)>1.08)))){
         const box=intersection(bounds(),clip);
         if(box.w&&box.h)v.frames.push(box);

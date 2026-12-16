@@ -3,6 +3,8 @@ import type {Box,Point,VisibleStructure,VisibleText} from "../section/visible-st
 import {observedPlots} from "../section/visible-structure";
 import {visibleName} from "./visible-name";
 
+import {checkHierarchy} from "../section/visible-hierarchy";
+
 export interface SlideVerdict {
   status:"pass"|"violation"|"unknown"|"protected";
   reasons:string[];
@@ -213,6 +215,12 @@ export function slideVerdict(intent:SlideIntent,visible:VisibleStructure):SlideV
   if(!visible.items.length||visible.width<=0||visible.height<=0){
     flag(visible.images.length?"image-content":"no-observations","source");
     return result();
+  }
+  if(intent.hierarchy){
+    const h=checkHierarchy(intent.hierarchy,visible);
+    for(const code of h.violations)flag(code,"placement","violation");
+    for(const code of h.unknown)flag(code,"placement");
+    metrics.supportRisk+=h.risk;
   }
   const find=locate(visible.items);
   const read=(s:string)=>find(s).filter(legible);

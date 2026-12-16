@@ -1333,7 +1333,7 @@ export async function observe({
       reviewMissing:countReview("violation",/^(?:evidence-missing|peer-missing)/),
       reviewOwnership:countReview("violation",/^(?:evidence-misbound|qualifier-misbound)/),
       reviewCondition:countReview("violation",/^(?:qualifier-missing|qualifier-unreadable)/),
-      reviewHierarchy:countReview("violation",/^(?:unequal-peers|competing-focus)/),
+      reviewHierarchy:countReview("violation",/^(?:unequal-peers|competing-focus|hierarchy-|scope-expanded|scope-narrowed)/),
       reviewChart:countReview("violation",/^(?:recipe:|veto:|wrong-window|wrong-focus|missing-focus)/),
       reviewUnknownTask:countReview("unknown",/^(?:unresolved-intent)/),
       reviewUnknownMain:countReview("unknown",/^(?:primary-unobserved)/),

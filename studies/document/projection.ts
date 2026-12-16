@@ -15,6 +15,7 @@ import {tagPassages} from "../../src/v4/language";
 import {quotePanel} from "../reading/spread";
 import {license,type License} from "../reading/claim";
 import {interpret} from "./claims";
+import {composedComparison} from "../reading/comparisons";
 import {arm,level,marked,outline,smallest,type DocumentGroup,type Projection,type DocumentOutline} from "./ownership";
 import {comparisonFigure,record,namedSeries} from "../../src/v4/compose";
 import {bodyMinimum} from "../../src/v4/typography";
@@ -133,11 +134,20 @@ export async function prepare(groups:DocumentGroup[],raw:string,s:AchmageSetting
   }
   if(!visual)return;
   for(const t of traces){
-    if(t.status!=="confirmed"||t.kind!=="prose"||!["body","quote"].includes(t.scope)||t.rows.some(r=>!r.field||!r.axis))continue;
-    const a=locate(groups,t.rows[0].value.start),z=locate(groups,t.rows.at(-1)!.value.start);
+    const siblings=t.kind==="list"&&composedComparison(t);
+    if(t.status!=="confirmed"||t.kind!=="prose"&&!siblings||!["body","quote"].includes(t.scope)||t.rows.some(r=>!r.field||!r.axis))continue;
+    const a=locate(groups,composedComparison(t)?t.start:t.rows[0].value.start),z=locate(groups,t.rows.at(-1)!.value.start);
     if(!a||!z||z.g!==a.g||a.index>z.index)continue;
     const run=a.g.blocks.slice(a.index,z.index+1);
-    if(run.some(b=>b.kind!=="flow"||level(b)||b.superseded||b.media?.length||b.clips?.length||marked(b)||b.restricted&&t.scope!=="quote"))continue;
+    if(siblings){
+      const list=run.at(-1);
+      if(run.length!==2||run[0].kind!=="flow"||list?.kind!=="list"||list.branches||list.start!==null||
+         list.items.length!==t.rows.length||!list.node||!t.rows.every((row,i)=>{
+           const item=smallest(list.node!.source,row.value);
+           return item?.index===i&&row.axis&&item.x.start<=row.axis.start&&row.unit&&item.x.end>=row.unit.end;
+         }))continue;
+    }
+    if(run.some((b,i)=>b.kind!=="flow"&&!(siblings&&i===run.length-1)||level(b)||b.superseded||b.media?.length||b.clips?.length||marked(b)||b.restricted&&t.scope!=="quote"))continue;
     if(t.scope==="quote"&&(run.length>1||run[0].kind!=="flow"||!run[0].html.startsWith("<blockquote>")||run[0].html.split("</blockquote>").length!==2))continue;
     const proof=license(raw,t,material,certificates);
     if(!proof.ok){settle(audit.get(t),undefined,proof.reason);continue;}
@@ -151,7 +161,7 @@ export async function prepare(groups:DocumentGroup[],raw:string,s:AchmageSetting
       return !namedSeries(b,{spec:{family:"bar",measure:proof.metric,labels:proof.labels,values:proof.values}});
     });
     settle(audit.get(t),conflicts?undefined:proof,"inconsistent-neighbor");
-    if(!conflicts)a.g.structure50!.charts.push({first:a.index,last:z.index,reading:t,license:proof});
+    if(!conflicts)a.g.structure50!.charts.push({first:a.index,last:z.index,reading:t,license:proof,...(siblings?{siblings:true as const}:{})});
   }
   if(v==="E")attachLedgers(groups,raw,material,traces);
   if(v==="E")attachSiblings(groups,raw,material,certificates);

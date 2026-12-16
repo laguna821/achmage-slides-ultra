@@ -12,8 +12,8 @@ const fields="decks pages origins lost unmapped invalid protectedFailures networ
 async function run(){
  if(process.env.ASU_LOCAL_ONLY!=="1"||!process.env.ASU_LOCAL_VAULT||process.env.DEBUG||process.env.PWDEBUG)throw Error();
  const sources=process.env.ASU_BASELINES?JSON.parse(process.env.ASU_BASELINES):[];
- if(sources.length&&sources.length!==2)throw Error();
- const editions=[...sources.map((root,i)=>({version:i?"P-056":"5.1.0",src:resolve(root,"src")})),{version:"P-057",src:resolve("src")}];
+ if(sources.length&&![2,3].includes(sources.length))throw Error();
+ const editions=[...sources.map((root,i)=>({version:["5.1.0","P-056","P-057"][i],src:resolve(root,"src")})),{version:"P-058",src:resolve("src")}];
  const library=localLibrary();
  const records=[...library.selected.dev,...library.selected.blind];
  if(records.length!==480){emit({incomplete:true,phase:"sampling",count:records.length});process.exitCode=1;return}
@@ -57,8 +57,8 @@ async function run(){
  }finally{if(host)await host.browser.close()}
  const pass=!errors&&stats.decks===480&&!["lost","protectedFailures","overflowPages","overlapPages","tableFailure","missingNumbers","networkRefs","blockedStorage"].some(k=>stats[k]);
  const reviews=stats.reviewPass+stats.reviewProtected+stats.reviewUnknown+stats.reviewViolation;
- const complete=pass&&(version!=="P-057"||reviews===stats.pages&&!stats.reviewViolation);
- emit({version,mode:"combined",selection:"180+300 current local sample",integrity:pass,complete,errors,stats,deltas});
+ const complete=pass&&(version!=="P-058"||reviews===stats.pages&&!stats.reviewViolation);
+ emit({version,engineSha:engine.bundleSha,stylesSha:engine.stylesSha,mode:"combined",selection:"180+300 current local sample",integrity:pass,complete,errors,stats,deltas});
  before.push({version,observations});
  if(!complete)process.exitCode=1;
  }

@@ -9,7 +9,7 @@ import {authorize,gridReceipt,permit,receipt} from "../../studies/reading/rights
 import {measuredDecisions} from "../v3/decision";
 import {assessSlide,finalReview,type PageReview} from "../../studies/reading/review";
 import {chartQuestion,slideIntent} from "../../studies/reading/slide-intent";
-import {allocate as search,type ReviewSearch} from "../../studies/reading/search";
+import {allocate as search,stageTask,type ReviewSearch} from "../../studies/reading/search";
 import {allocate,geometry} from "../../studies/section/measure";
 import {combine,smallTable,type Lease} from "../../studies/section/compose";
 import type {Indexed} from "../../studies/section/ownership";
@@ -2810,9 +2810,9 @@ export async function paginate(
       };
       const tableSlots=new Map<number,{tag:string;graphic:string;custom?:boolean}>();
       let textOnly51=new Set<number>();
-      const prepareSlot=async(i:number,editing:typeof book)=>{
+      const prepareSlot=async(i:number,editing:typeof book,position=pages.length)=>{
         const b=original.blocks[i];if(b.kind!=="table")return;
-        const result=await prepareCharts(b,blockId(i),editing,original.heading,pages.length,policy.pref.density??s.density??"adaptive",false,s.layoutEngine==="blocks"?undefined:s.semanticSelection,reader?chartQuestion(original,i):undefined);
+        const result=await prepareCharts(b,blockId(i),editing,original.heading,position,policy.pref.density??s.density??"adaptive",false,s.layoutEngine==="blocks"?undefined:s.semanticSelection,reader?chartQuestion(original,i):undefined);
         if(!result)return;
         registerSeries(blockId(i),result);
         const custom=Object.keys(editing.options(result.entry.key)).length>0;
@@ -2872,57 +2872,78 @@ export async function paginate(
         const nextBlock = g.blocks[i + 1];
         const picked=selected50.get(i);
         if(picked?.html){
-          let markup=picked.html;
-          const account=ledger52[i];if(held&&account)account.carry++;if(held&&!trial(held+pending+markup))carryHeading();
-          const drawings=picked.claims??(picked.figure?[picked.figure]:[]);
-          const receipts:Array<()=>boolean>=[];
-          const swaps:[string,string][]=[];
-          const scales=new Map<string,Scale>();
-          const staged=book.trial();
-          if(picked.shape.startsWith("s51-")||picked.shape==="s52-primary"||picked.shape==="s52-support"){
-            for(let j=i;j<picked.end;j++){
-              const before=tableSlots.get(j);if(!before)continue;
-              const now=await prepareSlot(j,staged);
-              // Keys depend on occurrence order. A mismatched dry run is not
-              // safe to install, so leave the range to native pagination.
-              if(!now||before.tag!==now.tag||before.graphic!==now.graphic||!markup.includes(now.tag)){markup="";break}
-            }
+          if(held){
+            if(ledger52[i])ledger52[i].carry++;
+            if(!trial(held+pending+picked.html))carryHeading();
           }
-          for(const fields of drawings){
-            const entry=await staged.add(fields.spec,g.heading,fields.origin,pages.length);
-            if(fields.spec.domain&&!entry.hidden){
-              if(entry.custom||!fields.spec.points||entry.current.labels.some((v,k)=>v!==fields.spec.labels[k])){markup="";break}
-              scales.set(entry.key,{bounds:fields.spec.domain,points:fields.spec.points});
+          const batch=await stageTask(picked,selected50,assessment?.keep,forced,
+            {book,markup:"",first:firstBlock,prefix:""},async(picked,previous,offset)=>{
+            const first=offset?picked.start:firstBlock;
+            const prefix=offset?"":held+pending;
+            const position=pages.length+offset;
+            let markup=picked.html??"";
+            const account=ledger52[picked.start];
+            const drawings=picked.claims??(picked.figure?[picked.figure]:[]);
+            const receipts:Array<()=>boolean>=[];
+            const swaps:[string,string][]=[];
+            const scales=new Map<string,Scale>();
+            const staged=previous.book.trial();
+            if(picked.shape.startsWith("s51-")||picked.shape==="s52-primary"||picked.shape==="s52-support"){
+              for(let j=picked.start;j<picked.end;j++){
+                const before=tableSlots.get(j);if(!before)continue;
+                const now=await prepareSlot(j,staged,position);
+                // Keys depend on occurrence order. A mismatched dry run is not
+                // safe to install, so leave the range to native pagination.
+                if(!now||before.tag!==now.tag||before.graphic!==now.graphic||!markup.includes(now.tag)){markup="";break}
+              }
             }
-            if(!entry.hidden&&!entry.custom){
-              const permitted=fields.license&&authorize(fields.license,staged.options(entry.key).labels,entry.original.labels);
-              receipts.push(()=>!!permitted&&receipt(area,permitted,entry.key));
+            for(const fields of drawings){
+              const entry=await staged.add(fields.spec,g.heading,fields.origin,position);
+              if(fields.spec.domain&&!entry.hidden){
+                if(entry.custom||!fields.spec.points||entry.current.labels.some((v,k)=>v!==fields.spec.labels[k])){markup="";break}
+                scales.set(entry.key,{bounds:fields.spec.domain,points:fields.spec.points});
+              }
+              if(!entry.hidden&&!entry.custom){
+                const permitted=fields.license&&authorize(fields.license,staged.options(entry.key).labels,entry.original.labels);
+                receipts.push(()=>!!permitted&&receipt(area,permitted,entry.key));
+              }
+              let pic=compare50(entry.current,fields.id,fields.metric);
+              if(entry.custom&&!entry.hidden){
+                try{
+                  const pictures=diagrams(entry.source,fields.id,d.font,d.base,Math.floor(d.width*.4),340);
+                  pic=pictures.length===1?pictures[0].html:"";
+                }catch{pic=""}
+              }
+              if(!pic&&!entry.hidden)markup="";
+              else{
+                const at=fields.markup.indexOf(' data-measure=');
+                const measure=fields.markup.slice(at,fields.markup.indexOf('" ',at+15)+1);
+                swaps.push([fields.markup,entry.hidden?"":pic.replace("<figure ",()=>'<figure data-figure="'+entry.key+'" '+measure+' ')]);
+              }
             }
-            let pic=compare50(entry.current,fields.id,fields.metric);
-            if(entry.custom&&!entry.hidden){
-              try{
-                const pictures=diagrams(entry.source,fields.id,d.font,d.base,Math.floor(d.width*.4),340);
-                pic=pictures.length===1?pictures[0].html:"";
-              }catch{pic=""}
+            markup=transform(markup,swaps)??"";if(markup&&account)account.final++;
+            if(markup&&trial(prefix+markup)&&verifiedGrid(area)&&insideBoard(area)&&geometry(area)&&receipts.every(valid=>valid())&&(picked.shape!=="s52-matrix"||onScale(area,scales))&&
+                (!assessment||!reader||assessSlide(reader.intent(first,picked.end),area,facetProofs,staticOutput).status!=="violation")){
+              return {book:staged,markup,first,prefix};
             }
-            if(!pic&&!entry.hidden)markup="";
-            else{
-              const at=fields.markup.indexOf(' data-measure=');
-              const measure=fields.markup.slice(at,fields.markup.indexOf('" ',at+15)+1);
-              swaps.push([fields.markup,entry.hidden?"":pic.replace("<figure ",()=>'<figure data-figure="'+entry.key+'" '+measure+' ')]);
+            return undefined;
+          });
+          if(!batch.failed){
+            for(const {edge,value} of batch.ready){
+              const {markup,prefix,first,book:staged}=value;
+              const account=ledger52[edge.start];
+              activeBlock=edge.start;firstBlock=first;through=edge.end-1;
+              reader?.ledger.count({...edge,html:markup,benefit:edge.benefit??0},"chosen");
+              if(account)account.committed++;
+              decision.rule="원문 묶음 · "+edge.shape;
+              decision.measured=edge.measured??1;decision.considered=edge.considered??decision.measured;
+              commit(prefix+markup,"body",through);
+              if(staged.entries.length)book.accept(staged);
+              pending=held="";
             }
+            i=through;continue;
           }
-          markup=transform(markup,swaps)??"";if(markup&&account)account.final++;
-          if(markup&&trial(held+pending+markup)&&verifiedGrid(area)&&insideBoard(area)&&geometry(area)&&receipts.every(valid=>valid())&&(picked.shape!=="s52-matrix"||onScale(area,scales))&&
-              (!assessment||!reader||assessSlide(reader.intent(firstBlock,picked.end),area,facetProofs,staticOutput).status!=="violation")){
-            reader?.ledger.count({...picked,html:markup,benefit:picked.benefit??0},"chosen");
-            if(account)account.committed++;decision.rule="원문 묶음 · "+picked.shape;
-            decision.measured=picked.measured??1;decision.considered=picked.considered??decision.measured;
-            through=picked.end-1;
-            commit(held+pending+markup,"body",through);if(staged.entries.length)book.accept(staged);
-            pending=held="";i=through;continue;
-          }
-          const suffix=assessment?.reject?.(picked,pages.slice(-3).map(p=>p.direction52??""));
+          const suffix=assessment?.reject?.(batch.failed,pages.slice(-3).map(p=>p.direction52??""),i);
           if(suffix?.length){
             for(const at of selected50.keys())if(at>=i)selected50.delete(at);
             for(const edge of suffix)if(edge.html)selected50.set(edge.start,edge);

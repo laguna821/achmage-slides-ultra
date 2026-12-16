@@ -1,8 +1,8 @@
 # Achmage Slides Ultra 1920
 
-> **Development branch · P-057.** This branch contains a local preview of the 6.0 semantic engine. The installation and release instructions below describe 5.1.0. In automatic semantic composition, the rules and combined modes keep source media requests offline. Chart questions are read from the local passage. Eligible evidence and limitations are checked again at the final slide size. Ambiguous material stays in its source form when no safe representation is available. Manual changes remain protected. Read [the implementation record](docs/execution/E-057.md) for observed limits and outstanding reader validation.
->
-> **개발 브랜치 안내**　아래 설치 지침은 5.1.0 공개판에 해당합니다. P-057은 원문의 질문·근거·예외를 함께 판독하고, 실제 화면의 강조와 배치가 맞는지 다시 확인합니다. 규칙·통합 모드에서는 원문에 있는 외부 이미지와 영상 표지를 자동으로 내려받지 않습니다. 사용자가 편집한 장표는 보호하며, 판단 근거가 부족하면 미확정으로 남깁니다. 실제 독자의 첫 요지와 정독 효과는 아직 검증 중입니다.
+> **Development branch · P-058.** The installation instructions below apply to 5.1.0. The local 6.0 preview tests the scope of shared claims, nested evidence and local qualifications against their rendered positions. Adaptive and dense modes prefer one readable slide for one supported task. Independent decisions, manual edits, uncertainty and explicit sparse settings retain their own constraints. Rules and combined modes keep source media offline. See the [execution record](docs/execution/E-058.md) for measured limits and pending reader validation.
+
+> **개발 브랜치 안내**　아래 설치 안내는 5.1.0 공개판에 해당합니다. P-058은 공통 결론이 어느 근거까지 적용되는지 원문에서 찾고, 조판한 뒤 보이는 영역과 순서를 다시 확인합니다. 혼합형·고밀도형은 하나의 과제가 읽기 하한과 귀속 검사를 통과하면 한 장을 우선합니다. 별개 결정은 나누고, 저밀도와 수동 편집은 그대로 존중합니다. 규칙·통합 모드에서는 외부 이미지와 영상 표지를 자동으로 내려받지 않습니다. 한영 수치 비교는 항목과 단위가 입증된 표현만 허용합니다. 실제 독해 효과와 공개 승격 여부는 [실행 기록](docs/execution/E-058.md)에 구분해 둡니다.
 
 **5.1.0** · [Install or update](#install-or-update) · [Release notes · 한국어 안내](docs/release/5.1.0.md) · [Document composition](studies/section) · [Chart selection](src/v3/panels.ts) · [Research](docs/research/REGISTER.md)
 

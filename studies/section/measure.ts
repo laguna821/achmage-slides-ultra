@@ -1,5 +1,7 @@
 import {solve,plan,type Choice,type Edge} from "../document/planner";
 
+import {taskCss} from "./task-layout";
+
 export const sectionCss=`
 .sheet .s51{display:grid;gap:.68em;grid-template-columns:repeat(var(--s51-cols),minmax(0,1fr));font-size:var(--s51-size);line-height:1.41;width:100%;align-items:stretch;min-width:0}
 .sheet .s51[style*="--s51-cols:2;"]{grid-template-columns:minmax(0,var(--s51-left)) minmax(0,var(--s51-right))}
@@ -41,6 +43,7 @@ export const sectionCss=`
 .sheet .s51 .s51-image img.asu-media{display:block;width:auto;max-height:350px;max-width:100%;height:auto;object-fit:contain;margin:auto}
 .sheet .s51-stack .s51-card{box-shadow:inset .15em 0 var(--accent);border-radius:.12em .54em .54em .12em}
 @media(max-width:840px){#stage.reading .sheet .s51[style]{grid-template-columns:1fr}#stage.reading .sheet .s51 .s51-card{grid-area:auto;font-size:clamp(16px,4vw,26px)}#stage.reading .sheet .s51-quantity{white-space:normal}}
+${taskCss}
 `;
 function overlap(a:DOMRect,b:DOMRect){
   return Math.min(a.right,b.right)-Math.max(a.left,b.left)>1.5&&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>1.5;
