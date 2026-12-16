@@ -449,10 +449,24 @@ export async function paginate(
         if(owner.kind!=="flow"||hasApproval(b))continue;
         const pick=choices.get(b);
         if(book.hasSavedEdits&&pick?.spec&&b.kind==="flow"){
-          const slot=await book.trial().add(pick.spec,g.heading,b.html,pages.length);
-          if(Object.keys(book.options(slot.key)).length){editedFigures.add(j);continue}
+          const saved=async(spec:typeof pick.spec,through=0)=>{
+            const run=g.blocks.slice(j,j+1+through);
+            if(run.length!==through+1||run.some(block=>block.kind!=="flow"))return false;
+            const source=run.map(part=>part.kind==="flow"?part.html:"").join("");
+            const slot=await book.trial().add(spec,g.heading,source,pages.length);
+            return Object.keys(book.options(slot.key)).length>0;
+          };
+          if(pick.options?.length){
+            const options:typeof pick.options=[];
+            for(const o of pick.options)if(await saved(o.spec,o.fact.through))options.push(o);
+            const first=options[0];
+            if(first){
+              choices.set(b,{...pick,options,spec:first.spec,reason:first.reason,evidence:first.fact});
+              editedFigures.add(j);continue;
+            }
+          }else if(await saved(pick.spec)){editedFigures.add(j);continue}
         }
-        choices.set(b,{mode:"text",reason:"원문 문장과 강조 유지"});
+        choices.set(b,{mode:"text",reason:"원문 문장과 강조 유지",proposals:pick?.proposals});
       }
       let section:ReturnType<typeof sectionCosts>|undefined;
       let proof:import("../v4/typography").ResolvedLayoutPlan["composition"];
@@ -1399,7 +1413,7 @@ export async function paginate(
               sequence(
                 br.children.length,
                 (at, n) =>
-                  heading +
+                  (!editorial||at===0?heading:"") +
                   '<div class="branch-list" data-grammar="nested-detail">' +
                   br.children
                     .slice(at, at + n)
@@ -1408,7 +1422,7 @@ export async function paginate(
                   "</div>",
                 max,
                 "body",
-                (i) => heading + "<div>" + br.children[i] + "</div>",
+                (i) => (!editorial||i===0?heading:"") + "<div>" + br.children[i] + "</div>",
               );
             }
             return;

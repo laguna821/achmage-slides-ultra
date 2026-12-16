@@ -17,6 +17,7 @@ const cases=[
  ["prose","## 비용\n\n동관의 예산은 30억 원이고 서관의 예산은 20억 원이다.\n\n단, 공사비는 제외한다."],
  ["repeat","## Workshop Workshop Workshop\n\n**Again.**\n\n**Again.**"],
  ["long","## 점검 원장\n\n| 참조 | 열람 건수 |\n|---|---:|\n"+Array.from({length:50},(_,i)=>"| REF"+(100+i)+" | "+(300+i)+" |").join("\n")],
+ ["branches","## 보관 순서\n\n- 첫째 묶음\n  - 원고\n  - 표지\n  - 목록\n  - 색인\n  - 부록\n  - 번역\n- 둘째 묶음\n  - 사진\n  - 자료"],
  ["owners","## Decisions\n\n### North\n\nRiver access.\n\nOnly on weekdays.\n\n### South\n\nRail access.\n\nOnly in winter."],
 ];
 const errorsSeen=[],results=[];
@@ -40,8 +41,9 @@ try {
     const area=document.querySelector(".area");
     const range=document.createRange(), el=[...area.querySelectorAll("p,h1,h2,h3,h4,h5,h6,li,th,td")].filter(x=>x.getBoundingClientRect().width>0);
     const lines=el.map(x=>{const r=x.getBoundingClientRect(),s=getComputedStyle(x);return {text:x.innerText.trim(),x:r.x,y:r.y,w:r.width,h:r.height,size:parseFloat(s.fontSize),weight:s.fontWeight}});
+    const originalText=area.innerText;
     const broken=el.some(node=>Array.from(node.childNodes).some(t=>t.nodeType===3&&Array.from(t.textContent.matchAll(/Workshop/g)).some(m=>{range.setStart(t,m.index);range.setEnd(t,m.index+8);return new Set(Array.from(range.getClientRects(),r=>Math.round(r.top))).size>1})));
-    return {lines,broken,figures:area.querySelectorAll("figure").length,svg:area.querySelectorAll("svg").length};
+    return {lines,broken,branchCount:originalText.split("첫째 묶음").length-1,figures:area.querySelectorAll("figure").length,svg:area.querySelectorAll("svg").length};
    });
    if(id==="owners"){
     // Independently specified ground truth. Use the nearest preceding heading
@@ -81,6 +83,7 @@ try {
     const hook=all.find(x=>x.text==="딸깍."),context=all.find(x=>x.text.includes("사흘"));
     check(hook&&context&&hook.size>=2.5*context.size,"authored isolated turn has no visual stress");
   }
+  if(id==="branches")check(record.pages.reduce((n,p)=>n+p.branchCount,0)===1,"duplicated or missing parent list title");
   if(id==="long")for(let i=0;i<50;i++)check(texts.filter(t=>t==="REF"+(100+i)).length===1,"missing/duplicated row "+i);
   if(id==="prose")check(!record.pages.some(p=>p.figures||p.svg),"unrequested visual");
   if(id==="repeat"){check(!record.pages.some(p=>p.broken),"Workshop split");check(texts.filter(t=>t==="Again.").length===2,"literal repetition")}
