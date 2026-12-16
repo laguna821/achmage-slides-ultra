@@ -458,7 +458,8 @@ export function factProducers(rules){
  };
  bind("profile","observations categories subjects series times groups indicators parts timeOrder intrinsicOrder nonTemporalCategories unorderedCategories noTargetOrBands actualTarget pairPerCategory valuePerCategory notWhole similarShares subPercent allPositive negative fractional nodes edges twoWayFlows branches absoluteRegionalTotal rateOrDensity repeatedOvershoot sameUnit mixedUnits twoCategories thousands tensOfThousands hundredsOfCells");
  bind("reading","peerPoints noImage numericComparison trend direction overlay separateTrends rank gap distribution exactValues composition ownership handoff criticalPath showHierarchy proceduralOrder stateChange messageOrder compareGroups compareIndicators compareMagnitude finalScores timeChange attainmentTrend gapOnly ranksOnly exactQuantiles exactRegionalRank rankOverLocation distributionShape scoreTrend compareConversion beforeAfter performanceBands correlation");
- bind("render","thinBars lineOverlap tinyCells overlapPoints");
+ bind("profile","onePath oneWayStages returns cycle onlyLoss hundredsNodes hundredsRegions levels hierarchyOnly maxGroupCount thousandsPerGroup categoricalGrid pointEvents duration financial observedBivariate");
+ bind("render","thinBars lineOverlap tinyCells overlapPoints circleOverlap");
  bind("output","presentation staticOutput");
  const used=[...new Set(rules.flatMap(r=>r.terms.flat().map(t=>t[0])))].sort();
  return Object.fromEntries(used.map(name=>[name,producers.get(name)??"unavailable"]));

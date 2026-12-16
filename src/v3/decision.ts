@@ -1,5 +1,5 @@
 import { chartTypes, dictionary, factSources, rules, type Rule, type Term } from "./selectionIndex";
-import { numeric, type DataProfile } from "./profile";
+import { dateKey, numeric, type DataProfile } from "./profile";
 
 // Absence means unknown. False is evidence against a proposition, never a missing observation.
 export type Facts = Readonly<Record<string, number | boolean | undefined>>;
@@ -76,6 +76,96 @@ export function readingIntent(heading:string):Facts {
   for(const [key,re] of Object.entries(tasks))if(re.test(plain))facts[key]=true;
   return facts;
 }
+function flowFacts(p:DataProfile):Facts {
+  const {from,to,value}=p.cols;
+  if(from==null||to==null)return {};
+  const links=new Map<string,Map<string,number>>(),incoming=new Map<string,number>();
+  let repeated=false,twoWayFlows=false;
+  for(const [i,row] of p.rows.entries()){
+    const a=row[from],b=row[to];
+    const next=links.get(a)??new Map<string,number>();
+    if(next.has(b)){repeated=true;continue}
+    if(links.get(b)?.has(a))twoWayFlows=true;
+    next.set(b,i);
+    links.set(a,next);
+    if(!incoming.has(a))incoming.set(a,0);
+    incoming.set(b,(incoming.get(b)??0)+1);
+  }
+  const nodes=incoming.size,edges=[...incoming.values()].reduce((a,b)=>a+b,0);
+  const branches=[...links.values()].some(next=>next.size>1);
+  const merges=[...incoming.values()].some(n=>n>1);
+  const queue=[...incoming].filter(([,n])=>!n).map(([key])=>key);
+  const starts=queue.length,level=new Map(queue.map(key=>[key,0]));
+  const sequence:number[]=[];
+  let staged=true;
+  for(let i=0;i<queue.length;i++){
+    const u=queue[i],depth=level.get(u)!+1;
+    for(const [v,index] of links.get(u)??[]){
+      sequence.push(index);
+      if(level.has(v)&&level.get(v)!==depth)staged=false;
+      level.set(v,depth);
+      const left=incoming.get(v)!-1;
+      incoming.set(v,left);
+      if(!left)queue.push(v);
+    }
+  }
+  const returns=queue.length!==nodes;
+  const onePath=!returns&&starts===1&&!branches&&!merges;
+  let cycle:boolean|undefined=returns?undefined:false;
+  if(returns&&!branches&&!merges&&edges===nodes){
+    const seen=new Set<string>();
+    let current=p.rows[0][from];
+    while(!seen.has(current)){
+      seen.add(current);
+      current=links.get(current)!.keys().next().value!;
+    }
+    cycle=seen.size===nodes;
+  }
+  const amounts=value==null?[]:sequence.map(i=>p.numbers[value][i]);
+  const loss=onePath&&!repeated&&amounts.length>1&&amounts.every(x=>Number.isFinite(x)&&x>=0)
+    ?amounts.every((x,i)=>!i||x<amounts[i-1]):undefined;
+  return {nodes,edges,twoWayFlows,branches,returns,cycle,onePath,onlyLoss:loss,
+    oneWayStages:!returns&&staged,hundredsNodes:nodes>=100};
+}
+
+function tableFacts(p:DataProfile):Facts {
+  const {rows,cols:c}=p;
+  const out:Record<string,number|boolean|undefined>={};
+  const kinds=new Set(p.candidates.map(s=>s.kind));
+  if(kinds.has("candlestick"))out.financial=true;
+  if(kinds.has("scatter")&&p.metrics.length===2)out.observedBivariate=true;
+  if(c.region!=null)out.hundredsRegions=new Set(rows.map(r=>r[c.region!])).size>=100;
+  if(c.parent!=null&&c.label!=null){
+    const leaves=new Set(rows.map(row=>row[c.label!]));
+    if(leaves.size===rows.length&&rows.every(row=>!leaves.has(row[c.parent!]))){
+      out.levels=2;
+      if(p.head.length===2)out.hierarchyOnly=true;
+    }
+  }
+  if(c.label!=null&&c.group!=null&&c.time==null&&c.value!=null){
+    const cols=new Set(rows.map(r=>r[c.label!])).size,groups=new Set(rows.map(r=>r[c.group!])).size;
+    const cells=new Set(rows.map(r=>JSON.stringify([r[c.label!],r[c.group!]]))).size;
+    out.categoricalGrid=cells===rows.length&&cells===cols*groups&&p.numbers[c.value].length===rows.length;
+  }
+  const group=c.group??c.label;
+  if(group!=null&&c.value!=null&&p.numbers[c.value].length===rows.length&&
+     (kinds.has("box")||kinds.has("beeswarm")||kinds.has("ridgeline"))){
+    const counts=new Map<string,number>();
+    for(const row of rows)counts.set(row[group],(counts.get(row[group])??0)+1);
+    out.maxGroupCount=Math.max(...counts.values());
+    out.thousandsPerGroup=Math.min(...counts.values())>=1000;
+  }
+  if(c.start!=null&&c.end!=null&&kinds.has("timeline")){
+    const days=rows.map(row=>[row[c.start!],row[c.end!]]);
+    if(days.every(pair=>pair.every(s=>s.match(/\d+/gu)?.length===3&&Number.isFinite(dateKey(s))))){
+      const spans=days.map(([a,b])=>dateKey(b)-dateKey(a));
+      if(spans.every(n=>n===0)){out.pointEvents=true;out.duration=false}
+      if(spans.every(n=>n>0)){out.pointEvents=false;out.duration=true}
+    }
+  }
+  return out;
+}
+
 export function profileFacts(p:DataProfile,intent:Facts,whole:boolean,close:boolean):Facts{
   const {rows,cols:c,observations:o,head}=p;
   const distinct=(k:number|undefined)=>k==null?undefined:new Set(rows.map(row=>row[k])).size;
@@ -89,11 +179,6 @@ export function profileFacts(p:DataProfile,intent:Facts,whole:boolean,close:bool
   const units=[...measureColumns].map(i=>p.unit[i]);
   const sameUnit=units.length>=2&&units.every(Boolean)?new Set(units).size===1:undefined;
   const metric=c.value==null?"":head[c.value];
-  const pairs=c.from!=null&&c.to!=null?rows.map(r=>[r[c.from!],r[c.to!]]):[];
-  const ids=new Set(pairs.flat());
-  const edges=new Set(pairs.map(a=>JSON.stringify(a)));
-  const reversed=pairs.some(([a,b])=>a!==b&&edges.has(JSON.stringify([b,a])));
-  const branch=pairs.length>0&&new Set(pairs.map(a=>a[0])).size<pairs.length;
   const positive=measured?values.every(n=>n>0):undefined;
   const absolute=c.region!=null&&/매출|인구수|인원|총액|population|revenue|sales/iu.test(metric)&&
     !/당|밀도|평균|비율|률|%|rate|per capita|density/iu.test(metric);
@@ -113,8 +198,7 @@ export function profileFacts(p:DataProfile,intent:Facts,whole:boolean,close:bool
     similarShares:whole?close:undefined,
     subPercent:whole?values.some(v=>!Number.isInteger(v)):undefined,allPositive:positive,
     negative:measured?values.some(v=>v<0):undefined,fractional:measured?values.some(v=>!Number.isInteger(v)):undefined,
-    nodes:ids.size||undefined,edges:edges.size||undefined,twoWayFlows:pairs.length?reversed:undefined,
-    branches:pairs.length?branch:undefined,absoluteRegionalTotal:absolute||undefined,
+    ...flowFacts(p),...tableFacts(p),absoluteRegionalTotal:absolute||undefined,
     rateOrDensity:c.region!=null&&/밀도|비율|률|%|density|rate/iu.test(metric)||undefined,
     repeatedOvershoot:c.target!=null&&measured?values.filter((v,i)=>v>p.numbers[c.target!]?.[i]).length>=2:undefined};
 }
@@ -191,10 +275,10 @@ export function measuredFacts(id:string,boxes:readonly Box[],lines:readonly Poin
   if(!boxes.length||boxes.some(b=>b.height<=0||b.width<0||![b.left,b.top,b.width,b.height].every(Number.isFinite)))return {};
   if(id==="bar-horizontal")return {categories:boxes.length,thinBars:boxes.some(b=>b.height<3)};
   if(id==="marimekko")return {tinyCells:boxes.some(b=>Math.min(b.width,b.height)<16)};
-  if(id==="scatter"){
+  if(id==="scatter"||id==="bubble"||id==="symbol-map"){
     const overlapPoints=boxes.some((a,i)=>boxes.slice(i+1).some(b=>
       Math.hypot(a.left+a.width/2-b.left-b.width/2,a.top+a.height/2-b.top-b.height/2)<(a.width+b.width)/2));
-    return {overlapPoints,thousands:boxes.length>=1000};
+    return {overlapPoints,circleOverlap:overlapPoints,thousands:boxes.length>=1000};
   }
   return {};
 }
@@ -230,7 +314,7 @@ export function measuredDecisions(area:HTMLElement,staticOutput?:boolean,proofs?
     if(!id||!pending)continue;
     const lines=id==="line"||id==="slope"?
       Array.from(figure.querySelectorAll<SVGPathElement>('[data-ve="draw"]>path'),plottedLine):[];
-    const selector=id==="bar-horizontal"?".bar .track>i,[data-vm]>rect":id==="scatter"?"[data-vm]>circle":
+    const selector=id==="bar-horizontal"?".bar .track>i,[data-vm]>rect":["scatter","bubble","symbol-map"].includes(id)?"[data-vm]>circle":
       id==="marimekko"?"[data-vm]>rect":"";
     const boxes=selector?Array.from(figure.querySelectorAll(selector),el=>el.getBoundingClientRect()):[];
     const facts={...measuredFacts(id,boxes,lines),staticOutput};
