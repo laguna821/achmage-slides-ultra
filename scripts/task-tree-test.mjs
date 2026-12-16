@@ -230,6 +230,10 @@ test("explicit ordinal subsets, unlisted exceptions and unrelated scope nouns do
     ["결론은 앞의 두 검사를 함께 진행하는 것이다.",[0,2]],
     ["결론은 마지막 두 검사를 함께 진행하는 것이다.",[2,4]],
     ["Conclusion: run all three reports.",[]],
+    ["Conclusion: run 0 checks.",[]],
+    ["결론은 0개 검사를 함께 진행하는 것이다.",[]],
+    ["Conclusion: run all three checks but the second.",[]],
+    ["Conclusion: run all three checks other than the last.",[]],
     ["Conclusion: run all checks except the remaining ones.",[]],
     ["결론은 세 검사 중 두 가지만 진행하는 것이다.",[]],
   ]){

@@ -52,7 +52,10 @@ function referenceCount(text:string){
   if(/^(?:both(?: of them)?|둘)$/u.test(value))return 2;
   if(value==="셋")return 3;
   if(value==="넷")return 4;
-  return Math.max(countWords.indexOf(value),countKo.indexOf(value),Number(value)||0)||"all";
+  if(/^\d+$/u.test(value))return Number(value);
+  const n=Math.max(countWords.indexOf(value),countKo.indexOf(value));
+  if(n>0)return n;
+  if(/^(?:모든|전체|각|all|every|each|(?:of )?them)$/u.test(value))return "all";
 }
 
 const partial=/일부|몇몇|중(?:에서?)?\s*(?:하나|한\s*(?:개|가지)|둘|두|세|[0-9])|(?:^|\s)한\s*(?:검사|점검|확인\s*사항|항목|대상|방법|단계|가지|집단|사례)|\bone\s+(?:check|test|inspection|group|item|case|section|method|criterion|step|task|region|option|team|branch)\b|(?:두|세|네|\d+)\s*(?:가지|개)?\s*만|\b(?:some|either|several|subset|few|one of|(?:two|three|four|five|six|\d+) of (?:the|these) (?:two|three|four|five|six|\d+))\b/iu;
@@ -79,6 +82,7 @@ function references(labels:{name:string;id:number}[],roots:number[]){
   return (raw:string,alternatives:number[]):Referent|undefined=>{
     const text=normalized(raw);
     const count=referenceCount(text);
+    if(count===0||/\bbut\s+(?:not\s+)?(?:the\s+)?(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|final|\d+(?:st|nd|rd|th))\b/iu.test(text))return unresolved();
     const index=ordinal(text,roots);
     if(index!==undefined){
       if(index<0||index>=roots.length||count!==undefined||partial.test(text)||

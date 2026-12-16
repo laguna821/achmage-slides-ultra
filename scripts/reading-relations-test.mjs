@@ -225,6 +225,17 @@ for(const [source,inconsistent] of [
   assert.equal((await approvals(raw)).length,1);
   assert.equal((await approvals("## Review\n\n"+inconsistent)).length,0);
 });
+test("a following repudiation of authenticity or a shared currency blocks the earlier comparison",async()=>{
+  for(const [source,withdrawal] of [
+    ["The mean demand was highest at the north yard at 92 kWh, followed by the south yard at 88 kWh and the west yard at 75 kWh.","These are fabricated numbers."],
+    ["The mean cost was £18 for the first team versus £18 for the other team.","The two values use different currencies."],
+    [koText,"이 수치는 조작된 숫자다."],[koText,"두 값에 사용된 통화가 서로 다르다."],
+  ]){
+    const raw="## Review\n\n"+source;
+    assert.equal((await approvals(raw)).length,1);
+    assert.equal((await approvals(raw+" "+withdrawal)).length,0,withdrawal);
+  }
+});
 test("a new temporal denominator cannot overwrite the shared cohort in the lead",async()=>{
   const raw="## Review\n\nThe error rate per admission was highest in the eastern district at 9%. The corresponding figures were 7% a day in the city and 6% a day in the west.";
   assert.equal((await approvals(raw)).length,0);
