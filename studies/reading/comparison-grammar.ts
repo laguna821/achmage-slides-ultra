@@ -6,7 +6,8 @@ import type {Clause} from "../event/model";
 import {nominalField} from "./level";
 
 export type {Ref,Clause};
-export type Reading={field:Ref;axis:Ref[];entity?:Ref;condition?:Ref;predicate?:Ref;actor?:Ref};
+export type Direction={subject:number;order:1|-1|0};
+export type Reading={field:Ref;axis:Ref[];entity?:Ref;condition?:Ref;predicate?:Ref;actor?:Ref;direction?:Direction;conflict?:string};
 export type NumberSlot={value:Ref;unit?:Ref;left:number;right:number};
 export type Sentence={span:Ref;slots:NumberSlot[];gaps:Ref[];clause:Clause};
 export function portion(s:Ref,a=0,z=s.text.length){
@@ -49,6 +50,10 @@ export function validName(r:Ref){
 export function fieldAgrees(field:Ref,unit:Ref){
   const name=field.text,dim=unit.text.split(/\s+per\s+/iu)[0].replace(/\s+/gu,"");
   if(nominalField(name)||!name||name.length>96||/\d|순위|날짜|날짜별|등수|식별자|시각|시점$|\b(?:rank|date|identifier|index|clock|timestamp|code|serial|id)\b/iu.test(name))return false;
+  if(/(?:온도|기온|수온|체온)$|\btemperature$/iu.test(name))return /^(?:도|°[CF]?|℃|℉|K|degrees?)$/u.test(dim);
+  if(/(?:속도|속력)$|\b(?:speed|velocity)$/iu.test(name))
+    return /^(?:(?:m|km|cm|mm|ft|mi)\/(?:s|min|h)|mph|kph|knots?)$/u.test(dim)||
+      /^(?:miles?|metres?|meters?|kilometres?|kilometers?)\s+per\s+(?:hour|second|minute)$/iu.test(unit.text);
   if(/(?:비율|율|률|비중)$|\b(?:share|proportion|percentage|percent)\b/iu.test(name))return /^(?:%|percent)$/iu.test(dim);
   if(/(?:시간|기간|지연)$|\b(?:duration|elapsed|time|hours?|minutes?|seconds?)$/iu.test(name))return /^(?:시간|분|초|일|days?|hours?|minutes?|seconds?|min|h|s|ms|µs|μs)$/u.test(dim);
   if(/(?:요금|단가|가격|금액|비용|수익|매출|임차료|임금|사용료|예산|운임|비)$|\b(?:costs?|prices?|fees?|charges?|rent|profits?|revenue)$/iu.test(name))return /^(?:[£$€₩]|(?:[십백천만억조]+)?원|달러|dollars?|euros?|pounds?)$/u.test(dim);

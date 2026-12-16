@@ -8,7 +8,7 @@ import {capture,fieldAgrees,sentence,unasserted,uncertainSource,validName,
   type Clause,type Ref,type NumberSlot,type Sentence,type Reading} from "./comparison-grammar";
 
 const hangul=/\p{Script=Hangul}/u;
-const comparisons=new WeakSet<ResolutionTrace>();
+const comparisons=new WeakMap<ResolutionTrace,Reading>();
 export const composedComparison=(t:ResolutionTrace)=>comparisons.has(t);
 
 // The same values, owners and roles pass through the ordinary trial,
@@ -30,7 +30,7 @@ function bind(from:number,end:number,slots:NumberSlot[],r:Reading,kind:"list"|"p
   const t=group.paths[0];
   if(t.status!=="confirmed")return;
   t.kind=kind;
-  comparisons.add(t);
+  comparisons.set(t,r);
   return t;
 }
 
@@ -92,8 +92,28 @@ export function extendsAnaphor(t:ResolutionTrace,part:ResolutionTrace){
 // every number parses correctly. Only contextual retractions directed at
 // the figures can veto a previous, otherwise self-contained statement.
 const retraction=/\b(?:figures?|values?|rates?|numbers?|these|those|both|amounts?|counts?|results?|totals?|data|they)\b[^.?!]{0,120}\b(?:provisional|illustrative|invented|fictional|hypothetical|examples?|targets?|forecasts?|projections?|estimates?|unconfirmed|unverified|incomparable|not\s+(?:actual|measured|verified|comparable)|different\s+(?:dates|periods|definitions|units|populations|denominators))\b|(?:수치|결과|자료|값|금액|숫자|이는|모두)[^.!?]{0,72}(?:가정|예시|예측|가상|잠정|허구|미확정|예상|미검증|추정|전망|실제가\s*아)|(?:분모|기간|집계\s*기준|대상|단위)[^.!?]{0,28}(?:서로\s*)?(?:달라|달랐다|다르)|비교할\s*수\s*없/iu;
-export function relationGuard(raw:string,doc:MaterialReport,t:ResolutionTrace){
+// The directive may precede its object. Require either an explicit backward
+// reference or a complete bare prohibition; unrelated decisions remain local.
+const directive=/^(?:please\s+)?(?:(?:do\s+not|don['’]t|never)\s+compare|disregard|ignore|withdraw|discard)\s*(?:(?:these|those|both|the|the\s+preceding|the\s+above)\s+(?:figures?|values?|rates?|numbers?|amounts?|counts?|results?|totals?|data)|them|these|those)?[.!]?$/iu;
+const withdrawn=/^(?:(?:these|those|both|the|the\s+above|the\s+preceding)\s+(?:figures?|values?|rates?|numbers?|amounts?|counts?|results?|totals?|data)|they|these|those)\s+(?:(?:are|were|have\s+been|should\s+be|must\s+be)\s+(?:wrong|incorrect|erroneous|false|invalid|inaccurate|unreliable|withdrawn|retracted|discarded|ignored)|(?:must|should|can|may)\s*not\s+be\s+compared|cannot\s+be\s+compared)\b/iu;
+const takenBack=/^(?:(?:위|앞의|해당|두|이|그|이들|앞서\s*제시한)\s*)?(?:수치|숫자|금액|결과|값|자료|비율)(?:들)?(?:은|는|이|가|을|를|의)?\s*(?:비교(?:를\s*금지|하(?:지\s*(?:마|말|않)|면\s*안)|해선\s*안|해서는\s*안)|틀렸|틀린|잘못|부정확|오류|거짓|철회|무효|취소|폐기|사용하지\s*마)/u;
+function retracts(text:string){
+  const s=text.trim();
+  return retraction.test(s)||directive.test(s)||withdrawn.test(s)||takenBack.test(s);
+}
+export function relationGuard(raw:string,doc:MaterialReport,t:ResolutionTrace,heldOwners:ReadonlySet<number>){
   if(!["prose","list"].includes(t.kind)||t.scope!=="body")return;
+  if(t.rows.some(r=>heldOwners.has(r.value.owner)))return "qualified-heading";
+  const reading=comparisons.get(t);
+  if(reading?.conflict)return reading.conflict;
+  if(reading?.direction){
+    // Compare only after every member has the same verified unit. A tie
+    // cannot support a strict claim, nor can a direction of unknown sign.
+    const {order,subject}=reading.direction;
+    const values=t.rows.map(r=>Number(r.value.text.replaceAll(",","")));
+    if(!order||!Number.isFinite(values[subject])||
+       values.some((n,i)=>i!==subject&&!(order*(values[subject]-n)>0)))return "contradictory-direction";
+  }
   const {field,unit}=t.rows[0]??{};
   if(field&&unit&&!fieldAgrees(field,unit))return "inconsistent-dimension";
   const first=t.rows[0]?.value;
@@ -105,7 +125,7 @@ export function relationGuard(raw:string,doc:MaterialReport,t:ResolutionTrace){
     // Preserve a separately written forecast or attribution, including a
     // caption immediately before a list, for *every* reader of the track.
     if(prior&&(!raw.slice(prior.end,opened.passages![at].start).trim()||t.kind==="list")&&
-       (retraction.test(prior.value)||uncertainSource(prior.value.replace(/[?？]\s*$/u,""))))return "qualified-antecedent";
+       (retracts(prior.value)||uncertainSource(prior.value.replace(/[?？]\s*$/u,""))))return "qualified-antecedent";
   }
   const last=t.rows.at(-1)?.value.owner;
   if(last===undefined)return;
@@ -115,7 +135,7 @@ export function relationGuard(raw:string,doc:MaterialReport,t:ResolutionTrace){
   if(p===undefined||p<0)return;
   const current=group.passages![p];
   const next=group.passages![p+1]??doc.blocks[last+(doc.blocks[last+1]?.kind==="space"?2:1)]?.passages?.[0];
-  if(next&&!raw.slice(current.end,next.start).trim()&&retraction.test(next.value))return "qualified-comparison";
+  if(next&&!raw.slice(current.end,next.start).trim()&&retracts(next.value))return "qualified-comparison";
   if(!composedComparison(t)){
     const segment=raw.slice(Math.min(t.start,opened.passages?.[at??-1]?.start??t.start),Math.max(t.end,current.end));
     if(/\b(?:according\s+to|said|claimed|reported|reportedly|forecast\w*|estimates?|estimated|predicted|projected|imagine|imaginary|fictional|assum\w*|example|illustrative|hypothetical|suppose)\b|따르면|주장|발언|전망|예시|가령|예측|예상|추정|가상|가정하|[“”「」『』]/iu.test(segment))return "unasserted-comparison";
@@ -131,15 +151,26 @@ export function comparisonsIn(raw:string,doc:MaterialReport,clauses:Clause[],lim
   for(const p of clauses){
     const a=byOwner.get(p.owner)??[];a.push(p);byOwner.set(p.owner,a);
   }
-  let previous:Clause|undefined,header="";
+  const heldOwners=new Set<number>(),ancestors:boolean[]=[];
+  let previous:Clause|undefined;
   for(let i=0;i<doc.blocks.length;i++){
     const b=doc.blocks[i];
     if(b.kind==="space")continue;
-    if(b.kind==="heading")header=raw.slice(b.start,b.end).replace(/[?？]\s*$/u,"");
+    if(b.kind==="heading"){
+      // A nested label narrows its parent. Only equal or shallower
+      // headings close a scope, even when an intermediate level was skipped.
+      const header=raw.slice(b.start,b.end).trim().replace(/[?？]$/u,"");
+      const depth=header.match(/^#{1,6}(?=\s)/u)?.[0].length??(/\n\s*-+\s*$/u.test(header)?2:1);
+      ancestors.length=depth-1;
+      ancestors.push(uncertainSource(header));
+    }
+    const held=ancestors.some(Boolean);
+    if(held)heldOwners.add(i);
     if(b.kind==="list"){
       let next=i+1;
       while(doc.blocks[next]?.kind==="list")next++;
-      if(previous&&!uncertainSource(header)&&next-i<=limit){
+      if(held)for(let j=i+1;j<next;j++)heldOwners.add(j);
+      if(previous&&!held&&next-i<=limit){
         const t=records(raw,doc,i,next,previous);
         if(t)result.push(t);
       }
@@ -147,7 +178,7 @@ export function comparisonsIn(raw:string,doc:MaterialReport,clauses:Clause[],lim
     }
     const parts=byOwner.get(i);
     if(!parts||b.scope!=="body"||parts.length!==b.passages?.length||b.issues.some(s=>s==="limit"||s==="language-unavailable"||s==="projection")||
-       uncertainSource(header)||b.passages.some(p=>p.interrupted||raw.slice(p.start,p.end)!==p.value)){
+       held||b.passages.some(p=>p.interrupted||raw.slice(p.start,p.end)!==p.value)){
       previous=undefined;continue;
     }
     for(let j=0;j<parts.length;j++){
@@ -171,5 +202,5 @@ export function comparisonsIn(raw:string,doc:MaterialReport,clauses:Clause[],lim
       previous=undefined;j=next-1;
     }
   }
-  return result;
+  return {result,heldOwners};
 }

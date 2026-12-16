@@ -270,3 +270,54 @@ test("edits invalidate prior proof and protected, sliced, table and incomplete s
   const list=group("Sites",[...en,{kind:"list",items:["oak","fir"],start:null}]);
   assert.equal(slideIntent(list,0,7,[{block:6,from:0,to:1}]).hierarchy,undefined);
 });
+
+
+test("a local table preserves its exact cells inside a common task without swallowing standalone trend semantics",()=>{
+  const table={kind:"table",head:["Type","Time"],rows:[["A","5"],["B","6"]]};
+  const parent=group("Overview",[...en.slice(0,2),table,...en.slice(2),p("Conclusion: run all three checks."),p("Except on Sundays.")]);
+  const intent=read(parent);
+  assert.equal(intent.status,"resolved");
+  assert.equal(intent.hierarchy?.branches[0].parts[2].text,"Type Time\nA 5\nB 6");
+  assert.equal(slideIntent(parent,3,9).status,"unknown");
+  table.rows[0][1]="9";
+  assert.equal(read(parent).hierarchy?.branches[0].parts[2].text,"Type Time\nA 9\nB 6");
+  table.tableProtected=true;
+  assert.notEqual(read(parent).hierarchy?.status,"resolved");
+});
+test("a fragment cannot claim a shared conclusion without its other siblings",()=>{
+  for(const [blocks,claim,except] of [
+    [en,"Conclusion: run all three checks.","Except on Sundays."],
+    [ko,"결론은 세 검사를 함께 진행하는 것이다.","단, 주말은 제외한다."],
+  ]){
+    const g=group("Checks",[...blocks,p(claim),p(except)]);
+    assert.equal(read(g).status,"resolved");
+    for(const start of [2,4,6])assert.equal(slideIntent(g,start,8).status,"unknown");
+    assert.equal(slideIntent(group("Checks",[p(claim),p(except),...blocks]),0,4).status,"unknown");
+  }
+});
+test("a restrictive singular or ordinal cannot inherit a preceding universal decision",()=>{
+  for(const [blocks,claim,restriction,owners] of [
+    [en,"Conclusion: run all three checks.","Only the second check is exempt.",[2]],
+    [ko,"결론은 세 검사를 함께 진행하는 것이다.","단, 첫 번째 검사에만 해당한다.",[0]],
+    [en,"Conclusion: run all three checks.","Only one check is exempt.",[]],
+    [ko,"결론은 세 검사를 함께 진행하는 것이다.","단, 한 검사에만 해당한다.",[]],
+    [en,"Conclusion: run all three checks.","Only the fifth test is exempt.",[]],
+  ]){
+    const g=group("Planning",[...blocks,p(claim),p(restriction)]);
+    assert.deepEqual(rel(only(g),7).owners,owners,restriction);
+    assert.notEqual(read(g).status,"resolved",restriction);
+  }
+  for(const text of ["결론은 세 검사 중 한 가지만 진행하는 것이다.","결론은 세 검사 중 하나만 진행하는 것이다.",
+    "Conclusion: run only one of these three checks."]){
+    const g=group("Planning",[...ko,p(text)]);
+    assert.equal(only(g).status,"unknown",text);
+    assert.deepEqual(rel(only(g),6).owners,[],text);
+  }
+});
+test("one contrast connector does not license an unrelated third request",()=>{
+  const g=group("Meeting",[h("Hall"),p("We request a workshop."),
+    h("Office"),p("However, we request a new lease."),h("Transport"),p("We request an additional driver.")]);
+  assert.equal(read(g).status,"conflict");
+  assert(read(g).boundaries.includes(4));
+  assert.equal(read(group("Meeting",g.blocks.slice(0,4))).purpose,"contrast");
+});

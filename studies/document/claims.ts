@@ -123,7 +123,7 @@ export function interpret(raw:string,doc:MaterialReport,opts:Options={}){
   // Recover a complete construction only when no competing accepted
   // reading or bounded search owns any of its values. Retain weaker parses
   // in the ledger as alternatives without letting a subset claim the set.
-  const recovered=comparisonsIn(raw,doc,parts.map(a=>a.p),limit);
+  const {result:recovered,heldOwners}=comparisonsIn(raw,doc,parts.map(a=>a.p),limit);
   for(const t of recovered){
     const overlaps=all.filter(p=>cross(t,p));
     if(overlaps.some(p=>p.status==="confirmed"&&!extendsAnaphor(t,p)||p.reasons.includes("search-limit")))continue;
@@ -134,7 +134,7 @@ export function interpret(raw:string,doc:MaterialReport,opts:Options={}){
     all.push(t);
   }
   for(const t of all)if(t.status==="confirmed"){
-    const guard=relationGuard(raw,doc,t);
+    const guard=relationGuard(raw,doc,t,heldOwners);
     if(guard){t.status="suggested";t.reasons=[...t.reasons,guard]}
   }
   const certificates=parts.map(({p,tree,options})=>({start:p.start,end:p.end,forest:tree,

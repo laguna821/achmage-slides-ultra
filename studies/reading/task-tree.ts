@@ -55,7 +55,20 @@ function referenceCount(text:string){
   return Math.max(countWords.indexOf(value),countKo.indexOf(value),Number(value)||0)||"all";
 }
 
-const partial=/일부|몇몇|중에서?\s*(?:하나|둘|두|세|[0-9])|(?:두|세|네|\d+)\s*(?:가지|개)?\s*만|\b(?:some|either|several|subset|few|one of|(?:two|three|four|five|six|\d+) of (?:the|these) (?:two|three|four|five|six|\d+))\b/iu;
+const partial=/일부|몇몇|중(?:에서?)?\s*(?:하나|한\s*(?:개|가지)|둘|두|세|[0-9])|(?:^|\s)한\s*(?:검사|점검|확인\s*사항|항목|대상|방법|단계|가지|집단|사례)|\bone\s+(?:check|test|inspection|group|item|case|section|method|criterion|step|task|region|option|team|branch)\b|(?:두|세|네|\d+)\s*(?:가지|개)?\s*만|\b(?:some|either|several|subset|few|one of|(?:two|three|four|five|six|\d+) of (?:the|these) (?:two|three|four|five|six|\d+))\b/iu;
+// An ordinal is a narrower reference even immediately after a
+// universal statement. Do not inherit that statement's complete set.
+const ordinalEn=/\b(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|final|\d+(?:st|nd|rd|th))\s+(?:check|test|inspection|criterion|step|task|group|section|item|method|category|measure|factor|case|site|region|area|team|part|option|branch|stage|procedure|rule|trial|point|indicator|one)\b/iu;
+const ordinalKo=/(?:^|[\s,，])(첫|두|세|네|다섯|여섯|일곱|여덟|아홉|열|마지막|\d+)\s*(?:번째|째)(?=\s|에|만|를|가|은|이|는|$)/u;
+function ordinal(text:string,roots:number[]){
+  const en=ordinalEn.exec(text)?.[1],ko=ordinalKo.exec(text)?.[1],word=en??ko;
+  if(!word)return;
+  const words=en?["first","second","third","fourth","fifth","sixth","seventh","eighth","ninth","tenth"]:
+    ["첫","두","세","네","다섯","여섯","일곱","여덟","아홉","열"];
+  const ix=/^(?:last|final|마지막)$/u.test(word)?roots.length-1:
+    /^\d/u.test(word)?Number.parseInt(word,10)-1:words.indexOf(word);
+  return ix;
+}
 const grouping=/함께|공통|동시에|한꺼번에|모두|\b(?:together|jointly|collectively|as one|in common|in a single)\b/iu;
 const condition=/^(?:공통\s*(?:조건|기준|예외)|조건부|특례|한계|(?:exception|condition|scope|caveat|limitation|note)\s*[:：])|(?:에만|만\s*(?:적용|해당|별도로|예외))|\b(?:applies? to|applicable to|applies? across|except for|exempt|under the same)\b/iu;
 const cutoff=/^(?:에서만|으로만|에만|에게만|에서|으로|에게|만|을|를|이|가|은|는|과|와|도|에|의|로)?(?:[^\p{L}\p{N}]|$)/u;
@@ -66,6 +79,12 @@ function references(labels:{name:string;id:number}[],roots:number[]){
   return (raw:string,alternatives:number[]):Referent|undefined=>{
     const text=normalized(raw);
     const count=referenceCount(text);
+    const index=ordinal(text,roots);
+    if(index!==undefined){
+      if(index<0||index>=roots.length||count!==undefined||partial.test(text)||
+        /\b(?:except|excluding|other than|and|or)\b|제외한|빼고|또는|및/u.test(text))return unresolved();
+      return {owners:[roots[index]],status:"resolved"};
+    }
     const hits:{id:number;at:number;end:number}[]=[];
     for(const {name,id} of labels){
       if(!name)continue;
@@ -123,7 +142,8 @@ function outlineOf(g:DocumentGroup){
 type Unit={part:TaskPart;quoted:boolean;unsupported:boolean;goal:boolean;question:boolean;opposition:boolean};
 function classify(b:Block,block:number):Unit {
   const {fixed,quoted:sourceQuote}=sourceFlags(b);
-  const text=b.kind==="flow"?plain(b.html):b.kind==="list"?b.items.map(plain).join("\n"):"";
+  const text=b.kind==="flow"?plain(b.html):b.kind==="list"?b.items.map(plain).join("\n"):
+    b.kind==="table"?[b.head,...b.rows].map(row=>row.map(plain).join(" ")).join("\n"):"";
   const heading=isHeading(b);
   const quoted=sourceQuote||(!heading&&quotation.test(text));
   const prose=b.kind==="flow"&&!quoted&&!example.test(text);
@@ -134,7 +154,7 @@ function classify(b:Block,block:number):Unit {
     (decision.test(text)||conclusion.test(text)||b.node?.role==="conclusion");
   const role=heading?"heading":restrict?"condition":goal?"claim":"detail";
   return {part:{block,text,role},quoted,goal,question,opposition,
-    unsupported:fixed||!text||!!b.media?.length||b.node?.role==="figure"||b.kind==="table"||b.kind==="code"};
+    unsupported:fixed||!text||!!b.media?.length||b.node?.role==="figure"&&b.kind!=="table"||b.kind==="code"};
 }
 
 function analyze(g:DocumentGroup,units:Unit[],parent:OutlineNode,end:number,alternatives:number[]):Reading|undefined{
@@ -145,7 +165,7 @@ function analyze(g:DocumentGroup,units:Unit[],parent:OutlineNode,end:number,alte
   const roots=siblings.map(n=>n.from),first=roots[0];
   const title=parent.from<0?plain(g.heading||g.name||""):units[parent.from].part.text;
   const tree:TaskTree={start,end,status:"resolved",lead:[],branches:[],tail:[],relations:[]};
-  const opposed=symmetry.test(title)||blocks.some(u=>u.opposition&&u.goal);
+  const explicitContrast=symmetry.test(title);
   const refer=references(roots.map(id=>({id,name:normalized(units[id].part.text)})),roots);
   const parts:TaskPart[]=[],goals:{block:number;branch:number;question:boolean}[]=[];
   let branch=-1,owner=-1;
@@ -164,7 +184,7 @@ function analyze(g:DocumentGroup,units:Unit[],parent:OutlineNode,end:number,alte
     const previous=tree.relations.at(-1);
     if(!target&&role==="condition"&&previous?.block===block-1&&previous.role!=="detail")
       target={owners:previous.owners,status:previous.status==="resolved"?"resolved":"unknown"};
-    if(!target&&role==="claim"&&!opposed&&(before||conclusion.test(text)||grouping.test(text)))target=unresolved();
+    if(!target&&role==="claim"&&!explicitContrast&&!u.opposition&&(before||conclusion.test(text)||grouping.test(text)))target=unresolved();
     if(!target&&before&&(role==="condition"||u.quoted))target=unresolved();
     const owners=target?.owners??(before?roots:[owner]);
     const status=target?.status??"resolved";
@@ -175,6 +195,12 @@ function analyze(g:DocumentGroup,units:Unit[],parent:OutlineNode,end:number,alte
     parts.push(part);
     tree.relations.push({block,owners,role,status});
   }
+  // Preserve the table's independent axes when the author did not
+  // attach it to a wider statement. A shared claim needs both checks.
+  if(blocks.some(b=>g.blocks[b.part.block].kind==="table")&&
+     !tree.relations.some(r=>r.role!=="detail"&&r.owners.length===roots.length))return;
+  const paired=goals.length===2&&units[goals[1].block].opposition;
+  const opposed=explicitContrast||paired;
   const opposite=opposed&&goals.length>=2;
   const breaks:number[]=[];
   if(!opposed)for(const [i,goal] of goals.entries()){
@@ -212,7 +238,7 @@ function readings(g:DocumentGroup){
   // Repeated candidate measurements share one index. Include in-place
   // source edits and voice/protection changes, not just object identity.
   const key=JSON.stringify([g.heading,g.name,g.blocks.map(b=>[b.kind,b.node?.role,b.media?.length,sourceFlags(b),
-    b.kind==="flow"?b.html:b.kind==="list"?b.items:null])]);
+    b.kind==="flow"?b.html:b.kind==="list"?b.items:b.kind==="table"?[b.head,b.rows]:null])]);
   const cached=indexes.get(g);
   if(cached?.key===key)return cached.readings;
   const units=g.blocks.map(classify);
@@ -242,6 +268,28 @@ function readings(g:DocumentGroup){
 
 export function taskTrees(g:DocumentGroup):TaskTree[]{
   return readings(g).map(r=>r.tree);
+}
+// A shared statement remains shared even when the full treatment will
+// not fit. A flat slice cannot prove relationships to absent siblings.
+export function incompleteScope(g:DocumentGroup,start:number,end:number){
+  if(!start&&end===g.blocks.length||g.blocks.length<4)return false;
+  if(g.structure50?.tree?.to===g.blocks.length&&!g.structure50.tree.children.length)return false;
+  return readings(g).some(({tree:t})=>{
+    if(start<=t.start&&end>=t.end||t.end<=start||t.start>=end)return false;
+    return t.relations.some(r=>r.block>=start&&r.block<end&&
+      (r.status!=="resolved"||r.owners.length>1&&t.branches.some(b=>b.start<start||b.end>end)));
+  });
+}
+
+// A recovery window is wider than a mandatory user bond. It does not
+// penalize a legitimate page break when the full layout was too large.
+export function taskGaps(g:DocumentGroup,keep:ReadonlySet<number>){
+  const gaps=new Set(keep);
+  for(const t of taskTrees(g)){
+    if(t.status!=="resolved")continue;
+    for(let i=t.start+1;i<t.end;i++)gaps.add(i);
+  }
+  return gaps;
 }
 export function taskAt(g:DocumentGroup,start:number,end:number){
   if(end-start<4)return;

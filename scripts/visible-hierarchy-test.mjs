@@ -76,6 +76,18 @@ test("repeated headings and details are distinct occurrences inside visible regi
   f.v.width*=.43;f.v.height*=.43;
   assert.deepEqual(pass(f),before);
 });
+test("a deeply indented detail below another subheading needs independent proof",()=>{
+  const f=fixture(),a=f.tree.branches[0].children[0];
+  f.at[a.start+1].box=box(222,344,70,18);
+  const v=verdict(f);
+  assert(v.unknown.length||v.violations.length);
+});
+test("a condition and conclusion cannot switch reading order inside their shared band",()=>{
+  const f=fixture();
+  const [a,b]=f.at.slice(-2);
+  [a.box.y,b.box.y]=[b.box.y,a.box.y];
+  rejects(f,"hierarchy-order");
+});
 test("a full-width ending cannot precede the evidence even if its frame is correct",()=>{
   const f=fixture();
   pass(f);

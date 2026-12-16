@@ -161,3 +161,71 @@ test("alternatives, scopes, changed dimensions and attributed claims stay unlice
   }
   assert.deepEqual(failures,[]);
 });
+
+const caseText="The average cost was £18 for the first team versus £18 for the other team.";
+const koText="지난달 평균 비용은 재활용 34만 원, 회수 18만 원, 운송 21만 원이었다.";
+for(const [base,withdrawals,other] of [
+  [caseText,["Do not compare these figures.","These values are wrong.","The figures should not be compared.",
+    "Disregard these amounts.","Those numbers were withdrawn."],"Do not compare the unrelated proposals."],
+  [koText,["두 수치를 비교하지 마세요.","이 값은 틀렸다.","이 수치는 잘못된 값이다.",
+    "위 금액의 비교를 금지한다.","이 수치를 철회한다."],"다른 제안은 비교하지 마세요."],
+])test("comparison vetoes refer to their own adjacent figures in "+base,async()=>{
+  const failures=[];
+  for(const suffix of withdrawals)for(const gap of [" ","\n\n"]){
+    if((await approvals("## Review\n\n"+base+gap+suffix)).length)failures.push(suffix);
+  }
+  assert.deepEqual(failures,[]);
+  assert.equal((await approvals("## Review\n\n"+base+" "+other)).length,1);
+  assert.equal((await approvals("## Review\n\n"+base+"\n\n## Separate\n\n"+withdrawals[0])).length,1);
+});
+
+for(const [source,condition,count] of [
+  ["The rate per patient was highest in the eastern district at 9%. The corresponding figures were 7% in the city and 6% in the west.","per patient",3],
+  ["The cost per patient was lower for the new line than for the old line, at £19 and £23 respectively.","per patient",2],
+  ["환자당 평균 비용은 재활용 34만 원, 회수 18만 원, 운송 21만 원이었다.","환자당",3],
+])test("every member witnesses the common denominator in "+source,async()=>{
+  const raw="## Review\n\n"+source,rows=await approvals(raw);
+  assert.equal(rows.length,1);
+  const from=raw.indexOf(condition);
+  assert.deepEqual(rows[0].bindings.map(b=>b.condition?.slice(1)),Array.from({length:count},()=>[from,from+condition.length]));
+});
+
+const directional=[
+  ["The mean duration was shorter for the new line than for the old line, at 19 minutes and 23 minutes respectively.","19","29"],
+  ["The mean duration was longer for the new line than for the old line, at 29 minutes and 23 minutes respectively.","29","19"],
+  ["The cost per patient was lower for the new line than for the old line, at £19 and £23 respectively.","19","23"],
+  ["The error rate was highest in the eastern district at 9%. The corresponding figures were 7% in the city and 6% in the west.","9%","2%"],
+  ["The average demand was lowest at the north yard at 52 kWh, followed by the south yard at 88 kWh and the west yard at 75 kWh.","52","93"],
+  ["지점별 월평균 대기 시간은 파랑반이 22분으로 노랑반의 34분보다 짧았다.","22","42"],
+  ["두 팀의 평균 거리는 노란 팀이 16km였다. 초록 팀은 23km로 더 길었다.","23","13"],
+  ["지난달 평균 비용은 재활용 34만 원, 회수 18만 원, 운송 21만 원으로 재활용이 가장 높았다.","34","14"],
+];
+for(const [source,value,inconsistent] of directional)test("direction agrees with every cited value in "+source,async()=>{
+  const raw="## Review\n\n"+source;
+  assert.equal((await approvals(raw)).length,1);
+  assert.equal((await approvals(raw.replace(value,inconsistent))).length,0);
+});
+
+for(const [heading,inner,source] of [
+  ["Forecast","Measurements","The cost was £55 for the express service and £38 for the local service."],
+  ["예측치","지역별 측정",koText],
+])test("ancestor veto survives nested headings and expires at its sibling in "+heading,async()=>{
+  const raw="## "+heading+"\n\n### "+inner+"\n\n"+source;
+  assert.equal((await approvals(raw)).length,0);
+  const completed=raw+"\n\n## Confirmed\n\n### "+inner+"\n\n"+source;
+  const rows=await approvals(completed);
+  assert.equal(rows.length,1);
+  assert.ok(rows[0].source[0]>raw.length);
+});
+for(const [source,inconsistent] of [
+  ["The average speed was 22 km/h for the blue car and 13 km/h for the green car.","The average speed was 22 kg for the blue car and 13 kg for the green car."],
+  ["지난달 평균 온도는 동쪽 34도, 서쪽 18도, 남쪽 21도였다.","지난달 평균 온도는 동쪽 34명, 서쪽 18명, 남쪽 21명이었다."],
+])test("an identical wrong unit cannot support the named dimension in "+source,async()=>{
+  const raw="## Review\n\n"+source;
+  assert.equal((await approvals(raw)).length,1);
+  assert.equal((await approvals("## Review\n\n"+inconsistent)).length,0);
+});
+test("a new temporal denominator cannot overwrite the shared cohort in the lead",async()=>{
+  const raw="## Review\n\nThe error rate per admission was highest in the eastern district at 9%. The corresponding figures were 7% a day in the city and 6% a day in the west.";
+  assert.equal((await approvals(raw)).length,0);
+});

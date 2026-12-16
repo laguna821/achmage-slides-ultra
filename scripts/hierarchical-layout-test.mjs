@@ -83,6 +83,17 @@ const failures=[];
    results.push({density,edition,sha,key,hash:sum(md),pages,map,missing,together});
    console.log(JSON.stringify({density,edition,key,n:pages.length,together,missing:missing.length,status:pages.map(p=>p.review)}));
   }
+  const demo=await page.evaluate(async md=>{
+    const s={...defaults,density:"adaptive",layoutEngine:"semantic",semanticSelection:"combined",
+      cacheLayouts:false,motion:"auto",externalImages:false,defaultTheme:"signature",tier3WashMode:"light"};
+    const d=await compose(md,{},s,{}, {editable:false,sourcePath:"Hierarchy.md"});
+    return {html:d.html,count:d.slideCount,reviews:d.slideReviews?.map(r=>r.status)};
+  },fixtures.map(x=>x.md).join("\n\n"));
+  fs.writeFileSync(path.join(dir,"hierarchy.html"),demo.html);
+  console.log(JSON.stringify({standalone:demo.count,reviews:demo.reviews}));
+  assert.equal(demo.count,6);
+  assert.equal(demo.reviews?.filter(r=>r==="pass").length,6);
+  assert(!demo.html.includes('data-grammar="s51-tree-')||demo.html.includes("s58-task"));
   if(errors.length||requests.length)throw Error("unexpected browser or network event");
  }finally{await browser.close()}
 }

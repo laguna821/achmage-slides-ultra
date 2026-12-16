@@ -1,4 +1,4 @@
-import {capture,omit,portion,suffix,validName,type Sentence,type Clause,type Reading,type Ref} from "./comparison-grammar";
+import {capture,omit,portion,suffix,validName,type Sentence,type Direction,type Clause,type Reading,type Ref} from "./comparison-grammar";
 import {witness} from "../../src/v6/binding/model";
 
 const ending=/(?:이었(?:다|습니다)|였(?:다|습니다)|이다|다|입니다|였다|이었다|으로\s*나타났다|로\s*나타났다|에\s*달했다)$/u;
@@ -64,13 +64,36 @@ function labeled(r:Ref,c:Clause){
   return axis;
 }
 
+const namedExtreme=/(?:이|가|은|는)\s*(?:가장|제일)\s*(?:높|낮|많|적|길|짧|크|작|컸|빨랐|느렸|더뎠)(?:았|었)?다$/u;
+function direction(tail:Ref,axis:Ref[],sentences:Sentence[]):Direction|undefined{
+  const named=namedExtreme.exec(tail.text);
+  if(!named&&!comparison.test(tail.text))return;
+  // "A가 … B보다 짧았다" compares A to B. A second finite assertion
+  // ending in "…로 더 길었다" instead compares the latter value to A.
+  let subject=axis.length===2?(tail.text.startsWith("보다")?0:1):-1;
+  if(named){
+    const label=omit(portion(tail,0,named.index),/^(?:으)?로\s+/u).text;
+    const hits=axis.flatMap((a,i)=>label===a.text||label.startsWith(a.text+" ")?[i]:[]);
+    subject=hits.length===1?hits[0]:-1;
+  }
+  const predicate=(named?.[0]??tail.text).replace(/^(?:(?:이|가|은|는)\s*(?:가장|제일)|보다|(?:으)?로)\s*(?:더\s+)?/u,"");
+  const unit=sentences.flatMap(s=>s.slots).find(x=>x.unit)?.unit?.text;
+  if(/^(?:빨|느|더뎠)/u.test(predicate)){
+    const duration=/^(?:초|분|시간|일|ms|s|min|h)$/u.test(unit??"");
+    return {subject,order:duration===!predicate.startsWith("빨")?1:-1};
+  }
+  if(/^(?:높|많|길|넓|크|컸|늘|증가)/u.test(predicate))return {subject,order:1};
+  if(/^(?:낮|적|짧|작|줄|감소)/u.test(predicate))return {subject,order:-1};
+  return {subject,order:0};
+}
+
 function closed(tail:Ref,axis:Ref[],single:boolean){
   const text=tail.text;
   if(!text||!suffix(tail,ending).text||/^(?:순|순서)(?:이었다|였다|이다|입니다|로\s*나타났다|으로\s*나타났다)$/u.test(text))return true;
   if(single)return false;
   if(comparison.test(text))return true;
   const rest=omit(tail,/^(?:으)?로\s+/u);
-  const name=suffix(rest,/(?:이|가|은|는)\s*(?:가장|제일)\s*(?:높|낮|많|적|길|짧|크|작|컸|빨랐|느렸|더뎠)(?:았|었)?다$/u);
+  const name=suffix(rest,namedExtreme);
   return rest.text!==tail.text&&name!==rest&&axis.some(a=>name.text===a.text||name.text.startsWith(a.text+" "));
 }
 
@@ -109,5 +132,8 @@ export function koreanRun(sentences:Sentence[],previous?:Clause):Reading|undefin
   const tail=sentences.at(-1)!.gaps.at(-1)!;
   const event=/^(?:가|이)\s+[\p{L}]+(?:을|를)\s+[\p{L}]+(?:했다|하였다|받았다|마쳤다)$/u.test(tail.text);
   if(!closed(tail,axis,false)&&!(event&&!lead&&first.slots.every(n=>n.unit?.text==="%")))return;
-  return {axis,field};
+  const origin=field.owner===first.clause.owner&&field.start>=first.span.start?first.clause:previous;
+  const prefix=origin&&witness(origin.raw,field.owner,origin.start,field.start);
+  const condition=prefix&&capture(prefix,/(?:^|\s)([\p{L}]+당)$/du)?.[0];
+  return {axis,field,condition,direction:direction(tail,axis,sentences)};
 }

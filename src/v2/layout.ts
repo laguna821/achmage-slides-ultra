@@ -9,6 +9,7 @@ import {authorize,gridReceipt,permit,receipt} from "../../studies/reading/rights
 import {measuredDecisions} from "../v3/decision";
 import {assessSlide,finalReview,type PageReview} from "../../studies/reading/review";
 import {chartQuestion,slideIntent} from "../../studies/reading/slide-intent";
+import {taskGaps} from "../../studies/reading/task-tree";
 import {allocate as search,stageTask,type ReviewSearch} from "../../studies/reading/search";
 import {allocate,geometry} from "../../studies/section/measure";
 import {combine,smallTable,type Lease} from "../../studies/section/compose";
@@ -2853,6 +2854,7 @@ export async function paginate(
       const selected50=new Map(paths50.filter(e=>e.html).map(e=>[e.start,e]));
       const full50=g;
       const forced=new Set(assessment?reader?.boundaries:[]);
+      const recoveryGaps=assessment&&selected50.size?taskGaps(original,assessment.keep):undefined;
       const stops=()=>[...new Set([...selected50.keys(),...forced,full50.blocks.length])].sort((a,b)=>a-b);
       let bounds50=stops();
       let boundary50=0;
@@ -2876,7 +2878,7 @@ export async function paginate(
             if(ledger52[i])ledger52[i].carry++;
             if(!trial(held+pending+picked.html))carryHeading();
           }
-          const batch=await stageTask(picked,selected50,assessment?.keep,forced,
+          const batch=await stageTask(picked,selected50,recoveryGaps,forced,
             {book,markup:"",first:firstBlock,prefix:""},async(picked,previous,offset)=>{
             const first=offset?picked.start:firstBlock;
             const prefix=offset?"":held+pending;

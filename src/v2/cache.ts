@@ -51,8 +51,8 @@ const SCHEMA = {
   parser: 14,
   document: 2,
   lex: LEX_VERSION,
-  relations: 28,
-  reading: 8,
+  relations: 29,
+  reading: 9,
   representation: 7,
   measurement: 51,
   grammar: 42,
@@ -226,7 +226,7 @@ export class LayoutCache {
       );
       this.engine = await digest(
         JSON.stringify([
-          SCHEMA,settings.semanticSelection && settings.semanticSelection!=="baseline" ? ["reading-contract-57-2",settings.semanticSelection,staticOutput,await fontMetrics(host,designSpec),bodyWashOpacity,sceneOpacity,sceneLevels,tier3WashOpacity,tier3BgOverrides,assets] : "reading-52-guarded-reserve-10",
+          SCHEMA,settings.semanticSelection && settings.semanticSelection!=="baseline" ? ["reading-contract-58-1",settings.semanticSelection,staticOutput,await fontMetrics(host,designSpec),bodyWashOpacity,sceneOpacity,sceneLevels,tier3WashOpacity,tier3BgOverrides,assets] : "reading-52-guarded-reserve-10",
           styleEngineVersion(),
           style,
           sceneArt(settings,assets).artStyle,

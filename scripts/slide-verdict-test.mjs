@@ -7,6 +7,8 @@ import path from "node:path";
 
 const source = await build({stdin:{resolveDir:process.cwd(),contents:[
   'export {selection,allocate,stageTask} from "./studies/reading/search"',
+  'export {taskGaps} from "./studies/reading/task-tree"',
+  'export {slideIntent} from "./studies/reading/slide-intent"',
   'export {readPath,footprint} from "./studies/reading/spread"',
 ].join("\n")},plugins:[{name:"test-host",setup(b){
   b.onResolve({filter:/^obsidian$/},()=>({path:"test",namespace:"host"}));
@@ -134,6 +136,17 @@ check("a failed successor can reopen a previous measured edge without crossing t
   assert.equal(hooks.reject(p[2],[],1).length,0);
 });
 {
+  const b=(text,tag="p")=>({kind:"flow",html:"<"+tag+">"+text+"</"+tag+">"});
+  const source={name:"Checks",blocks:[...["Moisture","Pressure","Heat"].flatMap(name=>[b(name,"h3"),b("Read the meter.")]),
+    b("Conclusion: run all three checks."),b("Except on Sundays.")]};
+  const actual=api.slideIntent(source,0,8);
+  const gaps=api.taskGaps(source,new Set(actual.keep));
+  const intro=one("evidence",{start:0,end:6}),tail=one("conclusion",{start:6,end:8});
+  const group=new Map([[0,intro],[6,tail]]);
+  const staged=await api.stageTask(intro,group,gaps,new Set(),0,async e=>e===tail?undefined:1);
+  assert.equal(staged.failed,tail);
+  assert.equal(staged.ready.length,0);
+  assert.equal((await api.stageTask(intro,group,gaps,new Set([6]),0,async()=>1)).ready.length,1);
   const x=one("intro"),y=one("body",{start:1,end:2}),z=one("next",{start:2,end:3});
   const picked=new Map([[0,x],[1,y],[2,z]]),both=new Set([1,2]),none=new Set();
   const seen=[];

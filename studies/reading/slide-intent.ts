@@ -2,7 +2,7 @@ import type {Block} from "../../src/v2/source";
 import type {DocumentGroup} from "../document/ownership";
 import {represented,seriesDomain} from "../../src/v3/domain";
 import {ask,conclusion,contrast,decision,example,guarded,isHeading,plain,qualification,quotation,sourceFlags,
-  symmetry,taskAt,type TaskTree} from "./task-tree";
+  symmetry,incompleteScope,taskAt,type TaskTree} from "./task-tree";
 
 type Series = {label:string; values:readonly number[]};
 type Window = "all"|"last";
@@ -517,6 +517,7 @@ export function slideIntent(g:DocumentGroup,start:number,end:number,slices:reado
   if(valid){
     if(slices.length)intent.slices=slices.map(s=>({...s}));
     reading(g,rows,intent,title);
+    if(intent.status==="resolved"&&incompleteScope(g,start,end))unknown(intent,"incomplete-shared-scope");
     if(continuedTable&&intent.status==="resolved")unknown(intent,"continued-table");
     if(intent.status==="resolved"){
       const occurrences=new Map<string,number>();

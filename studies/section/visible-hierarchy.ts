@@ -153,6 +153,7 @@ export function checkHierarchy(tree:TaskTree,v:VisibleStructure):{violations:str
     // preceding peer on that surface owns the following local rows.
     const prior=g.peers.filter(p=>p.frame===g.frame&&aligned(p.head,row))
       .sort((a,b)=>position(b.head.box,a.head.box))[0];
+    if(!prior&&g.parent&&g.peers.some(p=>p!==g&&p.frame===g.frame))unknown.add("hierarchy-unobserved");
     if((prior&&prior!==g)||row.box.y<g.head.box.y-1)violations.add("hierarchy-misbound");
   }
   function compareScope(row:Row,owners:number[],container?:Group){
@@ -170,11 +171,19 @@ export function checkHierarchy(tree:TaskTree,v:VisibleStructure):{violations:str
   }
   const common:Row[]=[];
   function compare(parts:TaskPart[],g?:Group){
+    let previous:Row|undefined;
     for(const part of parts){
       if(g&&part.block===g.branch.start)continue;
       const relation=relations.get(part.block);
       const owners=relation?.owners??(g?[g.branch.start]:all);
       for(const row of take(part.text,g?.frame)){
+        if(previous){
+          const a=previous.box,b=row.box;
+          // Two runs with different font sizes can occupy the same
+          // line. For that case use the direction of the columns.
+          if(bottom(b)<=a.y+1||b.y<bottom(a)-1&&right(b)<=a.x+1)violations.add("hierarchy-order");
+        }
+        previous=row;
         if(!relation||relation.status==="resolved")compareScope(row,owners,g);
         if(!g){
           // A common rule in the right frame can still be read on the

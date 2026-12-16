@@ -1,4 +1,4 @@
-import {capture,omit,portion,suffix,validName,type Clause,type Reading,type Ref,type Sentence} from "./comparison-grammar";
+import {capture,omit,portion,suffix,validName,type Clause,type Direction,type Reading,type Ref,type Sentence} from "./comparison-grammar";
 import {witness} from "../../src/v6/binding/model";
 const article=(r:Ref)=>omit(r,/^(?:the|an?)\s+/iu);
 const operator=/^(?:,\s*)?(?:(?:and|versus|vs\.?|against|whereas|while|compared\s+(?:with|to)|as\s+against|followed\s+by|but)\s+)?/iu;
@@ -81,6 +81,20 @@ function postposed(r:Ref,c:Clause,allowBare=false){
   const after=omit(r,preposition);
   return allowBare||after.text!==r.text?name(after,c):undefined;
 }
+function direction(word:string,s:Sentence):Direction{
+  const term=word.trim().toLowerCase().replace(/^the\s+/u,"");
+  const duration=/^(?:ms|s|min|h|seconds?|minutes?|hours?|days?)\b/iu.test(s.slots.find(m=>m.unit)?.unit?.text??"");
+  if(/^(?:faster|fastest|quicker|quickest|slower|slowest)$/u.test(term)){
+    const slow=term.startsWith("slow");
+    return {subject:0,order:slow===duration?1:-1};
+  }
+  if(/^(?:high(?:er|est)|great(?:er|est)|larg(?:er|est)|long(?:er|est)|most|more|above|ahead\s+of)$/u.test(term))
+    return {subject:0,order:1};
+  if(/^(?:low(?:er|est)|small(?:er|est)|short(?:er|est)|cheap(?:er|est)|least|less|below|behind)$/u.test(term))
+    return {subject:0,order:-1};
+  // An evaluative claim ("best", "worse") alone supplies no numeric sign.
+  return {subject:0,order:0};
+}
 function ordered(s:Sentence){
   const {clause:c,gaps:g}=s;
   if(!/^,?\s*respectively$/iu.test(g.at(-1)!.text)||g.slice(1,-1).some(x=>!/^(?:,|,?\s*and)$/iu.test(x.text)))return;
@@ -94,7 +108,9 @@ function ordered(s:Sentence){
     }
     pieces.push(portion(rest,start));
     const axis=pieces.flatMap(x=>postposed(x,c,true)??[]);
-    if(axis.length===pieces.length&&axis.length===s.slots.length)return {field:head.field,axis};
+    const comparison=comparative.exec(head.rest.text);
+    if(axis.length===pieces.length&&axis.length===s.slots.length)
+      return {field:head.field,axis,condition:head.condition,direction:comparison?direction(comparison[0],s):undefined};
   }
   // In "the amounts for A and B were ... respectively", the two
   // coordinated nominal arguments precede the copula and share its field.
@@ -116,7 +132,10 @@ function ordered(s:Sentence){
     const phrase=suffix(ranked[2],/\s+(?:on|in|at|during)\s+.+$/iu);
     const head=omit(phrase,/^[\p{L}]+(?:ed|ing)\s+/iu);
     const entity=phrase.start===head.start?undefined:portion(phrase,0,head.start-phrase.start);
-    if(axis.length===2)return {axis,field:head,entity};
+    if(axis.length===2){
+      const operator=s.clause.raw.slice(ranked[0].end,ranked[1].start);
+      return {axis,field:head,entity,direction:direction(operator,s)};
+    }
   }
 }
 function leading(s:Sentence){
@@ -127,7 +146,8 @@ function leading(s:Sentence){
   const phrase=suffix(superl,/\s+at$/iu);
   if(phrase===superl)return;
   const axis=postposed(phrase,s.clause);
-  if(axis)return {field:head.field,condition:head.condition,axis};
+  if(axis)return {field:head.field,condition:head.condition,axis,
+    direction:direction(head.rest.text.slice(0,superl.start-head.rest.start),s)};
 }
 function ranked(s:Sentence,other?:Sentence){
   const lead=leading(s);
@@ -137,7 +157,12 @@ function ranked(s:Sentence,other?:Sentence){
     if(s.slots.length!==1||s.gaps.at(-1)!.text||
        !/^(?:the\s+)?(?:corresponding|other|respective)\s+(?:figures?|rates?|values?|numbers?|amounts?|results?)\s+(?:were|was|stood\s+at)$/iu.test(other.gaps[0].text))return;
     const tail=afterValues(other,0);
-    if(tail)return {field:lead.field,axis:axis.concat(tail.axis)};
+    if(tail){
+      // An additional period in the continuation cannot be projected
+      // back onto an unqualified first value or replace its denominator.
+      const conflict=tail.condition&&tail.condition.text!==lead.condition?.text?"inconsistent-denominator":undefined;
+      return {field:lead.field,condition:lead.condition,direction:lead.direction,axis:axis.concat(tail.axis),conflict};
+    }
     return;
   }
   if(s.gaps.at(-1)!.text)return;
@@ -150,7 +175,7 @@ function ranked(s:Sentence,other?:Sentence){
     if(!a)return;
     axis.push(a);
   }
-  return {field:lead.field,condition:lead.condition,axis};
+  return {field:lead.field,condition:lead.condition,direction:lead.direction,axis};
 }
 function afterValues(s:Sentence,skip:number){
   const axis:Ref[]=[],periods:Ref[]=[];
@@ -254,10 +279,10 @@ export function englishRun(sentences:Sentence[],previous?:Clause):Reading|undefi
       if(lead&&called.has(lead.predicate.text.toLowerCase()))return {
         axis:[lead.axis,...inverse.axis],field:lead.predicate,condition:inverse.condition
       };
-      const split=capture(start,/\b(?:compared|ranked|reviewed)\s+(?:the\s+)?(.+?)\s+(?:(?:before|after)\s+\w+\s+)?and\s+found\s+that\s+(.+?)\s+was\s+(?:the\s+)?\w+est\s+at$/diu);
+      const split=capture(start,/\b(?:compared|ranked|reviewed)\s+(?:the\s+)?(.+?)\s+(?:(?:before|after)\s+\w+\s+)?and\s+found\s+that\s+(.+?)\s+was\s+(?:the\s+)?(\w+est)\s+at$/diu);
       if(split?.[0]&&split[1]){
         const axis=name(split[1],s.clause);
-        if(axis)return {field:split[0],axis:[axis,...inverse.axis],condition:inverse.condition};
+        if(axis&&split[2])return {field:split[0],axis:[axis,...inverse.axis],condition:inverse.condition,direction:direction(split[2].text,s)};
       }
     }
   }
