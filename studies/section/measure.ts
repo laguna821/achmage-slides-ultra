@@ -10,7 +10,7 @@ export const sectionCss=`
 .sheet .s51-last .s51-card:last-child{grid-row:1/span 2;grid-column:2}
 .sheet .s51 .s51-part{min-width:0;overflow-wrap:anywhere}
 .sheet :is(.s51-message,.s51-message-compare,.s51-message-evidence,.s51-message-source) .s51-card{border:0;box-shadow:none;background:transparent;padding:.18em;gap:.62em}
-.sheet .s51 .s51-principal>p{font-size:1.24em;font-weight:740;line-height:1.29;color:var(--key);text-wrap:balance}
+.sheet .s51 .s51-principal>p{font-size:1.24em;font-weight:740;line-height:1.29;color:var(--key);word-break:keep-all;overflow-wrap:anywhere;text-wrap:balance}
 .sheet .s51 .s51-principal~.s51-text>p{max-width:48em}
 .sheet .s51-message-compare .s51-table{display:grid;grid-template-columns:minmax(0,44fr) minmax(0,56fr);gap:1em;align-items:center}
 .sheet .s51-message-evidence .s51-card{display:grid;grid-template-columns:minmax(0,46fr) minmax(0,54fr);align-items:center;column-gap:1.3em}

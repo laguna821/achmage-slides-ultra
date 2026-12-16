@@ -166,6 +166,7 @@ export function combine(map:Choice[][],g:Indexed,base:number,density:string,id:P
     return {...item,figure,kind:"evidence",html:item.html+figure.markup,weight:item.weight+8};
   });
   const ceiling=bodyMinimum(base);
+  const attached=new Set([...captions,...reader?.together??[]]);
   const windows=dense?pieces.map((_,i)=>reserveWindow(pieces,i,captions)):[];
   function add(rows:SetOfPieces[],shape:string,cols:number,emphasis:number,benefit:number){
     const flat=rows.flatMap(r=>r.items),start=flat[0].i,end=flat.at(-1)!.i+1;
@@ -200,7 +201,7 @@ export function combine(map:Choice[][],g:Indexed,base:number,density:string,id:P
       if(connected.has(start)||!connected.has(start+1))continue;
       let end=start+1;while(connected.has(end))end++;
       const group=pieces.slice(start,end);
-      if(!group.every((p):p is Piece=>!!p&&["text","table","heading"].includes(p.kind)&&!tables.get(p.i)?.custom))continue;
+      if(!group.every((p):p is Piece=>!!p&&["text","table","heading","evidence"].includes(p.kind)&&!tables.get(p.i)?.custom))continue;
       const intent=reader.intent(start,end);
       if(intent.status!=="resolved")continue;
       const principal=intent.spans.filter(s=>["claim","decision","question","definition"].includes(s.role));
@@ -281,7 +282,7 @@ export function combine(map:Choice[][],g:Indexed,base:number,density:string,id:P
       const min=heading?2:1;
       let at=-1,score=Infinity;
       for(let k=min;k<cells.length;k++){
-        if(captions.has(cells[k].i))continue;
+        if(attached.has(cells[k].i))continue;
         if(cells[k-1].kind==="heading")continue;
         const difference=Math.abs(mass-2*sum(cells.slice(0,k)));
         if(difference<score){at=k;score=difference}
@@ -292,9 +293,9 @@ export function combine(map:Choice[][],g:Indexed,base:number,density:string,id:P
       const benefit=34+Math.min(66,8*cells.length)+(heading?12:0)+(ordered?45:0)+(kinds.has("table")&&kinds.has("evidence")?52:0);
       // A direct heading owns its body. Keep all leaves until a conflict
       // is demonstrated by measurement, not merely by differing kinds.
-      if(!sparse)for(const p of partitions(cells,captions))
+      if(!sparse)for(const p of partitions(cells,attached))
         add(p.groups.map(wrap),p.shape,2,p.ratio,benefit+p.gain);
-      for(const proposal of alternatives(cells,captions,sparse))add(proposal.groups.map(wrap),proposal.shape,2,proposal.ratio,benefit+proposal.gain);
+      for(const proposal of alternatives(cells,attached,sparse))add(proposal.groups.map(wrap),proposal.shape,2,proposal.ratio,benefit+proposal.gain);
       if(at!==-1){
         const left=wrap(cells.slice(0,at)),right=wrap(cells.slice(at));
         const ratio=Math.max(34,Math.min(66,Math.round(left.weight*100/mass)));
