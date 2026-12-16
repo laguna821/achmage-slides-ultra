@@ -207,7 +207,7 @@ export function paintChart(
     label = c.label ?? c.region ?? c.group ?? c.time ?? 0;
   const name = (i: number) => labels?.[i] ?? rows[i][label],
     at = (i: number) => rows[i][c.time!],
-    seriesField = c.label ?? c.group,
+    seriesField = c.label ?? c.group ?? (c.time!=null?c.region:undefined),
     item = (i: number) => (seriesField == null ? "" : rows[i][seriesField]);
   // A display alias may change one point without changing membership.
   // Keep stable group keys for geometry, keyboard and cross-highlighting.

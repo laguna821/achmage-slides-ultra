@@ -83,6 +83,11 @@ const months=["2026-01","2026-02","2026-03"];
 const history=series.flatMap(([label,...values])=>[2,0,1].map(i=>[label,months[i],String(values[i])]));
 const head=["항목","월","신청(명)"];
 const [profile,partials]=decide(head,history,heading);
+for(const regional of ["지역","Region"]){
+ const [p,d]=decide([regional,"월","신청(명)"],history,heading);
+ assert(api.facetSafe(p));
+ assert.deepEqual(d.focus?.labels,["부산"]);
+}
 assert.equal(partials.recipe,undefined,"a grid of trends has no verified total strip");
 assert.equal(partials.recipeCheck.status,"partial");
 assert.ok(partials.recipeCheck.missing.includes("matching-period-sums"));

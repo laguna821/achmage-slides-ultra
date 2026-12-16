@@ -55,7 +55,7 @@ export function facetSafe(p: DataProfile) {
   const ys=p.numbers[v];
   if (!ys || ys.length!==p.rows.length || !ys.every(Number.isFinite) ||
       ys.some(n=>String(n).length>7) || Math.max(...ys)===Math.min(...ys)) return false;
-  const group=c.label??c.group;
+  const group=c.label??c.group??c.region;
   if(group==null||!exactColumn(p,v))return false;
   const source=seriesDomain(p.rows,c.time,group,dateKey);
   if(!source||o.times.length!==source.times.length||o.per.length!==source.per.length||
