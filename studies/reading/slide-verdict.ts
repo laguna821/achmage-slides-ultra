@@ -7,6 +7,7 @@ import {checkHierarchy} from "../section/visible-hierarchy";
 
 export interface SlideVerdict {
   status:"pass"|"violation"|"unknown"|"protected";
+  satisfied?:string[];
   reasons:string[];
   risk:number;
   repair:"none"|"source"|"placement"|"representation"|"boundary"|"preserve";
@@ -201,7 +202,9 @@ export function slideVerdict(intent:SlideIntent,visible:VisibleStructure):SlideV
   }
   function result():SlideVerdict {
     const risk=issues.size+Math.min(9,metrics.supportRisk)+(status==="violation"?100:status==="unknown"?10:0);
-    return {status,reasons:Array.from(issues),risk,repair,metrics};
+    const obligations=intent.hierarchy?.scope?.obligations;
+    return {status,reasons:Array.from(issues),risk,repair,metrics,
+      ...(obligations?.length?{satisfied:status==="pass"?obligations.map(o=>o.id):[]}:{})};
   }
   if(intent.status!=="resolved"){
     if(intent.status==="protected")flag("protected-source","preserve","protected");

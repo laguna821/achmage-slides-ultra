@@ -1,56 +1,134 @@
 import {type MaterialReport} from "../../src/v6/materials/model";
-import {witness,type ResolutionTrace} from "../../src/v6/binding/model";
+import {assign,frame,observationRoles,occurrence,witness,type ResolutionTrace,type SharedRole} from "../../src/v6/binding/model";
+import {resolveRoleLinks,type Observations} from "../document/role-links";
+import {literalUnit} from "../event/units";
 import {trial,type Region} from "../joint/contracts";
 import {distinctNames} from "./visible-name";
-import {englishCaption,englishRun} from "./comparison-en";
-import {koreanCaption,koreanRun} from "./comparison-ko";
+import {englishCaption,englishFragments,englishReadings} from "./comparison-en";
+import {koreanCaption,koreanFragments,koreanRun} from "./comparison-ko";
 import {capture,fieldAgrees,sentence,unasserted,uncertainSource,validName,
   type Clause,type Ref,type NumberSlot,type Sentence,type Reading} from "./comparison-grammar";
 
 const hangul=/\p{Script=Hangul}/u;
 const comparisons=new WeakMap<ResolutionTrace,Reading>();
 export const composedComparison=(t:ResolutionTrace)=>comparisons.has(t);
+export function localFragments(p:Clause){
+  const s=sentence(p);
+  return s?(hangul.test(s.span.text)?koreanFragments(s):englishFragments(s)):[];
+}
 
-// The same values, owners and roles pass through the ordinary trial,
-// licensing and chart admission gates. Ellipsis is confined to one coordinated
-// clause, with precisely one donor and no partially changed units.
-function bind(from:number,end:number,slots:NumberSlot[],r:Reading,kind:"list"|"prose",ellipsis:boolean){
-  const {field,axis}=r;
-  if(axis.length!==slots.length||!distinctNames(axis.map(x=>x.text))||
-     axis.some((a,i)=>!validName(a)||a.owner!==slots[i].value.owner)||
-     slots.length<2||slots.length>14)return;
-  const units=slots.flatMap(s=>s.unit??[]),unit=units[0];
-  if(!unit||!fieldAgrees(field,unit)||units.some(u=>u.text!==unit.text))return;
-  if(units.length!==slots.length&&(!ellipsis||units.length!==1||
-     !(slots[0].unit||slots.at(-1)!.unit)||/^[£$₩€]$/u.test(unit.text)))return;
-  const group:Region={source:"operands",start:Math.min(from,field.start),end,why:[],paths:[]};
-  trial(group,"composed-comparison","body",slots.map((m,i)=>({
-    value:m.value,unit:m.unit??unit,axis:axis[i],field,entity:r.entity,condition:r.condition,predicate:r.predicate,actor:r.actor,
-  })),[]);
+// Build the local observations before applying any sharing edges. A measured
+// unit is never borrowed across a sentence solely on physical proximity.
+function bind(from:number,end:number,slots:NumberSlot[],r:Reading,kind:"list"|"prose",ellipsis:boolean,budget:number,declared?:Ref,observed?:Observations){
+  const {field,axis}=r,barriers:string[]=[],links:SharedRole[]=[];
+  if(axis.length!==slots.length||slots.length<2||slots.length>14)return;
+  if(!distinctNames(axis.map(x=>x.text))||axis.some((a,i)=>!validName(a,kind==="prose"&&/^\p{Lu}[\p{Ll}]+$/u.test(a.text))||
+    a.owner!==slots[i].value.owner))barriers.push("invalid-axis");
+  const units=slots.flatMap(s=>s.unit??[]),unit=units[0]??declared;
+  if(declared&&units.some(u=>u.text!==declared.text))barriers.push("unit-change");
+  if(!unit&&!r.count)barriers.push("missing-unit");
+  if(unit&&(!fieldAgrees(field,unit)||units.some(u=>u.text!==unit.text)))barriers.push("unit-change");
+  if(unit&&!declared&&units.length!==slots.length&&(!ellipsis||units.length!==1||
+     !(slots[0].unit||slots.at(-1)!.unit)||/^[£$₩€]$/u.test(unit.text)))barriers.push("unit-scope");
+  const inputs=slots.map((m,i)=>{
+    const row=frame(m.value);
+    row.domain=r.ordered?axis.slice():[axis[i]];
+    for(const a of row.domain)row.candidates.push({role:"axis",ref:a,via:"syntax"});
+    if(m.unit)assign(row,"unit",m.unit,"measure");
+    if(r.fieldParts)row.fieldParts=r.fieldParts;
+    return row;
+  });
+  for(const role of observationRoles){
+    if(role==="axis"||role==="value")continue;
+    const common=role==="unit"?unit:role==="denominator"?r.denominator??slots.find(m=>m.denominator)?.denominator:r[role];
+    const receivers:number[]=[];
+    for(const [i,row] of inputs.entries()){
+      const direct=role==="unit"?row.unit:role==="denominator"?slots[i].denominator:r.members?.[i]?.[role];
+      if(direct&&role!=="unit")assign(row,role,direct,"syntax");
+      if(direct&&common&&direct.text.toLowerCase()!==common.text.toLowerCase())barriers.push("changed-"+role);
+      if(!common||direct&&occurrence(direct)!==occurrence(common))continue;
+      if(!direct&&role!=="unit"&&common.owner===row.value.owner&&common.start>=(slots[i-1]?.right??from)&&
+        common.end<=row.value.start)assign(row,role,common,"syntax");
+      if(!direct&&role==="unit"&&barriers.includes("unit-scope"))continue;
+      receivers.push(i);
+    }
+    if(common&&receivers.length)links.push({role,donor:common,receivers});
+  }
+  const resolved=resolveRoleLinks(inputs,{links,ordered:r.ordered,paired:!r.ordered,budget,barriers,observed});
+  const first=Math.min(from,field.start,...links.map(x=>x.donor.start));
+  const group:Region={source:"operands",start:first,end,why:resolved.reasons,paths:[]};
+  trial(group,"composed-comparison","body",resolved.rows,[]);
   const t=group.paths[0];
-  if(t.status!=="confirmed")return;
-  t.kind=kind;
+  t.rows=resolved.rows;t.shared=resolved.shared;t.search=resolved.search;t.kind=kind;
+  if(t.reasons.length&&t.search.state==="unique"){t.search.state="none";t.search.solutions=0}
   comparisons.set(t,r);
   return t;
 }
 
-function narrative(raw:string,run:Sentence[],previous?:Clause){
+// Only a distributive reference to the entire closed set can supply an
+// otherwise absent dimension. A singular, numeral or named subset cannot.
+function declaredUnit(ref:Ref,n:number){
+  if(unasserted(ref.text))return;
+  const declaration=capture(ref,/^(both|all)\s+(?:values|amounts|measurements|figures|readings)\s+(?:are|were)\s+(?:expressed\s+|measured\s+|given\s+)?in\s+([\p{L}°℃℉%µμ/²³]+)[.。]?$/diu)??
+    capture(ref,/^(두|모든|전체)\s*(?:값|수치|측정값|관측값)(?:들)?의\s*단위는\s*([\p{L}°℃℉%µμ/²³]+?)(?:이다|입니다|다)[.。]?$/du);
+  if(!declaration?.[0]||!declaration[1]||/^(?:both|두)$/iu.test(declaration[0].text)&&n!==2)return;
+  const unit=declaration[1];
+  if(literalUnit(unit.text)||/^(?:metres?|meters?|miles?|kilograms?|euros?)$/u.test(unit.text))return unit;
+}
+function authorizedCost(prior:string|undefined,part:Sentence){
+  if(!prior||!/\bwill\s+cost\s+[£€$₩]/iu.test(part.span.text))return false;
+  const target=/\b(?:approved|adopted|fixed|agreed(?:\s+(?:to|on))?)\s+(?:(?:the|a|an|lower|higher|new|annual|regular|monthly|fixed|revised)\s+)*(?:fees?|prices?|costs?|rates?|charges?)\s+for\s+([^.!?]+)/iu.exec(prior)?.[1];
+  if(!target)return false;
+  const terms=(s:string)=>s.toLowerCase().match(/[\p{L}-]+/gu)?.filter(k=>!/^(?:the|a|an|to|for|on|of|and|in|with|this|that|their|our)$/u.test(k)).map(k=>k.replace(/s$/u,""))??[];
+  const recipients=new Set(terms(target));
+  const subjects=part.gaps.filter(x=>/\bwill\s+cost$/iu.test(x.text));
+  return subjects.length>0&&subjects.every(x=>{
+    const names=terms(x.text.replace(/\s+will\s+cost$/iu,""));
+    // A restrictive modifier can name a subclass of the approved group.
+    return names.length>0&&(names.every(k=>recipients.has(k))||
+      names.length>1&&/\b(?:who|which|that)\b/iu.test(target)&&names.slice(0,-1).every(k=>recipients.has(k)));
+  });
+}
+function narrative(raw:string,run:Sentence[],previous:Clause|undefined,budget:number,following?:Clause,observed?:Observations){
   const a=run[0],last=run.at(-1)!;
   const ko=hangul.test(a.span.text);
   if(run.some(x=>hangul.test(x.span.text)!==ko))return;
   const prior=previous&&raw.slice(previous.start,previous.end);
   if(prior&&uncertainSource(prior))return;
   for(const part of run){
-    const approved=prior&&/\b(?:approved|adopted|fixed|agreed)\b/iu.test(prior);
+    const approved=authorizedCost(prior,part);
     if(unasserted(approved?part.span.text.replace(/\bwill\s+(?=cost\s+[£€$₩])/iu,""):part.span.text))return;
   }
-  const reading=ko?koreanRun(run,previous):englishRun(run,previous);
-  if(!reading)return;
-  if(previous&&reading.field.start<a.span.start&&unasserted(raw.slice(previous.start,previous.end)))return;
-  return bind(a.span.start,last.span.end,run.flatMap(s=>s.slots),reading,"prose",run.length===1);
+  const readings=(ko?[koreanRun(run,previous)]:englishReadings(run,previous)).filter((r):r is Reading=>!!r);
+  const slots=run.flatMap(s=>s.slots);
+  const declared=following&&!following.amounts.length&&following.scope==="body"&&!raw.slice(last.span.end,following.start).trim()?
+    declaredUnit(witness(raw,following.owner,following.start,following.end),slots.length):undefined;
+  const paths:ResolutionTrace[]=[];
+  // Equivalent derivations enter once. Union the axis incidence of
+  // structurally compatible parses before solving their shared assignment.
+  const alternatives=[...new Map(readings.map(r=>[JSON.stringify(r),r]))]
+    .sort(([x],[y])=>x<y?-1:x>y?1:0).map(([,r])=>r);
+  for(const reading of alternatives){
+    if(!reading||previous&&reading.field.start<a.span.start&&unasserted(raw.slice(previous.start,previous.end)))continue;
+    const peers=alternatives.filter(x=>x!==reading&&x.ordered===reading.ordered&&
+      occurrence(x.field)===occurrence(reading.field)&&x.axis.length===slots.length);
+    let evidence=observed;
+    if(peers.length&&observed){
+      const joint=new Map<number,NonNullable<ReturnType<Observations["get"]>>>();
+      slots.forEach(({value},i)=>{
+        const row=observed.get(value.start);
+        if(row)joint.set(value.start,{...row,candidates:[...row.candidates,...peers.map(x=>({
+          role:"axis" as const,ref:x.axis[i],via:"syntax" as const,basis:"paired-axis"}))]});
+      });
+      evidence=joint;
+    }
+    const t=bind(a.span.start,declared?following!.end:last.span.end,slots,reading,"prose",run.length===1,budget,declared,evidence);
+    if(t){paths.push(t);budget=Math.max(0,budget-(t.search?.states??0))}
+  }
+  return paths;
 }
 
-function records(raw:string,doc:MaterialReport,first:number,next:number,caption:Clause){
+function records(raw:string,doc:MaterialReport,first:number,next:number,caption:Clause,budget:number){
   if(next-first<2||next-first>14||caption.amounts.length||caption.scope!=="body")return;
   const title=witness(raw,caption.owner,caption.start,caption.end);
   if(unasserted(title.text)||raw.slice(caption.end,doc.blocks[first].start).trim())return;
@@ -71,7 +149,7 @@ function records(raw:string,doc:MaterialReport,first:number,next:number,caption:
     axis.push(label);
     slots.push({value,unit,left:value.start,right:unit.end});
   }
-  return bind(title.start,doc.blocks[next-1].end,slots,{...captionField,axis},"list",false);
+  return bind(title.start,doc.blocks[next-1].end,slots,{...captionField,axis},"list",false,budget);
 }
 
 // A resolved anaphor can extend one incomplete antecedent. An ordinary
@@ -97,12 +175,71 @@ const retraction=/\b(?:figures?|values?|rates?|numbers?|these|those|both|amounts
 const directive=/^(?:please\s+)?(?:(?:do\s+not|don['’]t|never)\s+compare|disregard|ignore|withdraw|discard)\s*(?:(?:these|those|both|the|the\s+preceding|the\s+above)\s+(?:figures?|values?|rates?|numbers?|amounts?|counts?|results?|totals?|data)|them|these|those)?[.!]?$/iu;
 const withdrawn=/^(?:(?:these|those|both|the|the\s+above|the\s+preceding)\s+(?:figures?|values?|rates?|numbers?|amounts?|counts?|results?|totals?|data)|they|these|those)\s+(?:(?:are|were|have\s+been|should\s+be|must\s+be)\s+(?:wrong|incorrect|erroneous|false|invalid|inaccurate|unreliable|withdrawn|retracted|discarded|ignored)|(?:must|should|can|may)\s*not\s+be\s+compared|cannot\s+be\s+compared)\b/iu;
 const takenBack=/^(?:(?:위|앞의|해당|두|이|그|이들|앞서\s*제시한)\s*)?(?:수치|숫자|금액|결과|값|자료|비율)(?:들)?(?:은|는|이|가|을|를|의)?\s*(?:비교(?:를\s*금지|하(?:지\s*(?:마|말|않)|면\s*안)|해선\s*안|해서는\s*안)|틀렸|틀린|잘못|부정확|오류|거짓|철회|무효|취소|폐기|사용하지\s*마)/u;
+const revoke=/\b(?:retract(?:ed|s)?|withdr(?:aw(?:s|n)?|ew)|rescind(?:ed|s)?|invalidate(?:d|s)?|disavow(?:ed|s)?|discard(?:ed|s)?|revoke(?:d|s)?)\b/iu;
+const referent=/^(?:(?:both|all|the|these|those|our|my|previous|above|preceding|two|earlier|reported|published)\s+)*(?:figures?|measurements?|numbers?|results?|counts?|rates?|totals?|values?|readings?|amounts?|data)\b|^(?:them|these|those)\s*[.!]?$/iu;
+function withdrawal(text:string){
+  if(/\b(?:never|not|could|would|might|if|unless|will|should)\b|n['’]t\b|(?:않|아니|예정|철회할|철회하지)/iu.test(text))return false;
+  const action=revoke.exec(text);
+  if(action){
+    const after=text.slice(action.index+action[0].length).trim();
+    const before=text.slice(0,action.index).trim();
+    // Active objects and passive subjects occupy different source slots.
+    if(referent.test(after))return true;
+    if(/\b(?:was|were|is|are|been|being|got)(?:\s+\p{L}+ly)?$/iu.test(before)&&
+       (referent.test(before)||/^(?:they|these|those)\b/iu.test(before)))return true;
+  }
+  const object=/(?:^|\s)(?:(?:앞의|앞서|위의?|해당|이|그|두|모든|전체|앞서\s*제시한)\s*)*(?:측정값|관측값|수치|숫자|금액|결과|값|자료|비율)(?:들)?(?:을|를|은|는|이|가|의)?\s*/u.exec(text);
+  return !!object&&/^(?:(?:모두|전부|즉시|공식적으로|뒤늦게|일괄)\s+)*(?:철회|취소|폐기|무효화|번복)(?:했|하였|됐|되었|된|한|한다|합니다|되었습니다|된다|되었다|함|한다|$)/u.test(text.slice(object.index+object[0].length));
+}
 function retracts(text:string){
   const s=text.trim();
-  return retraction.test(s)||directive.test(s)||withdrawn.test(s)||takenBack.test(s);
+  if(/(?:철회|취소|폐기)하지\s*않|(?:철회|취소|폐기)한\s*것이\s*아니/u.test(s))return false;
+  return withdrawal(s)||retraction.test(s)||directive.test(s)||withdrawn.test(s)||takenBack.test(s);
 }
-export function relationGuard(raw:string,doc:MaterialReport,t:ResolutionTrace,heldOwners:ReadonlySet<number>){
+
+// One forward pass keeps the currently addressable source set. A blank
+// line and an explanatory sentence do not invalidate its anaphors. A new
+// quantitative event, protected region or voice does. Attach vetoes by
+// occurrence so an alternative grammar cannot bypass the same evidence.
+export function discourseVetoes(raw:string,doc:MaterialReport,traces:ResolutionTrace[]){
+  const endings=new Map<number,ResolutionTrace[]>(),veto=new Map<number,string>();
+  for(const t of traces){
+    if(t.status!=="confirmed"||t.scope!=="body"||!["prose","list"].includes(t.kind))continue;
+    const last=t.rows.at(-1)?.value;if(!last)continue;
+    const p=doc.blocks[last.owner]?.passages?.find(x=>x.start<=last.start&&last.end<=x.end);
+    if(!p)continue;
+    const rows=endings.get(p.start)??[];rows.push(t);endings.set(p.start,rows);
+  }
+  let active:ResolutionTrace[]=[];
+  for(const [owner,b] of doc.blocks.entries()){
+    if(b.kind==="space")continue;
+    if(!b.passages?.length||b.scope!=="body"||!["paragraph","list"].includes(b.kind)){active=[];continue}
+    for(const p of b.passages){
+      const text=p.value.trim();
+      if(p.interrupted||raw.slice(p.start,p.end)!==p.value||
+        /[“”「」『』"]|\b(?:said|claims?|claimed|according\s+to|reportedly|quoted|stated)\b|따르면|전언|(?:라|다)고\s*(?:말|주장|밝|전|했)/iu.test(text)){
+        active=[];continue;
+      }
+      if(active.length){
+        const retract=retracts(text);
+        for(const t of active){
+          const unit=declaredUnit(witness(raw,owner,p.start,p.end),t.rows.length);
+          const conflict=unit&&t.rows.some(row=>row.unit?.text!==unit.text);
+          if(retract||conflict)for(const row of t.rows)
+            veto.set(row.value.start,conflict?"conflicting-unit-declaration":"qualified-comparison");
+        }
+      }
+      const next=endings.get(p.start);
+      if(next)active=next;
+      else if(/\d/u.test(text))active=[];
+    }
+  }
+  return veto;
+}
+export function relationGuard(raw:string,doc:MaterialReport,t:ResolutionTrace,heldOwners:ReadonlySet<number>,veto?:ReadonlyMap<number,string>){
   if(!["prose","list"].includes(t.kind)||t.scope!=="body")return;
+  const withdrawn=t.rows.map(r=>veto?.get(r.value.start)).find(Boolean);
+  if(withdrawn)return withdrawn;
   if(t.rows.some(r=>heldOwners.has(r.value.owner)))return "qualified-heading";
   const reading=comparisons.get(t);
   if(reading?.conflict)return reading.conflict;
@@ -115,6 +252,7 @@ export function relationGuard(raw:string,doc:MaterialReport,t:ResolutionTrace,he
        values.some((n,i)=>i!==subject&&!(order*(values[subject]-n)>0)))return "contradictory-direction";
   }
   const {field,unit}=t.rows[0]??{};
+  if(field&&/^(?:corresponding|other|respective)\s+(?:figures?|rates?|values?|numbers?|amounts?|results?)$/iu.test(field.text))return "unresolved-antecedent";
   if(field&&unit&&!fieldAgrees(field,unit))return "inconsistent-dimension";
   const first=t.rows[0]?.value;
   if(!first)return;
@@ -135,30 +273,49 @@ export function relationGuard(raw:string,doc:MaterialReport,t:ResolutionTrace,he
   if(p===undefined||p<0)return;
   const current=group.passages![p];
   const next=group.passages![p+1]??doc.blocks[last+(doc.blocks[last+1]?.kind==="space"?2:1)]?.passages?.[0];
-  if(next&&!raw.slice(current.end,next.start).trim()&&retracts(next.value))return "qualified-comparison";
+  if(!veto&&next&&!raw.slice(current.end,next.start).trim()&&retracts(next.value))return "qualified-comparison";
   if(!composedComparison(t)){
     const segment=raw.slice(Math.min(t.start,opened.passages?.[at??-1]?.start??t.start),Math.max(t.end,current.end));
+    if(/\bwill\b/iu.test(segment))return "unasserted-comparison";
     if(/\b(?:according\s+to|said|claimed|reported|reportedly|forecast\w*|estimates?|estimated|predicted|projected|imagine|imaginary|fictional|assum\w*|example|illustrative|hypothetical|suppose)\b|따르면|주장|발언|전망|예시|가령|예측|예상|추정|가상|가정하|[“”「」『』]/iu.test(segment))return "unasserted-comparison";
   }
 }
 
-// A paragraph is not a join key. Only adjacent complete clauses, a
-// structurally subordinate bullet set, or an unbroken single comparison may
-// contribute values. Don't cherry-pick a subset of a failed track.
-export function comparisonsIn(raw:string,doc:MaterialReport,clauses:Clause[],limit:number){
-  const result:ResolutionTrace[]=[];
+// Whitespace does not close an open parallel construction. Structural
+// ownership, interruption, a new event or an explicit change of voice does.
+// Each connected run receives a separate budget, including failed parses.
+export function comparisonsIn(raw:string,doc:MaterialReport,clauses:Clause[],limit:number,observed?:Observations){
+  const result:ResolutionTrace[]=[],limited=new Set<number>();
   const byOwner=new Map<number,Clause[]>();
   for(const p of clauses){
     const a=byOwner.get(p.owner)??[];a.push(p);byOwner.set(p.owner,a);
   }
   const heldOwners=new Set<number>(),ancestors:boolean[]=[];
-  let previous:Clause|undefined;
+  const successor=new Map(clauses.slice(1).map((c,i)=>[clauses[i],c]));
+  let previous:Clause|undefined,pending:Clause[]=[],activeEvent:string|undefined;
+  function flush(){
+    if(!pending.length)return;
+    const window=pending,prior=previous;
+    previous=undefined;pending=[];activeEvent=undefined;
+    const total=window.reduce((n,p)=>n+p.amounts.length,0);
+    const cost=window.reduce((n,c)=>n+c.words.length,0)*total;
+    if(total<2)return;
+    if(total>14||cost>limit){
+      for(const p of window)for(const a of p.amounts)limited.add(a.value.start);
+      return;
+    }
+    const run=window.flatMap(c=>sentence(c)??[]);
+    if(run.length!==window.length)return;
+    const paths=narrative(raw,run,prior,limit-cost,successor.get(window.at(-1)!),observed);
+    for(const t of paths??[]){
+      if(t.search?.state==="limit")for(const row of t.rows)limited.add(row.value.start);
+      result.push(t);
+    }
+  }
   for(let i=0;i<doc.blocks.length;i++){
     const b=doc.blocks[i];
     if(b.kind==="space")continue;
     if(b.kind==="heading"){
-      // A nested label narrows its parent. Only equal or shallower
-      // headings close a scope, even when an intermediate level was skipped.
       const header=raw.slice(b.start,b.end).trim().replace(/[?？]$/u,"");
       const depth=header.match(/^#{1,6}(?=\s)/u)?.[0].length??(/\n\s*-+\s*$/u.test(header)?2:1);
       ancestors.length=depth-1;
@@ -167,11 +324,12 @@ export function comparisonsIn(raw:string,doc:MaterialReport,clauses:Clause[],lim
     const held=ancestors.some(Boolean);
     if(held)heldOwners.add(i);
     if(b.kind==="list"){
+      flush();
       let next=i+1;
       while(doc.blocks[next]?.kind==="list")next++;
       if(held)for(let j=i+1;j<next;j++)heldOwners.add(j);
       if(previous&&!held&&next-i<=limit){
-        const t=records(raw,doc,i,next,previous);
+        const t=records(raw,doc,i,next,previous,limit);
         if(t)result.push(t);
       }
       previous=undefined;i=next-1;continue;
@@ -179,28 +337,23 @@ export function comparisonsIn(raw:string,doc:MaterialReport,clauses:Clause[],lim
     const parts=byOwner.get(i);
     if(!parts||b.scope!=="body"||parts.length!==b.passages?.length||b.issues.some(s=>s==="limit"||s==="language-unavailable"||s==="projection")||
        held||b.passages.some(p=>p.interrupted||raw.slice(p.start,p.end)!==p.value)){
-      previous=undefined;continue;
+      flush();previous=undefined;continue;
     }
-    for(let j=0;j<parts.length;j++){
-      const start=parts[j];
-      if(!start.amounts.length){previous=start;continue}
-      let next=j+1,total=start.amounts.length;
-      // Multiple full tracks in one paragraph stay independent. A leading
-      // singleton can only extend into an explicit anaphor or repeated clause.
-      if(total===1)while(next<parts.length&&parts[next].amounts.length&&
-        !raw.slice(parts[next-1].end,parts[next].start).trim()){
-        total+=parts[next].amounts.length;next++;
-      }
-      const window=parts.slice(j,next);
-      if(total>=2&&total<=14&&window.reduce((n,c)=>n+c.words.length,0)*total<=limit){
-        const run=window.flatMap(c=>sentence(c)??[]);
-        if(run.length===window.length){
-          const t=narrative(raw,run,previous&&raw.slice(previous.end,start.start).trim()?undefined:previous);
-          if(t)result.push(t);
-        }
-      }
-      previous=undefined;j=next-1;
+    for(const p of parts){
+      const before=pending.at(-1)??previous;
+      if(before&&raw.slice(before.end,p.start).trim()){flush();previous=undefined}
+      if(!p.amounts.length){flush();previous=p;continue}
+      const event=observed?.get(p.amounts[0].value.start)?.candidates.find(c=>c.basis==="event-head")?.ref;
+      const eventKey=event?.text.normalize("NFC").toLowerCase();
+      if(pending.length&&eventKey&&activeEvent&&eventKey!==activeEvent)flush();
+      if(pending.length&&eventKey&&!activeEvent&&hangul.test(eventKey))flush();
+      if(p.amounts.length>1&&pending.length&&
+         !/^(?:(?:the\s+)?(?:corresponding|respective|other)\b|it\b|이에\s*비해|반면)/iu.test(raw.slice(p.start,p.end)))flush();
+      pending.push(p);
+      if(eventKey)activeEvent=eventKey;
+      if(p.amounts.length>1)flush();
     }
   }
-  return {result,heldOwners};
+  flush();
+  return {result,heldOwners,limited};
 }

@@ -6,12 +6,12 @@ import type {Input} from "../joint/contracts";
 // Lexical scanner only: one grammar for signed decimals and compound units.
 // No part of the scanner chooses the axis, subject, or measurement role.
 const decimal=/^[+−-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?/u;
-const symbols=new Set("g kg t µg μg mg m mm nm ft cm km in² m² cm² km² m³ ml mL l L min h s ms µs μs hz Hz kHz MHz GHz N kN dB Pa kPa MPa bar V mV A mA W mW kW MW kWh mAh J MJ GB MB KB lux px bpm rpm ppm % ° °C °F ℃ ℉ € ₩ $ £".split(" "));
+const symbols=new Set("g kg t µg μg mg m mm nm ft cm km in² m² cm² km² m³ ml mL l L min h s ms µs μs hz Hz kHz MHz GHz N kN dB Pa kPa MPa bar V mV A mA W mW kW MW Wh mWh kWh MWh GWh mAh J MJ GB MB KB lux px bpm rpm ppm % ° °C °F ℃ ℉ € ₩ $ £".split(" "));
 const counters=new Set("건 회 분 명 개 권 톤 마리 장 곳 점 시간 초 번 통 병 분기 원 대 팀 자루 매 가구 단위 쪽 상자 마일 리터 벌 포기 석 tons tonnes hours minutes days years seconds units litres liters pounds points persons people dollars kg percent".split(" "));
 export function literalUnit(s:string){
   const parts=s.split("/");
   return parts.length<=3&&parts.every((p,i)=>symbols.has(p)||counters.has(p)||parts.length>1&&!!i&&p.length>0&&p.length<=6&&/^[a-z]+$/iu.test(p)||
-    (!i&&parts.length>1&&/^[a-z]{2,15}$/iu.test(p)));
+    (!i&&parts.length>1&&/^[a-z]{2,15}$/iu.test(p))||/^(?:나노|마이크로|밀리|센티|킬로|메가)?(?:미터|초|그램|리터|와트|헤르츠|바이트)$/u.test(p));
 }
 function readUnit(s:string){
   const chars=s.match(/^[\p{L}°%²³℃℉/]+/u)?.[0]??"";
@@ -78,7 +78,7 @@ export function clauses({raw,doc}:Input,scopes:ScopeCandidate[]){
          p.words.some(t=>t.tag==="AUX"&&inside(conditions[0].end,amounts[0].left)(t))){
         const i=guards.indexOf("condition-scope");if(i>=0)guards.splice(i,1);
       }else if(conditions.length)guards.push("qualified");
-      all.push({raw,start:p.start,end:p.end,owner,words:p.words,scope:b.scope,dates:axes,guards:[...new Set(guards)],amounts});
+      all.push({raw,start:p.start,end:p.end,owner,words:p.words,scope:b.scope,dates:axes,conditions,guards:[...new Set(guards)],amounts});
     }
   }
   return all;

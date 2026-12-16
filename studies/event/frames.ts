@@ -125,6 +125,20 @@ export function partition(p:Clause){
   return {ko,locals};
 }
 export type Segment={clause:Clause;ko:boolean;locals:Local[]};
+// Resolve the last finite clause before taking an object. In Korean a
+// prenominal predicate closes its own argument, while a connective closes
+// the preceding event. Neither supplies the matrix predicate's object.
+export function matrixObject(c:Clause){
+  const end=boundary(c.words,w=>w.tag==="EC");
+  const ws=c.words.slice(end+1);
+  const targets=ws.flatMap((w,i)=>w.tag==="JKO"?[i]:[]);
+  const open=targets.filter((i,k)=>!ws.slice(i+1,targets[k+1]??ws.length).some(w=>w.tag==="ETM"));
+  if(open.length!==1)return;
+  const head=open[0];
+  const start=boundary(ws.slice(0,head),w=>w.tag==="ETM"||w.tag.startsWith("J")||punct(w))+1;
+  if(start>=head)return;
+  return {words:ws.slice(start,head),marker:ws[head],tail:ws.slice(head+1)};
+}
 function equal(xs:(string|undefined)[]){return !!xs[0]&&xs.every(x=>x===xs[0])}
 function same(frames:Frame[]){
   return equal(frames.map(x=>label(x.field)))&&new Set(frames.map(x=>label(x.condition))).size===1;
@@ -164,9 +178,8 @@ export function options(s:Segment,prior?:Segment):Draft[]{
   }
   if(ko&&!frame&&!trailing.length&&own.every(x=>!x)&&locals.every(l=>l.name)&&equal(locals.map(l=>l.marker))){
     const last=prior?.clause;
-    const target=last&&last.owner===p.owner&&!last.amounts.length&&!last.guards.length?
-      last.words.findIndex(t=>t.tag==="JKO"):-1;
-    const subject=last&&target>0?roles(last,last.words.slice(0,target)):undefined;
+    const target=last&&last.owner===p.owner&&!last.amounts.length&&!last.guards.length?matrixObject(last):undefined;
+    const subject=last&&target?roles(last,target.words):undefined;
     if(subject)propose("adjacent-object",subject,locals.map(l=>({axis:l.name!,amount:l.amount})),[],[subject.field]);
     else {
       const pairs=suffix(p,locals);
@@ -181,7 +194,7 @@ export function join(a:Segment,b:Segment):Draft|undefined{
   if(a.ko!==b.ko||a.locals.length!==1||b.locals.length!==1||q.scope!==p.scope||p.dates.length||q.dates.length)return;
   const x=a.locals[0],y=b.locals[0],u=x.possessed,v=y.possessed;
   if(!u?.entity||!v?.entity||!same([u,v])||label(u.entity)===label(v.entity)||x.prep||y.prep)return;
-  if(q.owner!==p.owner&&(q.owner!==p.owner+1||p.scope==="quote"||p.raw.slice(p.end,q.start).trim()))return;
+  if(q.owner!==p.owner&&(p.scope==="quote"||p.raw.slice(p.end,q.start).trim()))return;
   if(label(u.predicate)!==label(v.predicate))return;
   return {start:p.start,end:q.end,source:"repeated-attribute",scope:p.scope,shared:{field:u.field,condition:u.condition},
     members:[{amount:x.amount,axis:u.entity,own:{...u,entity:undefined}},{amount:y.amount,axis:v.entity,own:{...v,entity:undefined}}],

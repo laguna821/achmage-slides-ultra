@@ -12,8 +12,13 @@ function bounds(items:VisibleText[]){
   const x=Math.min(...items.map(t=>t.box.x)),y=Math.min(...items.map(t=>t.box.y));
   return {x,y,w:Math.max(...items.map(t=>right(t.box)))-x,h:Math.max(...items.map(t=>bottom(t.box)))-y};
 }
+function obstructs(a:Box,b:Box){
+  const width=Math.min(right(a),right(b))-Math.max(a.x,b.x);
+  const height=Math.min(bottom(a),bottom(b))-Math.max(a.y,b.y);
+  return width>Math.max(1,Math.min(a.w,b.w)*.15)&&height>Math.max(1,Math.min(a.h,b.h)*.22);
+}
 
-type Row={name:string;box:Box;frames:Box[];size:number;weight:number;contrast:number;readable:boolean};
+type Row={name:string;box:Box;ink:Box[];frames:Box[];size:number;weight:number;contrast:number;readable:boolean};
 
 // Reconstruct the painted surface before consulting any source. The outer
 // scale is a containment path. The inner scale is the local reading order
@@ -38,9 +43,9 @@ function observe(v:VisibleStructure){
   const rows:Row[]=groups.map(items=>{
     const box=bounds(items);
     const contrast=Math.min(...items.map(t=>t.contrast??21));
-    return {name:visibleName(items.map(t=>t.text).join("")),box,frames:frames.filter(f=>inside(box,f)),
+    return {name:visibleName(items.map(t=>t.text).join("")),box,ink:items.flatMap(t=>t.lineBoxes??[t.box]),frames:frames.filter(f=>inside(box,f)),
       size:Math.max(...items.map(t=>t.size)),weight:Math.max(...items.map(t=>t.weight)),contrast,
-      readable:contrast>=1.5&&items.every(t=>!t.cropped&&t.size>0)};
+      readable:contrast>=1.5&&items.every(t=>!t.cropped&&t.size>=Math.max(2,v.height*.009))};
   }).sort((a,b)=>position(a.box,b.box));
   const names=new Map<string,Row[][]>();
   const regions=new Map<Box|undefined,Row[]>();
@@ -91,6 +96,14 @@ export function checkHierarchy(tree:TaskTree,v:VisibleStructure):{violations:str
     return result();
   }
   const used=new Set<Row>();
+  const witnesses=new Map<number,Row[]>();
+  const aperture={x:0,y:0,w:v.width,h:v.height};
+  function witness(block:number,lines:Row[]){
+    if(lines.length)witnesses.set(block,lines);
+    for(const row of lines){
+      if(!inside(row.box,aperture))violations.add("hierarchy-cropped");
+    }
+  }
   function take(text:string,region?:Box){
     const matches=locate(text).filter(hit=>hit.every(row=>!used.has(row)));
     const pick=region?matches.find(hit=>hit.every(row=>row.frames.includes(region)))??matches[0]:matches[0];
@@ -106,7 +119,9 @@ export function checkHierarchy(tree:TaskTree,v:VisibleStructure):{violations:str
   function bind(branches:TaskBranch[],parent?:Group){
     const peers:Group[]=[];
     for(const branch of branches){
-      const head=take(branch.label,parent?.frame)[0];
+      const heading=take(branch.label,parent?.frame);
+      witness(branch.start,heading);
+      const head=heading[0];
       if(!head)continue;
       const group={branch,head,parent,peers};
       groups.set(branch.start,group);peers.push(group);
@@ -176,7 +191,9 @@ export function checkHierarchy(tree:TaskTree,v:VisibleStructure):{violations:str
       if(g&&part.block===g.branch.start)continue;
       const relation=relations.get(part.block);
       const owners=relation?.owners??(g?[g.branch.start]:all);
-      for(const row of take(part.text,g?.frame)){
+      const lines=take(part.text,g?.frame);
+      witness(part.block,lines);
+      for(const row of lines){
         if(previous){
           const a=previous.box,b=row.box;
           // Two runs with different font sizes can occupy the same
@@ -198,13 +215,36 @@ export function checkHierarchy(tree:TaskTree,v:VisibleStructure):{violations:str
           checkLocal(row,g);
           if(dominates(row,g.head))violations.add("competing-focus");
         }
-        if((part.role==="condition"||part.role==="claim")&&row.size<(g?.head.size??roots[0].head.size)*.42)
+        if(row.size<(g?.head.size??roots[0].head.size)*.42)
           violations.add("hierarchy-unreadable");
       }
     }
   }
   for(const group of groups.values())compare(group.branch.parts,group);
   compare(tree.lead);compare(tree.tail);
+  // A stray line can cover a required label even if the scorer did not
+  // bind the stray line to an answer. Decorative rules are not text rows.
+  const active:Row[]=[];
+  for(const row of rows){
+    if(used.has(row)&&row.ink.some((a,i)=>row.ink.slice(i+1).some(b=>obstructs(a,b))))
+      violations.add("hierarchy-overlap");
+    for(let i=active.length-1;i>=0;i--){
+      const prior=active[i];
+      if(bottom(prior.box)<=row.box.y)active.splice(i,1);
+      else if((used.has(prior)||used.has(row))&&prior.ink.some(a=>row.ink.some(b=>obstructs(a,b))))violations.add("hierarchy-overlap");
+    }
+    active.push(row);
+  }
+  for(const c of tree.scope?.coverage??[]){
+    if(c.required.some(k=>!witnesses.has(k)))violations.add("hierarchy-incomplete");
+  }
+  for(const link of tree.scope?.support??[]){
+    if(link.kind!=="chain")continue;
+    const premise=witnesses.get(link.from[0])?.[0],terminal=witnesses.get(link.to)?.[0];
+    if(!premise||!terminal)violations.add("hierarchy-incomplete");
+    else if(position(premise.box,terminal.box)>=0)violations.add("hierarchy-order");
+    else if(dominates(premise,terminal))violations.add("competing-focus");
+  }
   const focus=common.length?common:roots.map(g=>g.head);
   for(const row of rows){
     if(!common.includes(row)&&focus.every(anchor=>dominates(row,anchor)))violations.add("competing-focus");

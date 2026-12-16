@@ -1,4 +1,5 @@
 import {slideIntent,type SlideIntent} from "../../studies/reading/slide-intent";
+import {taskObligations} from "../../studies/reading/task-tree";
 import type { Block } from "../v2/source";
 import type { DocumentGroup, OutlineNode } from "../../studies/document/ownership";
 import type { Choice } from "../../studies/document/planner";
@@ -93,6 +94,7 @@ export function readingPolicy(g:DocumentGroup){
     return current;
   }
   const whole=intent(0,blocks.length);
+  const obligations=taskObligations(g);
   const owners=new Map((g.structure50?.charts??[]).flatMap(p=>p.license?[[p.license.sourceOccurrenceId,p] as const]:[]));
   // Author obligations are computed once, before a page, a graphic or a font exists.
   // A boundary is the gap before block k. Several justifications still count as one gap.
@@ -173,10 +175,10 @@ export function readingPolicy(g:DocumentGroup){
       const id=f.dataset.measure;
       if(id){
         const proof=owners.get(id)?.license;
-        if(proof&&f.dataset.figure&&receipt(sheet,proof,f.dataset.figure))ledger.visible(id);
+        if(proof&&f.dataset.figure&&receipt(sheet,proof,f.dataset.figure))ledger.visible(proof);
       }else if(validSeries){
         const proof=grids.get(f.dataset.gridOwner??"")?.proofs[Number(f.dataset.gridSeries)];
-        if(proof){ledger.series([proof],"chosen");ledger.visible(proof.sourceOccurrenceId)}
+        if(proof){ledger.series([proof],"chosen");ledger.visible(proof)}
       }
     }
     for(const b of blocks.slice(Math.max(0,first),last+1)){
@@ -198,5 +200,5 @@ export function readingPolicy(g:DocumentGroup){
     }
     return output;
   }
-  return {rank,report,ledger,together,breaks,admit,boundaries,intent};
+  return {rank,report,ledger,together,breaks,admit,boundaries,intent,obligations};
 }

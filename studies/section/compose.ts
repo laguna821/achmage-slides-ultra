@@ -10,7 +10,7 @@ import {partitions} from "../reading/spread";
 import {keepSourceGrids,ledgerFallback} from "../reading/sourcegrid";
 import {alternatives} from "../reading/options";
 import {protectedFlow} from "./cues";
-import {taskTrees,type TaskPart} from "../reading/task-tree";
+import {compositionTrees,type TaskPart} from "../reading/task-tree";
 import {groupBody,taskLayouts} from "./task-layout";
 
 type Piece={figure?:Choice["figure"];html:string;weight:number;kind:string;owner:number;i:number};
@@ -229,7 +229,7 @@ export function combine(map:Choice[][],g:Indexed,base:number,density:string,id:P
       start=end-1;
     }
   }
-  if(reader&&!sparse)for(const tree of taskTrees(g)){
+  if(reader&&!sparse)for(const tree of compositionTrees(g)){
     const {start,end}=tree;
     if(tree.status!=="resolved"||captions.has(start)||captions.has(end))continue;
     const range=pieces.slice(start,end);
@@ -238,9 +238,9 @@ export function combine(map:Choice[][],g:Indexed,base:number,density:string,id:P
     if(intent.status!=="resolved"||!intent.hierarchy)continue;
     const at=(i:number)=>range[i-start];
     const render=(parts:TaskPart[])=>parts.map(part=>identity(at(part.block))).join("");
-    const band=(parts:TaskPart[])=>parts.length?'<div class="s51-card s58-band">'+parts.map(p=>{
+    const band=(parts:TaskPart[],principal:number[])=>parts.length?'<div class="s51-card s58-band">'+parts.map(p=>{
       const item=at(p.block);
-      return identity(p.role==="claim"&&item.kind==="text"?{...item,kind:"principal"}:item);
+      return identity(principal.includes(p.block)&&item.kind==="text"?{...item,kind:"principal"}:item);
     }).join("")+'</div>':"";
     const common=(items:TaskPart[])=>wrap(items.map(x=>at(x.block)));
     const parts=[common(tree.lead),...tree.branches.map(b=>wrap(range.slice(b.start-start,b.end-start))),
@@ -248,7 +248,7 @@ export function combine(map:Choice[][],g:Indexed,base:number,density:string,id:P
     for(const layout of taskLayouts(tree,i=>at(i).weight)){
       const body=tree.branches.map((b,i)=>'<div class="s51-card" style="--s58-span:'+layout.widths[i]+'">'+
         groupBody(b,render,layout.nestedColumns)+'</div>').join("");
-      const markup=band(tree.lead)+body+band(tree.tail);
+      const markup=band(tree.lead,layout.principal)+body+band(tree.tail,layout.principal);
       add(parts,"s51-tree-"+layout.kind,layout.columns,50,138,markup);
     }
   }

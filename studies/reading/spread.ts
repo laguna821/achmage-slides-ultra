@@ -49,54 +49,121 @@ export function matchCost(prior:string[],current:string,aligned:boolean){
  return 0;
 }
 type Profile=Edge & {foot?:string;aligned?:boolean};
-type Path<T>={cost:number;broken:number;unresolved:number;cuts:number;risk:number;last:string[];from?:Path<T>;edge?:T};
+export type SourceDuty={id:string;start:number;end:number;required:readonly number[]};
+export type RouteSummary={pages:number;exact:boolean;states:number;transitions:number;split:number;unresolved:number};
+export type RoutePolicy={
+  obligations?:readonly SourceDuty[]; fences?:ReadonlySet<number>; keep?:ReadonlySet<number>;
+  resume?:{at:number;prior:string[]};
+  compact?:boolean; requireReceipt?:boolean; summary?:(result:RouteSummary)=>void;
+};
+type Path<T>={
+  cost:number;broken:number;unresolved:number;pages:number;risk:number;last:string[];
+  split:string[];doubt:string[];anonymous:boolean;pending:boolean;deferred:number;generic:boolean;genericRisk:number;
+  from?:Path<T>;edge?:T;
+};
 const cmp=(a:string,b:string)=>a===b?0:a<b?-1:1;
-function order<T>(a:Path<T>,b:Path<T>){
- return a.broken-b.broken||a.unresolved-b.unresolved||a.cuts-b.cuts||a.risk-b.risk||a.cost-b.cost;
+function order<T>(a:Path<T>,b:Path<T>,compact?:boolean){
+  return a.broken-b.broken||a.unresolved-b.unresolved||a.deferred-b.deferred||
+    a.risk-b.risk||((compact??a.unresolved>0)?a.pages-b.pages:0)||a.cost-b.cost;
 }
-export function readPath<T extends Profile>(lines:T[][],prior:string[],start=0){
- // A safe page that contains an intact task already preserves it. A
- // reward tied to the smaller page itself would isolate it and strand
- // the next paragraph. Compare actual cuts through proved interiors.
- const inside=new Int32Array(lines.length+1);
- for(let i=start;i<lines.length;i++)for(const e of lines[i]){
-   if(!e.completesTask||e.verdict?.status!=="pass"||e.start!==i||
-      e.end<=i+1||e.end>lines.length||!Number.isFinite(e.cost))continue;
-   inside[i+1]++;inside[e.end]--;
- }
- for(let i=start+1;i<inside.length;i++)inside[i]+=inside[i-1];
+
+// An obligation is specified by source occurrences. A projection can contain
+// unrelated material before or after those occurrences. It cannot create a
+// new obligation, even if a proposed slide reports an intact hierarchy.
+function indexDuties(n:number,policy:RoutePolicy){
+  const byId=new Map<string,{start:number;end:number}>();
+  for(const task of policy.obligations??[]){
+    const anchors=task.required.filter(k=>Number.isInteger(k)&&k>=task.start&&k<task.end&&k>=0&&k<n);
+    if(!anchors.length)continue;
+    const old=byId.get(task.id);
+    byId.set(task.id,{start:Math.min(old?.start??n,...anchors),end:Math.max(old?.end??0,...anchors.map(k=>k+1))});
+  }
+  const gaps=Array.from({length:n+1},()=>[] as string[]);
+  for(const [id,o] of byId)for(let i=o.start+1;i<o.end;i++)gaps[i].push(id);
+  // The legacy keep set expresses a source bond. Do not also charge it
+  // separately when it names an interior of the same proved decision.
+  for(const at of policy.keep??[])if(at>0&&at<n&&!gaps[at].length){
+    const id="gap/"+at;
+    gaps[at].push(id);byId.set(id,{start:at-1,end:at+1});
+  }
+  const nextFence=new Int32Array(n+1);
+  nextFence[n]=n;
+  for(let i=n-1;i>=0;i--)nextFence[i]=policy.fences?.has(i+1)?i+1:nextFence[i+1];
+  return {gaps,byId,nextFence};
+}
+export function readPath<T extends Profile>(lines:T[][],prior:string[],start=0,policy:RoutePolicy={}){
+ const {gaps,byId,nextFence}=indexDuties(lines.length,policy);
+ const compact=policy.compact;
  const paths=Array.from({length:lines.length+1},()=>new Map<string,Path<T>>());
- paths[start].set("",{cost:0,broken:0,unresolved:0,cuts:0,risk:0,last:prior.slice(-2)});
+ paths[start].set("",{cost:0,broken:0,unresolved:0,pages:0,risk:0,last:prior.slice(-2),
+   split:[],doubt:[],anonymous:false,pending:false,deferred:0,generic:false,genericRisk:0});
+ let states=1,transitions=0;
  for(let i=start;i<lines.length;i++){
-   const ordered=lines[i].slice().sort((a,b)=>a.cost-b.cost||b.end-a.end||cmp(a.shape,b.shape)||cmp(a.foot??"",b.foot??"")||
-     cmp(a.intent?.key??"",b.intent?.key??"")||cmp(a.html??"",b.html??""));
-   for(const p of paths[i].values())for(const e of ordered){
-     if(e.start!==i||e.end<=i||e.end>lines.length||!Number.isFinite(e.cost)||e.verdict?.status==="violation")continue;
-     const f=e.foot??"";
-     const last=[...p.last,f].slice(-2);
-     const key=JSON.stringify([last,e.intent?.purpose,e.intent?.key]);
-     const priorIntent=p.edge?.intent;
-     const repeated=!!priorIntent&&!!e.intent&&priorIntent.purpose===e.intent.purpose&&
-       priorIntent.primary.length>0&&priorIntent.primary.every(t=>e.intent!.primary.includes(t));
+   if(!paths[i].size)continue;
+   states=Math.max(states,paths[i].size);
+   const ordered=lines[i].filter(e=>e.start===i&&Number.isInteger(e.end)&&e.end>i&&
+     e.end<=nextFence[i]&&Number.isFinite(e.cost)&&e.verdict?.status!=="violation")
+     .sort((a,b)=>a.cost-b.cost||b.end-a.end||cmp(a.shape,b.shape)||cmp(a.foot??"",b.foot??"")||
+       cmp(a.intent?.key??"",b.intent?.key??"")||cmp(a.html??"",b.html??""));
+   for(const e of ordered){
+     const ends=e.pageEnds??[e.end];
+     if(ends.at(-1)!==e.end||ends.some((k,j)=>!Number.isInteger(k)||k<=i||j>0&&k<ends[j-1]))continue;
      const review=e.verdict;
      const uncertainty=review?.status==="unknown";
+     const pending=uncertainty&&review.reasons?.[0]==="native-pending";
      const generic=uncertainty&&review.reasons?.length===1&&review.reasons[0]==="unresolved-intent";
-     const deferred=uncertainty&&review.reasons?.[0]==="native-pending";
-     const candidate:Path<T>={
-       from:p,last,edge:e,
-       broken:p.broken+Number(!!e.breaksObligation),
-       unresolved:p.unresolved+Number(uncertainty),
-       cuts:p.cuts+Number(inside[e.end]>0),
-       risk:p.risk+(generic||deferred?0:review?.risk??0),
-       cost:p.cost+e.cost+matchCost(p.last,f,!!e.aligned)+(repeated&&!e.aligned?12:0)
-     };
-     const dest=paths[e.end],current=dest.get(key);
-     if(!current||order(candidate,current)<0)dest.set(key,candidate);
+     const affected:string[]=[];
+     if(uncertainty||policy.requireReceipt||review?.satisfied){
+       for(const [id,v] of byId)if(v.end>i&&v.start<e.end&&
+           (uncertainty||!id.startsWith("gap/")&&v.start>=i&&v.end<=e.end&&!review?.satisfied?.includes(id)))affected.push(id);
+     }
+     const f=e.foot??"";
+     for(const p of paths[i].values()){
+       transitions++;
+       // Adjacent reservations consume a single *lower bound*. They never
+       // count as a measured sheet or prove that a split is avoidable.
+       const joined=pending&&p.pending&&!policy.fences?.has(i);
+       const mergeGeneric=generic&&p.generic&&!policy.fences?.has(i);
+       const anonymous=pending&&!affected.length&&(!joined||p.anonymous);
+       const replaceAnonymous=joined&&p.anonymous&&!!affected.length;
+       const history=policy.resume?.at===i?policy.resume.prior.slice(-2):p.last;
+       const last=joined?history:[...history,f].slice(-2);
+       const split=new Set(p.split),doubt=new Set(p.doubt);
+       if(p.edge&&!joined)for(const id of gaps[i])split.add(id);
+       for(const [j,at] of ends.slice(0,-1).entries()){
+         for(const id of gaps[at])split.add(id);
+         if(at===ends[j+1])for(const [id,v] of byId)if(v.start<at&&v.end>=at)split.add(id);
+       }
+       for(const id of affected)doubt.add(id);
+       const opened=split.size-p.split.length,missing=doubt.size-p.doubt.length;
+       // At the end of a run only unfinished dependencies affect a suffix.
+       const open=(s:Set<string>)=>[...s].filter(id=>byId.get(id)!.end>e.end).sort();
+       const priorIntent=p.edge?.intent;
+       const repeated=!!priorIntent&&!!e.intent&&priorIntent.purpose===e.intent.purpose&&
+         priorIntent.primary.length>0&&priorIntent.primary.every(t=>e.intent!.primary.includes(t));
+       const candidate:Path<T>={
+         from:p,last,edge:e,split:open(split),doubt:open(doubt),generic,pending,anonymous,
+         genericRisk:generic?Math.max(mergeGeneric?p.genericRisk:0,review?.risk??0):0,
+         broken:p.broken+opened+Number(!!e.breaksObligation&&!policy.keep),
+         unresolved:p.unresolved+missing-Number(replaceAnonymous)+Number(uncertainty&&!affected.length&&!joined&&!mergeGeneric),
+         deferred:p.deferred+Number(pending&&!joined),
+         pages:p.pages+ends.length-Number(joined),
+         risk:p.risk+(pending?0:mergeGeneric?
+           Math.max(0,(review?.risk??0)-p.genericRisk):review?.risk??0),
+         cost:p.cost+e.cost+matchCost(history,f,!!e.aligned)+(repeated&&!e.aligned?12:0)
+       };
+       const key=JSON.stringify([last,e.intent?.purpose,e.intent?.key,candidate.split,candidate.doubt,
+         pending,anonymous,generic,candidate.genericRisk,e.continuation]);
+       const dest=paths[e.end],current=dest.get(key);
+       if(!current||order(candidate,current,compact)<0)dest.set(key,candidate);
+     }
    }
    paths[i].clear();
  }
  const result:T[]=[];
- let head:Path<T>|undefined=[...paths.at(-1)!.values()].sort(order)[0];
+ let head:Path<T>|undefined=[...paths.at(-1)!.values()].sort((a,b)=>order(a,b,compact))[0];
+ if(head)policy.summary?.({pages:head.pages,exact:head.deferred===0,states,transitions,
+   split:head.broken,unresolved:head.unresolved});
  while(head?.edge){result.push(head.edge);head=head.from}
  return result.reverse();
 }

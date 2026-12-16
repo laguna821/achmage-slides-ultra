@@ -1,12 +1,14 @@
 import type {Block} from "../../src/v2/source";
 import type {DocumentGroup,OutlineNode} from "../document/ownership";
+import {actionOf,decisionKind,decisionScope,refersToResult,withdrawal,type DecisionScope,type Obligation,type Proposition,type ScopeRelation} from "../document/decision-scope";
 
 export interface TaskPart {block:number;text:string;role:"heading"|"detail"|"condition"|"claim"}
 export interface TaskBranch {start:number;end:number;label:string;parts:TaskPart[];children:TaskBranch[]}
 export interface TaskTree {
   start:number;end:number;status:"resolved"|"unknown"|"conflict";
   lead:TaskPart[];branches:TaskBranch[];tail:TaskPart[];
-  relations:{block:number;owners:number[];role:"condition"|"claim"|"detail";status:TaskTree["status"]}[];
+  relations:ScopeRelation[];
+  scope?:DecisionScope;
 }
 
 // These are the same author, quotation and protection tests used by flat intents.
@@ -32,7 +34,7 @@ export function sourceFlags(b:Block){
   return {quoted,fixed};
 }
 
-type Reading={tree:TaskTree;breaks:number[];opposed:boolean};
+type Reading={tree:TaskTree;breaks:number[];opposed:boolean;sourceOnly?:boolean};
 type Referent={owners:number[];status:"resolved"|"unknown"};
 const unresolved=():Referent=>({owners:[],status:"unknown"});
 const normalized=(s:string)=>s.normalize("NFKC").trim().replace(/\s+/gu," ").toLowerCase();
@@ -150,71 +152,94 @@ function classify(b:Block,block:number):Unit {
     b.kind==="table"?[b.head,...b.rows].map(row=>row.map(plain).join(" ")).join("\n"):"";
   const heading=isHeading(b);
   const quoted=sourceQuote||(!heading&&quotation.test(text));
-  const prose=b.kind==="flow"&&!quoted&&!example.test(text);
+  const prose=b.kind==="flow"&&!fixed&&!quoted&&!example.test(text);
   const question=prose&&(ask.test(text)||b.node?.role==="question");
   const opposition=prose&&contrast.test(text);
   const restrict=prose&&!heading&&(qualification.test(text)||condition.test(text));
-  const goal=prose&&!question&&!guarded.test(text)&&!restrict&&
-    (decision.test(text)||conclusion.test(text)||b.node?.role==="conclusion");
+  // An embedded yes/no object is the subject of a decision, never an
+  // assertion that its unverified outcome has already happened.
+  const statement=text.replace(/여부(?=\s*를\s*(?:결정|판단|정하|정한))/gu,"");
+  const goal=prose&&!question&&!guarded.test(statement)&&!restrict&&
+    (actionOf(text)!==undefined||decision.test(text)||conclusion.test(text)||b.node?.role==="conclusion");
   const role=heading?"heading":restrict?"condition":goal?"claim":"detail";
   return {part:{block,text,role},quoted,goal,question,opposition,
     unsupported:fixed||!text||!!b.media?.length||b.node?.role==="figure"&&b.kind!=="table"||b.kind==="code"};
 }
 
-function analyze(g:DocumentGroup,units:Unit[],parent:OutlineNode,end:number,alternatives:number[]):Reading|undefined{
-  const start=Math.max(0,parent.from),siblings=parent.children;
+type Projection={start:number;relations:Map<number,ScopeRelation>};
+function analyze(g:DocumentGroup,units:Unit[],parent:OutlineNode,end:number,alternatives:number[],
+  withdrawn:ReadonlySet<number>,projection?:Projection):Reading|undefined{
+  const start=projection?.start??Math.max(0,parent.from),siblings=parent.children;
   if(siblings.length<2||siblings.some(n=>n.level!==siblings[0].level||n.from>=end))return;
   const blocks=units.slice(start,end);
-  if(blocks.some(u=>u.unsupported))return;
+  const unavailable=blocks.some(u=>u.unsupported);
+  if(unavailable&&projection)return;
   const roots=siblings.map(n=>n.from),first=roots[0];
   const title=parent.from<0?plain(g.heading||g.name||""):units[parent.from].part.text;
   const tree:TaskTree={start,end,status:"resolved",lead:[],branches:[],tail:[],relations:[]};
   const explicitContrast=symmetry.test(title);
-  const refer=references(roots.map(id=>({id,name:normalized(units[id].part.text)})),roots);
-  const parts:TaskPart[]=[],goals:{block:number;branch:number;question:boolean}[]=[];
-  let branch=-1,owner=-1;
+  const refer=references(roots.map(id=>({id,name:normalized(units[id].part.text).replace(/[?？]$/u,"").trim()})),roots);
+  const parts:TaskPart[]=[],goals:Proposition[]=[],addresses:{block:number;text:string;root:number}[]=[];
+  let branch=-1,owner=-1,previousClaim:ScopeRelation|undefined;
   for(const u of blocks){
     const {block,text}=u.part;
     const before=block<first;
     if(roots[branch+1]===block)branch++;
     if(u.part.role==="heading")owner=block;
-    if(u.goal||u.question&&!before)goals.push({block,branch,question:u.question});
+    const root=roots[branch]??-1;
+    addresses.push({block,text,root});
+    if(u.goal||u.question&&!before)goals.push({block,start:root,question:u.question,text,
+      opposition:u.opposition,linked:refersToResult.test(text)});
     if(u.part.role==="heading"){parts.push(u.part);continue}
     let role=u.part.role;
     const collective=role==="detail"&&!u.quoted&&!u.question&&g.blocks[block].kind==="flow"&&
       !guarded.test(text)&&!example.test(text)&&grouping.test(text);
-    let target=role!=="detail"||collective?refer(text,branch===roots.length-1?alternatives:[]):undefined;
-    if(collective&&target)role="claim";
+    const original=projection?.relations.get(block);
+    // A neutral introduction is structural context, not a reference to
+    // every sibling that might later be appended to the document.
+    let target=original?{owners:before&&original.role==="detail"?roots:original.owners,status:original.status}:
+      role!=="detail"||collective?refer(text,branch===roots.length-1?alternatives:[]):undefined;
+    if(original)role=original.role;
+    else if(collective&&target)role="claim";
     const previous=tree.relations.at(-1);
+    let antecedent=original?.antecedent;
+    if(!target&&role==="claim"&&refersToResult.test(text)){
+      if(previousClaim?.status==="resolved"&&(previous===previousClaim||previous?.role==="condition"&&
+        previous.owners.length===previousClaim.owners.length&&previous.owners.every((id,i)=>id===previousClaim!.owners[i]))){
+        antecedent=previousClaim.block;
+        target={owners:previousClaim.owners,status:"resolved"};
+      }else target=unresolved();
+    }
     if(!target&&role==="condition"&&previous?.block===block-1&&previous.role!=="detail")
       target={owners:previous.owners,status:previous.status==="resolved"?"resolved":"unknown"};
     if(!target&&role==="claim"&&!explicitContrast&&!u.opposition&&(before||conclusion.test(text)||grouping.test(text)))target=unresolved();
     if(!target&&before&&(role==="condition"||u.quoted))target=unresolved();
     const owners=target?.owners??(before?roots:[owner]);
-    const status=target?.status??"resolved";
-    const all=owners.length===roots.length;
+    const status=withdrawn.has(block)?"unknown":target?.status??"resolved";
+    const all=owners.length===roots.length&&owners.every((id,k)=>id===roots[k]);
     const local=!before&&owners.length===1&&(owners[0]===owner||owners[0]===roots[branch]);
     if(status!=="resolved"||!all&&!local||all&&!before&&branch!==roots.length-1)tree.status="unknown";
     const part={block,text,role};
     parts.push(part);
-    tree.relations.push({block,owners,role,status});
+    const relation:ScopeRelation={block,owners,role,status,...(antecedent===undefined?{}:{antecedent})};
+    tree.relations.push(relation);
+    if(role==="claim")previousClaim=relation;
   }
   // Preserve the table's independent axes when the author did not
   // attach it to a wider statement. A shared claim needs both checks.
-  if(blocks.some(b=>g.blocks[b.part.block].kind==="table")&&
-     !tree.relations.some(r=>r.role!=="detail"&&r.owners.length===roots.length))return;
-  const paired=goals.length===2&&units[goals[1].block].opposition;
+  const sourceOnly=unavailable||blocks.some(b=>g.blocks[b.part.block].kind==="table")&&
+     !tree.relations.some(r=>r.role!=="detail"&&r.owners.length===roots.length);
+  // Protected blocks and independent tables cannot be laid out here.
+  // Retain their outline only to disambiguate names outside that interval.
+  if(sourceOnly&&!tree.relations.some(r=>r.role!=="detail"&&r.status==="resolved"&&
+    r.owners.length>1&&r.owners.length<roots.length))return;
+  const paired=goals.length===2&&goals[1].opposition;
   const opposed=explicitContrast||paired;
   const opposite=opposed&&goals.length>=2;
-  const breaks:number[]=[];
-  if(!opposed)for(const [i,goal] of goals.entries()){
-    const prior=goals[i-1];
-    if(!prior||prior.question&&!goal.question)continue;
-    if(units[goal.block].part.text===units[prior.block].part.text)continue;
-    const gap=goal.branch>prior.branch?roots[goal.branch]:goal.block;
-    breaks.push(gap);
-    tree.status="conflict";
-  }
+  tree.scope=decisionScope(goals,!!opposed,tree.relations,addresses,withdrawn);
+  const breaks=tree.scope.separations.map(s=>s.gap);
+  if(tree.scope.issues.length)tree.status="unknown";
+  if(breaks.length)tree.status="conflict";
   // Only a contiguous authored suffix can move out of the last section.
   // A local exception after that suffix cannot be reordered to make it fit.
   let stop=end;
@@ -233,20 +258,44 @@ function analyze(g:DocumentGroup,units:Unit[],parent:OutlineNode,end:number,alte
   tree.lead=parts.slice(0,first-start);
   tree.tail=parts.slice(stop-start);
   tree.branches=siblings.map(build);
-  return {tree,breaks,opposed:opposite};
+  return {tree,breaks,opposed:!!opposite,sourceOnly};
 }
 
-const indexes=new WeakMap<DocumentGroup,{key:string;readings:Reading[]}>();
-function readings(g:DocumentGroup){
-  if(g.semantic?.provisional||g.blocks.length<4)return [];
+type SourceIndex={withdrawn:ReadonlySet<number>;readings:Reading[];projections:Reading[];obligations:Obligation[]};
+const indexes=new WeakMap<DocumentGroup,{key:string;source:SourceIndex}>();
+function sourceIndex(g:DocumentGroup):SourceIndex{
+  if(g.semantic?.provisional)return {withdrawn:new Set(),readings:[],projections:[],obligations:[]};
   // Repeated candidate measurements share one index. Include in-place
   // source edits and voice/protection changes, not just object identity.
   const key=JSON.stringify([g.heading,g.name,g.blocks.map(b=>[b.kind,b.node?.role,b.media?.length,sourceFlags(b),
     b.kind==="flow"?b.html:b.kind==="list"?b.items:b.kind==="table"?[b.head,b.rows]:null])]);
   const cached=indexes.get(g);
-  if(cached?.key===key)return cached.readings;
+  if(cached?.key===key)return cached.source;
   const units=g.blocks.map(classify);
-  const found:Reading[]=[];
+  const found:Reading[]=[],projections:Reading[]=[];
+  const withdrawn=new Set<number>();
+  // A later approval does not shadow an earlier conclusion. References are
+  // resolved against live source events of the requested kind, not the
+  // visually nearest card. A protected block closes the discourse stack.
+  const active=new Map<string,number>();
+  for(const {part,goal,quoted,unsupported,question} of units){
+    if(unsupported){active.clear();continue;}
+    const {text,block}=part;
+    if(quoted||question||example.test(text))continue;
+    const reference=withdrawal.test(text)&&!guarded.test(text);
+    if(reference){
+      const kind=decisionKind(text);
+      const match=active.get(kind);
+      if(match!==undefined){
+        withdrawn.add(match);
+        for(const [role,id] of active)if(id===match)active.delete(role);
+      }
+    }else if(goal){
+      const kind=conclusion.test(text)?"conclusion":decisionKind(actionOf(text)?.verb??text);
+      active.set(kind,block);
+      if(kind!=="conclusion")active.set("decision",block);
+    }
+  }
   // A numeral can match more than one family ending at the same source
   // position. Only an explicit set of names can break that tie.
   const endings=new Map<number,number[]>(),root=outlineOf(g);
@@ -259,29 +308,68 @@ function readings(g:DocumentGroup){
     node.children.forEach(index);
   }
   index(root);
+  // A projection is a contiguous interval justified by an existing source
+  // relation. Re-running name/count resolution on the smaller family could
+  // turn an ambiguous "both" into a false positive. Copy the addresses.
+  function project(node:OutlineNode,end:number,record:Reading){
+    const {tree}=record;
+    const relations=new Map(tree.relations.map(r=>[r.block,r]));
+    const positions=new Map(node.children.map((n,k)=>[n.from,k]));
+    const seen=new Set<string>();
+    for(const r of tree.relations){
+      if(r.role==="detail"||r.status!=="resolved"||r.owners.length<2||r.owners.length===node.children.length)continue;
+      const first=positions.get(r.owners[0]),last=positions.get(r.owners.at(-1)!);
+      if(first===undefined||last===undefined||last-first+1!==r.owners.length)continue;
+      const children=node.children.slice(first,last+1);
+      const start=first===0?tree.start:children[0].from;
+      const stop=Math.min(end,children.at(-1)!.to);
+      if(r.block<start||r.block>=stop||r.block>=children[0].from&&r.block<children.at(-1)!.from)continue;
+      const key=start+"/"+stop;
+      if(seen.has(key))continue;
+      seen.add(key);
+      const slice=analyze(g,units,{...node,children},stop,[],withdrawn,{start,relations});
+      if(slice&&!slice.sourceOnly&&slice.tree.status==="resolved")projections.push(slice);
+    }
+  }
   function visit(node:OutlineNode,end:number){
-    const record=analyze(g,units,node,end,endings.get(end)??[]);
-    if(record)found.push(record);
-    const stop=record?.tree.tail[0]?.block??end;
+    const record=analyze(g,units,node,end,endings.get(end)??[],withdrawn);
+    if(record){
+      if(!record.sourceOnly)found.push(record);
+      project(node,end,record);
+    }
+    const stop=record?.sourceOnly?end:record?.tree.tail[0]?.block??end;
     for(const child of node.children)if(child.from<stop)visit(child,Math.min(child.to,stop));
   }
-  visit(root,g.blocks.length);
-  indexes.set(g,{key,readings:found});
-  return found;
+  if(g.blocks.length>=4)visit(root,g.blocks.length);
+  const obligations=new Map<string,Obligation>();
+  for(const {tree} of [...found,...projections])for(const o of tree.scope?.obligations??[])obligations.set(o.id,o);
+  const source={withdrawn,readings:found,projections,obligations:[...obligations.values()]};
+  indexes.set(g,{key,source});
+  return source;
 }
 
+export const withdrawnGoals=(g:DocumentGroup)=>sourceIndex(g).withdrawn;
 export function taskTrees(g:DocumentGroup):TaskTree[]{
-  return readings(g).map(r=>r.tree);
+  return sourceIndex(g).readings.map(r=>r.tree);
+}
+export function compositionTrees(g:DocumentGroup):TaskTree[]{
+  const {readings,projections}=sourceIndex(g);
+  return [...readings,...projections].map(r=>r.tree);
+}
+export function taskObligations(g:DocumentGroup):readonly Obligation[]{
+  return sourceIndex(g).obligations;
 }
 // A shared statement remains shared even when the full treatment will
 // not fit. A flat slice cannot prove relationships to absent siblings.
 export function incompleteScope(g:DocumentGroup,start:number,end:number){
   if(!start&&end===g.blocks.length||g.blocks.length<4)return false;
   if(g.structure50?.tree?.to===g.blocks.length&&!g.structure50.tree.children.length)return false;
-  return readings(g).some(({tree:t})=>{
+  const {readings,projections}=sourceIndex(g);
+  return [...readings,...projections].some(({tree:t})=>{
     if(start<=t.start&&end>=t.end||t.end<=start||t.start>=end)return false;
+    if(t.scope?.coverage.some(c=>c.block>=start&&c.block<end&&c.required.some(k=>k<start||k>=end)))return true;
     return t.relations.some(r=>r.block>=start&&r.block<end&&
-      (r.status!=="resolved"||r.owners.length>1&&t.branches.some(b=>b.start<start||b.end>end)));
+      (r.status!=="resolved"||r.role!=="detail"&&r.owners.length>1&&r.owners.some(k=>k<start||k>=end)));
   });
 }
 
@@ -289,7 +377,7 @@ export function incompleteScope(g:DocumentGroup,start:number,end:number){
 // penalize a legitimate page break when the full layout was too large.
 export function taskGaps(g:DocumentGroup,keep:ReadonlySet<number>){
   const gaps=new Set(keep);
-  for(const t of taskTrees(g)){
+  for(const t of compositionTrees(g)){
     if(t.status!=="resolved")continue;
     for(let i=t.start+1;i<t.end;i++)gaps.add(i);
   }
@@ -297,14 +385,7 @@ export function taskGaps(g:DocumentGroup,keep:ReadonlySet<number>){
 }
 export function taskAt(g:DocumentGroup,start:number,end:number){
   if(end-start<4)return;
-  // Outside the document root, a complete family has its own authored
-  // heading and a deeper child. Most candidate intervals are flat runs.
-  if(start>0||end<g.blocks.length){
-    const depth=level(g.blocks[start]);
-    if(!depth||end<g.blocks.length&&level(g.blocks[end])>depth)return;
-    let child=start+1;
-    while(child<end&&!level(g.blocks[child]))child++;
-    if(child===end||level(g.blocks[child])<=depth)return;
-  }
-  return readings(g).find(r=>r.tree.start===start&&r.tree.end===end);
+  const {readings,projections}=sourceIndex(g);
+  const exact=(r:Reading)=>r.tree.start===start&&r.tree.end===end;
+  return readings.find(exact)??projections.find(exact);
 }

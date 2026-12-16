@@ -18,6 +18,7 @@ export interface VisibleText {
   cropped?:boolean;
   flow?:number;
   lines?:number;
+  lineBoxes?:readonly Box[];
   ink?:string;
 }
 
@@ -173,7 +174,7 @@ export function visibleStructure(area:HTMLElement):VisibleStructure {
       if(alpha<=.01||fg?.[3]===0)continue;
       const ratio=fg?contrast(fg,backdrop,alpha):undefined;
       const size=lines.reduce((sum,b)=>sum+b.h,0)/lines.length;
-      v.items.push({kind,text:child.textContent,box,flow,lines:lines.length,size,weight:Number(css.fontWeight),
+      v.items.push({kind,text:child.textContent,box,flow,lines:lines.length,lineBoxes:visible,size,weight:Number(css.fontWeight),
         ink,contrast:ratio,cropped});
       owners.push(el);
     }

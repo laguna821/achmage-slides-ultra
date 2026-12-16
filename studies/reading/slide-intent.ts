@@ -1,7 +1,8 @@
 import type {Block} from "../../src/v2/source";
 import type {DocumentGroup} from "../document/ownership";
+import {actionOf,decisionBoundaries,refersToResult,type Proposition} from "../document/decision-scope";
 import {represented,seriesDomain} from "../../src/v3/domain";
-import {ask,conclusion,contrast,decision,example,guarded,isHeading,plain,qualification,quotation,sourceFlags,
+import {withdrawnGoals,ask,conclusion,contrast,decision,example,guarded,isHeading,plain,qualification,quotation,sourceFlags,
   symmetry,incompleteScope,taskAt,type TaskTree} from "./task-tree";
 
 type Series = {label:string; values:readonly number[]};
@@ -272,7 +273,7 @@ function roleOf(text:string,b:Block,voice:Span["voice"]):Role {
   if(definition.test(text))return "definition";
   if(qualification.test(text))return "qualifier";
   if(guarded.test(text))return "context";
-  if(decision.test(text))return "decision";
+  if(decision.test(text)||actionOf(text))return "decision";
   if(conclusion.test(text)||b.node?.role==="conclusion")return "claim";
   if(/^(?:근거|이유|자료|\b(?:evidence|because|data)\b)\s*[:：]?/iu.test(text))return "evidence";
   if(b.semantics?.relations?.some(r=>r.status==="confirmed"&&r.kind==="sequence"))return "sequence";
@@ -357,7 +358,8 @@ function reading(g:DocumentGroup,rows:Located[],intent:SlideIntent,title:string)
       return;
     }
     if(tree.status==="unknown"){unknown(intent,"unresolved-scope");return}
-    const shared=[...tree.lead,...tree.tail].filter(p=>p.role==="claim");
+    const premises=new Set(tree.scope?.support.flatMap(s=>s.kind==="chain"?s.from:[]));
+    const shared=[...tree.lead,...tree.tail].filter(p=>p.role==="claim"&&!premises.has(p.block));
     if(shared.length===1&&!opposed){
       const goal=shared[0];
       intent.purpose=rows[goal.block-start].role==="decision"?"decision":"claim";
@@ -368,8 +370,10 @@ function reading(g:DocumentGroup,rows:Located[],intent:SlideIntent,title:string)
     }
     return;
   }
+  const withdrawn=withdrawnGoals(g);
   const symmetric=symmetry.test(title);
-  let previousGoal:Located|undefined;
+  const objectives:Proposition[]=[];
+  const explicitSupport=new Set<number>();
   for(const [i,r] of content.entries()){
     const before=content[i-1];
     if(before&&before.parent===r.parent&&(r.hasCondition||r.linked||r.role==="counterpoint"||
@@ -391,16 +395,35 @@ function reading(g:DocumentGroup,rows:Located[],intent:SlideIntent,title:string)
         else unknown(intent,"unattached-qualification");
       }
     }
-    if(!["decision","question","claim"].includes(r.role))continue;
-    const prior=previousGoal??(r.role==="decision"&&before?content.slice(0,i).reverse().find(x=>
-      x.role==="evidence"||x.role==="comparison"||g.blocks[x.block].kind==="table"):undefined);
-    if(prior&&!r.linked&&!symmetric&&prior.text!==r.text&&
-       !(prior.role==="question"&&r.role!=="question")){
-      const gap=r.parent>prior.block?r.parent:r.block;
-      if(keep.has(gap))unknown(intent,"bound-independent-purposes");
-      else breaks.add(gap);
+    if(withdrawn.has(r.block)||!["decision","question","claim"].includes(r.role))continue;
+    const linked=r.linked||refersToResult.test(r.text);
+    // A fact is not another request. A locally closed lookup can have an
+    // independent answer only if a source statement and its table actually
+    // attest the same row and the table's condition has already been bound.
+    const action=r.role==="decision"?actionOf(r.text):undefined;
+    if(action&&before&&!objectives.length&&!linked&&!symmetric){
+      const words=(s:string)=>s.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu," ").trim();
+      const key=words(action.object);
+      const applies=(text:string)=>key.length>1&&(" "+words(text)+" ").includes(" "+key+" ");
+      if(before.parent===r.parent&&before.role==="evidence"&&applies(before.text)){
+        bind(before.block,r.block);
+        explicitSupport.add(before.block);
+      }else if(before.hasCondition){
+        const grid=content[i-2],fact=content[i-3],table=grid&&g.blocks[grid.block];
+        if(fact&&table?.kind==="table"&&grid.parent===fact.parent&&before.parent===grid.parent&&
+            !applies(fact.text)&&!applies(before.text)&&!table.head.some(cell=>applies(plain(cell)))&&
+            table.rows.some(cells=>cells.length>=2&&cells.every(cell=>plain(cell)&&fact.text.includes(plain(cell))))){
+          const gap=r.parent>before.block?r.parent:r.block;
+          if(keep.has(gap))unknown(intent,"bound-independent-purposes");else breaks.add(gap);
+        }
+      }
     }
-    previousGoal=r;
+    objectives.push({block:r.block,start:r.parent,text:r.text,question:r.role==="question",linked});
+  }
+  const decisions=decisionBoundaries(objectives,symmetric);
+  for(const {gap} of decisions.separations){
+    if(keep.has(gap))unknown(intent,"bound-independent-purposes");
+    else breaks.add(gap);
   }
   const contrastSet=content.filter(r=>r.text&&r.voice==="author"&&!r.hasCondition&&r.role!=="example");
   const opposed=contrastSet.length>=2&&(symmetric||contrastSet.some(r=>r.role==="counterpoint"));
@@ -418,6 +441,10 @@ function reading(g:DocumentGroup,rows:Located[],intent:SlideIntent,title:string)
     intent.reasons.push("independent-purposes");
     return;
   }
+  if(decisions.issues.length&&!opposed){
+    unknown(intent,"ambiguous-purpose");
+    return;
+  }
   if(!content.length){
     intent.purpose=g.cover?"cover":"transition";
     const label=rows.at(-1)?.text??title;
@@ -427,15 +454,20 @@ function reading(g:DocumentGroup,rows:Located[],intent:SlideIntent,title:string)
   }
   const tables=rows.filter(r=>g.blocks[r.block].kind==="table");
   const questions=rows.filter(r=>r.role==="question");
-  const goals=rows.filter(r=>r.role==="decision"||r.role==="claim");
+  const goals=rows.filter(r=>!withdrawn.has(r.block)&&(r.role==="decision"||r.role==="claim"));
+  if(!goals.length&&content.some(r=>withdrawn.has(r.block))){unknown(intent,"withdrawn-goal");return}
   const definitionRow=rows.find(r=>r.role==="definition");
   if(goals.length&&!opposed){
     const goal=goals.at(-1)!;
     intent.purpose=goal.role==="decision"?"decision":"claim";
     intent.primary=[anchor(goal.text)];
     const previous=content[content.indexOf(goal)-1];
+    // A role label can introduce material after its claim. It cannot by
+    // itself establish which later request the material supports.
+    const linkToGoal=(r:Located)=>explicitSupport.has(r.block)||r===previous&&goal.linked||
+      r.linked&&(r.block>goal.block||!/^(?:evidence|근거|이유)\s*[:：]/iu.test(r.text));
     intent.evidence=content.filter(r=>r.parent===goal.parent&&
-      (r.role==="evidence"&&(r.linked||r===previous&&goal.linked)||r.role==="example"))
+      (r.role==="evidence"&&linkToGoal(r)||r.role==="example"))
       .map(r=>anchor(r.text));
   }else if(opposed){
     intent.purpose="contrast";

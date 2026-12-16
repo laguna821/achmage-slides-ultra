@@ -1,5 +1,6 @@
 
 import {makeElement} from "./dom";
+import {taskObligations} from "../../studies/reading/task-tree";
 import {slideIntent} from "../../studies/reading/slide-intent";
 import {attachBundle} from "../v4/liveFonts";
 import type {design} from "./presets";
@@ -51,10 +52,10 @@ const SCHEMA = {
   parser: 14,
   document: 2,
   lex: LEX_VERSION,
-  relations: 29,
-  reading: 9,
+  relations: 30,
+  reading: 10,
   representation: 7,
-  measurement: 51,
+  measurement: 52,
   grammar: 42,
   typography: 8,
   atlas: 6,
@@ -226,7 +227,7 @@ export class LayoutCache {
       );
       this.engine = await digest(
         JSON.stringify([
-          SCHEMA,settings.semanticSelection && settings.semanticSelection!=="baseline" ? ["reading-contract-58-1",settings.semanticSelection,staticOutput,await fontMetrics(host,designSpec),bodyWashOpacity,sceneOpacity,sceneLevels,tier3WashOpacity,tier3BgOverrides,assets] : "reading-52-guarded-reserve-10",
+          SCHEMA,settings.semanticSelection && settings.semanticSelection!=="baseline" ? ["reading-contract-59-1",settings.semanticSelection,staticOutput,await fontMetrics(host,designSpec),bodyWashOpacity,sceneOpacity,sceneLevels,tier3WashOpacity,tier3BgOverrides,assets] : "reading-52-guarded-reserve-10",
           styleEngineVersion(),
           style,
           sceneArt(settings,assets).artStyle,
@@ -243,7 +244,7 @@ export class LayoutCache {
         !Array.isArray(value.pages) ||
         (settings.layoutEngine!=="blocks"&&settings.layoutEngine!=="v2"&&
           (settings.semanticSelection==="combined"||settings.semanticSelection==="rules")&&
-          value.pages.some(p=>p.slideReview?.phase!=="final"||p.slideReview.policy!==2)) ||
+          value.pages.some(p=>p.slideReview?.phase!=="final"||p.slideReview.policy!==3)) ||
         !Array.isArray(value.entries) ||
         !Array.isArray(value.parts)
       )
@@ -299,7 +300,10 @@ export class LayoutCache {
               g.semantic?.duplicate,
               g.semantic?.provisional,
               refs[i],
-              g.document?.dependencies,(g as import("../../studies/document/ownership").DocumentGroup).structure50,(g as import("../../studies/section/ownership").Indexed).sectionIndex,
+              g.document?.dependencies,
+              // Per-section occurrences, after upstream and downstream role
+              // resolution. Equal character counts do not imply equal scope.
+              (g as import("../../studies/document/ownership").DocumentGroup).structure50 ? taskObligations(g) : undefined,(g as import("../../studies/document/ownership").DocumentGroup).structure50,(g as import("../../studies/section/ownership").Indexed).sectionIndex,
               g.blocks.map(({ node, semantics, ...b }) => [
                 node?.source.hash,
                 // Proof offsets are absolute. The section's decision depends
@@ -338,7 +342,7 @@ export class LayoutCache {
     // Only a measured section candidate competes on the previous three
     // slide shapes. Plain native blocks have no such dependency. Their
     // own geometry and edit guards are evaluated below.
-    const contextual = prior[0]?.allocation52?.some(entry => entry?.probes > 0)
+    const contextual = prior[0]?.allocation52?.some(entry => entry?.probes > 0 || (entry?.nativeTrials??0)>0)
       || prior.some(p => p.html.includes('class="doc-board '));
     if (contextual && history(old.pages.slice(0,old.pages.indexOf(prior[0])))!==history(pages))return false;
     if (prev !== group && prior.some((p) => !p.plan || p.plan.locked))

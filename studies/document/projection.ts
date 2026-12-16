@@ -19,7 +19,7 @@ import {composedComparison} from "../reading/comparisons";
 import {arm,level,marked,outline,smallest,type DocumentGroup,type Projection,type DocumentOutline} from "./ownership";
 import {comparisonFigure,record,namedSeries} from "../../src/v4/compose";
 import {bodyMinimum} from "../../src/v4/typography";
-import type {ResolutionTrace} from "../../src/v6/binding/model";
+import {observationRoles,type ResolutionTrace} from "../../src/v6/binding/model";
 import type {Choice} from "./planner";
 import type {AchmageSettings} from "../../src/settings";
 
@@ -28,6 +28,12 @@ function locate(groups:Group[],offset:number){
     const index=g.blocks.findIndex(b=>b.node&&b.node.source.start<=offset&&offset<b.node.source.end);
     if(index!==-1)return {g:g as DocumentGroup,index};
   }
+}
+// A caption or a trailing declaration can be outside the blocks containing
+// the values. Every such source must stay in the same owned, visible run.
+function evidenceRange(t:ResolutionTrace){
+  const refs=t.rows.flatMap(r=>[...observationRoles.flatMap(k=>r[k]??[]),...r.fieldParts??[]]);
+  return {first:Math.min(...refs.map(r=>r.start)),last:Math.max(...refs.map(r=>r.end))-1};
 }
 export async function prepare(groups:DocumentGroup[],raw:string,s:AchmageSettings,signal?:AbortSignal){
   const v=arm(s);if(v==="A")return;
@@ -82,7 +88,8 @@ export async function prepare(groups:DocumentGroup[],raw:string,s:AchmageSetting
   const audit=new Map<ResolutionTrace,Observation>();
   if(v==="E"&&(s.semanticSelection==="rules"||s.semanticSelection==="combined")){
     for(const t of traces){
-      const a=locate(groups,t.rows[0]?.value.start??t.start), z=locate(groups,t.rows.at(-1)?.value.start??t.start);
+      const span=t.kind==="prose"&&t.rows.length?evidenceRange(t):undefined;
+      const a=locate(groups,span?.first??t.rows[0]?.value.start??t.start), z=locate(groups,span?.last??t.rows.at(-1)?.value.start??t.start);
       if(!a)continue;
       const row=recordReading(a.g,a.index,z?.g===a.g?z.index:a.index,t);
       if(!row)continue;
@@ -136,7 +143,8 @@ export async function prepare(groups:DocumentGroup[],raw:string,s:AchmageSetting
   for(const t of traces){
     const siblings=t.kind==="list"&&composedComparison(t);
     if(t.status!=="confirmed"||t.kind!=="prose"&&!siblings||!["body","quote"].includes(t.scope)||t.rows.some(r=>!r.field||!r.axis))continue;
-    const a=locate(groups,composedComparison(t)?t.start:t.rows[0].value.start),z=locate(groups,t.rows.at(-1)!.value.start);
+    const span=evidenceRange(t);
+    const a=locate(groups,Math.min(span.first,composedComparison(t)?t.start:span.first)),z=locate(groups,span.last);
     if(!a||!z||z.g!==a.g||a.index>z.index)continue;
     const run=a.g.blocks.slice(a.index,z.index+1);
     if(siblings){

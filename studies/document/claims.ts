@@ -1,4 +1,4 @@
-import {comparisonsIn,extendsAnaphor,relationGuard} from "../reading/comparisons";
+import {comparisonsIn,discourseVetoes,extendsAnaphor,localFragments,relationGuard} from "../reading/comparisons";
 import {numeralLedger} from "../reading/quantity";
 import {retainObservations} from "../reading/intent";
 import {syntax} from "./grammar";
@@ -8,16 +8,18 @@ import {clauses} from "../event/units";
 import {settle,id,key,intersects,mark,witness,type Ref,type Clause,type Draft} from "../event/model";
 import type {Options} from "../../src/v6/parallel/contracts";
 import type {MaterialReport} from "../../src/v6/materials/model";
-import type {ResolutionTrace} from "../../src/v6/binding/model";
+import {observationRoles,occurrence,sharedRoles,type RoleCandidate,type ResolutionTrace} from "../../src/v6/binding/model";
+import {observeClause,resolveRoleLinks} from "./role-links";
+import {crossesArgument,sourceReading} from "../reading/claim";
 
 const groupKey=(rows:Ref[])=>rows.map(id).join(",");
-const signature=(t:ResolutionTrace)=>JSON.stringify([t.scope,t.shared.map(x=>[x.role,id(x.donor),x.receivers]),t.rows.map(r=>[r.value,r.axis,r.field,r.unit,r.entity,r.condition,r.actor,r.predicate].map(a=>a&&id(a)))]);
+const signature=sourceReading;
 // Dominance requires identical measured pairs and containment of every
 // supplied role and sharing edge. Do not erase conflicting actors or predicates.
 function subsumes(a:ResolutionTrace,b:ResolutionTrace){
   if(a.kind!==b.kind||a.scope!==b.scope||a.rows.length!==b.rows.length)return false;
-  const slots=["value","axis","field","unit","entity","condition","actor","predicate"] as const;
-  return b.rows.every((row,j)=>slots.every(k=>!row[k]||a.rows[j][k]&&id(row[k])===id(a.rows[j][k]!)))&&
+  return b.rows.every((row,j)=>observationRoles.every(k=>!row[k]||a.rows[j][k]&&occurrence(row[k])===occurrence(a.rows[j][k]!))&&
+    (!row.fieldParts||JSON.stringify(row.fieldParts.map(occurrence))===JSON.stringify(a.rows[j].fieldParts?.map(occurrence))))&&
     b.shared.every(x=>a.shared.some(y=>x.role===y.role&&id(x.donor)===id(y.donor)&&x.receivers.join(",")===y.receivers.join(",")));
 }
 const distinct=(refs:Ref[])=>[...new Map(refs.map(r=>[id(r),r])).values()].sort((a,b)=>a.start-b.start);
@@ -76,8 +78,29 @@ function candidates(raw:string,p:Clause){
 // constituents keep their original coordinates even across sentence boundaries.
 export function interpret(raw:string,doc:MaterialReport,opts:Options={}){
   const base=events(raw,doc,"both",opts);
-  const scopes=read(raw,doc,[],opts).scopes;
+  const {scopes,evidence}=read(raw,doc,[],opts);
   const parts=clauses({raw,doc},scopes).map(p=>candidates(raw,p));
+  const inputs=new Map<number,RoleCandidate[]>();
+  for(const e of evidence){
+    const bucket=inputs.get(e.value.start)??[];
+    bucket.push({role:e.role,ref:e.ref,via:e.via==="numeric"?"measure":e.via==="document"?"context":"syntax",basis:e.family});
+    inputs.set(e.value.start,bucket);
+  }
+  const observed=parts.map(({p,tree})=>{
+    const local=localFragments(p);
+    return observeClause(p,tree,p.amounts.map((m,i)=>{
+      const partial=local[i],evidence:RoleCandidate[]=[...inputs.get(m.value.start)??[]];
+      for(const ref of partial?.axes??[])evidence.push({role:"axis",ref,via:"syntax",basis:"paired-axis"});
+      if(partial?.predicate)evidence.push({role:"predicate",ref:partial.predicate,via:"syntax",basis:"finite-head"});
+      if(partial?.event)evidence.push({role:"field",ref:partial.event,via:"syntax",basis:"event-head"});
+      if(local[0]?.continuation)evidence.push({role:"field",ref:local[0].continuation,via:"context",basis:"continuation"});
+      return evidence;
+    }));
+  });
+  const source=new Map(observed.flat().map(r=>[r.value.start,r]));
+  const certificates=parts.map(({p,tree,options},i)=>({start:p.start,end:p.end,forest:tree,
+    bindings:options.map(o=>({field:o.field,axes:o.axis})),quantities:p.amounts.map(m=>m.value),observed:observed[i],
+    held:[] as string[],confirmed:[] as string[],readings:[] as string[]}));
   const proposed:Draft[]=[], blocked=new Map<number,string>();
   const limit=Math.min(opts.limit??4096,4096);
   for(const [i,a] of parts.entries()){
@@ -111,34 +134,75 @@ export function interpret(raw:string,doc:MaterialReport,opts:Options={}){
   const held=base.traces.filter(t=>t.status!=="confirmed"&&t.reasons.some(r=>protectedReason.has(r)));
   const reconcile=numeralLedger(raw,parts.map(a=>a.p),parts.map(a=>a.tree));
   const pool=[...base.traces,...paths].map(reconcile).sort(compare);
-  const all=pool.filter((t,i)=>t.status!=="confirmed"||!pool.some((u,j)=>i!==j&&u.status==="confirmed"&&subsumes(u,t)&&(!subsumes(t,u)||j<i)));
-  const complete=all.filter(t=>t.status==="confirmed");
-  for(const t of complete){
-    if(t.kind==="table")continue;
-    const why=t.rows.map(r=>blocked.get(r.value.start)).find(Boolean)??
-      (held.some(h=>cross(t,h))?"protected-reading":
-        complete.some(x=>x!==t&&cross(x,t))?"competing-bindings":undefined);
-    if(why){t.status="suggested";t.reasons=[...t.reasons,why]}
+  const {result:recovered,heldOwners,limited}=comparisonsIn(raw,doc,parts.map(a=>a.p),limit,source);
+  function hold(t:ResolutionTrace,why:string){
+    t.status="suggested";t.reasons=[...new Set([...t.reasons,why])];
+    if(!t.search)return;
+    if(why==="competing-bindings")Object.assign(t.search,{state:"multiple",solutions:2});
+    else if(why==="search-limit")Object.assign(t.search,{state:"limit",complete:false});
+    else if(!["covered-binding","continued-comparison"].includes(why))Object.assign(t.search,{state:"none",solutions:0});
   }
-  // Recover a complete construction only when no competing accepted
-  // reading or bounded search owns any of its values. Retain weaker parses
-  // in the ledger as alternatives without letting a subset claim the set.
-  const {result:recovered,heldOwners}=comparisonsIn(raw,doc,parts.map(a=>a.p),limit);
-  for(const t of recovered){
-    const overlaps=all.filter(p=>cross(t,p));
-    if(overlaps.some(p=>p.status==="confirmed"&&!extendsAnaphor(t,p)||p.reasons.includes("search-limit")))continue;
-    if(t.rows.some(r=>blocked.get(r.value.start)==="search-limit"))continue;
-    for(const p of overlaps)if(p.status==="confirmed"){
-      p.status="suggested";p.reasons=[...p.reasons,"continued-comparison"];
+  for(const t of pool){
+    if(t.kind!=="prose")continue;
+    t.shared=sharedRoles(t.rows);
+    if(t.status!=="confirmed")continue;
+    if(t.rows.some(r=>r.field&&/^(?:경우|때|상황|조건)$/u.test(r.field.text)&&r.predicate)){
+      hold(t,"conditional-nominal");continue;
     }
-    all.push(t);
+    const linked=resolveRoleLinks(t.rows,{observed:source,budget:limit,paired:true});
+    t.rows=linked.rows;t.shared=linked.shared;t.search=linked.search;
+    if(linked.reasons.length){
+      t.status="suggested";t.reasons=[...new Set([...t.reasons,...linked.reasons])];
+      continue;
+    }
+    const reason=t.rows.map(r=>blocked.get(r.value.start)).find(Boolean)??(held.some(h=>cross(t,h))?"protected-reading":undefined);
+    if(reason)hold(t,reason);
   }
+  const all=[...pool,...recovered].sort(compare);
+  const veto=discourseVetoes(raw,doc,all);
   for(const t of all)if(t.status==="confirmed"){
-    const guard=relationGuard(raw,doc,t,heldOwners);
-    if(guard){t.status="suggested";t.reasons=[...t.reasons,guard]}
+    if(t.rows.some(r=>limited.has(r.value.start)||blocked.get(r.value.start)==="search-limit")){hold(t,"search-limit");continue}
+    const guard=relationGuard(raw,doc,t,heldOwners,veto)??(t.kind==="prose"?crossesArgument(raw,t,doc,certificates):undefined);
+    if(guard)hold(t,guard);
   }
-  const certificates=parts.map(({p,tree,options})=>({start:p.start,end:p.end,forest:tree,
-    bindings:options.map(o=>({field:o.field,axes:o.axis})),held:p.amounts.map(m=>blocked.get(m.value.start)).filter(Boolean),
-    confirmed:all.filter(t=>t.status==="confirmed"&&intersects(t,p)).map(mark)}));
+
+  // Freeze the admissible relation before adjudicating any individual
+  // path. Equivalent witnesses form one class, not an extra vote. A fully
+  // witnessed extension dominates a strict subset. Distinct maximal
+  // readings that consume a common value defeat each other simultaneously.
+  const viable=all.filter(t=>t.status==="confirmed"&&t.kind!=="table");
+  const decisions=new Map<ResolutionTrace,string>();
+  const leaders:ResolutionTrace[]=[];
+  for(const t of viable){
+    const equivalent=leaders.find(u=>subsumes(t,u)&&subsumes(u,t));
+    if(equivalent)decisions.set(t,"covered-binding");
+    else leaders.push(t);
+  }
+  for(const t of leaders){
+    if(leaders.some(u=>u!==t&&subsumes(u,t)))decisions.set(t,"covered-binding");
+    else if(leaders.some(u=>u!==t&&extendsAnaphor(u,t)))decisions.set(t,"continued-comparison");
+  }
+  const maximal=leaders.filter(t=>!decisions.has(t));
+  const unresolved=all.filter(t=>t.search?.state==="multiple"&&t.search?.solutions===2);
+  for(const t of maximal){
+    if(maximal.some(u=>u!==t&&cross(t,u))||unresolved.some(u=>cross(t,u)))decisions.set(t,"competing-bindings");
+  }
+  for(const [t,why] of decisions)hold(t,why);
+  const byValue=new Map<number,ResolutionTrace[]>();
+  for(const t of all)for(const row of t.rows){
+    const bucket=byValue.get(row.value.start)??[];bucket.push(t);byValue.set(row.value.start,bucket);
+  }
+  for(const [i,{p}] of parts.entries()){
+    const cert=certificates[i];
+    const paths=[...new Set(p.amounts.flatMap(m=>byValue.get(m.value.start)??[]))];
+    const accepted=paths.filter(t=>t.status==="confirmed");
+    cert.held=p.amounts.flatMap(m=>blocked.get(m.value.start)??[]);
+    cert.confirmed=accepted.map(mark);cert.readings=accepted.map(sourceReading);
+    if(!p.amounts.length)continue;
+    const exhausted=p.amounts.some(m=>limited.has(m.value.start)||blocked.get(m.value.start)==="search-limit");
+    const why=[...new Set([...p.guards,...cert.held,exhausted?"search-limit":"partial-observation"])];
+    all.push({start:p.start,end:p.end,scope:p.scope,kind:"prose",status:"incomplete",reasons:why,
+      rows:observed[i],shared:[],search:{state:exhausted?"limit":"none",complete:!exhausted,states:exhausted?limit:0,solutions:0}});
+  }
   return {traces:retainObservations(raw,doc,all,parts.map(x=>x.p)),certificates};
 }

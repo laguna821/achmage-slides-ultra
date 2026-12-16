@@ -1,9 +1,12 @@
 import {preferLedger} from "../reading/sourcegrid";
 export interface Edge{
   intent?:import("../reading/slide-intent").SlideIntent;
-  verdict?:Pick<import("../reading/slide-verdict").SlideVerdict,"status"|"risk"|"reasons">;
+  verdict?:Pick<import("../reading/slide-verdict").SlideVerdict,"status"|"risk"|"reasons">&{satisfied?:readonly string[]};
   breaksObligation?:boolean;
-  completesTask?:boolean;
+  /** Actual half-open sheet boundaries for a measured (possibly multi-page) interval. */
+  pageEnds?:readonly number[];
+  /** Only states with identical carry/owner context are interchangeable. */
+  continuation?:string;
   start:number;end:number;cost:number;shape:string;html?:string;benefit?:number;measured?:number;considered?:number;claims?:NonNullable<Edge['figure']>[];figure?:{license?:import('../reading/claim').License;spec:import("../../src/v2/atlas").DiagramSpec;origin:string;metric:string;markup:string;id:string}}
 type Path={cost:number;last:string[];via?:Edge;prev?:Path};
 function rhythm(history:string[],shape:string){

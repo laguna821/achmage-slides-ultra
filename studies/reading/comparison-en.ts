@@ -1,4 +1,5 @@
-import {capture,omit,portion,suffix,validName,type Clause,type Direction,type Reading,type Ref,type Sentence} from "./comparison-grammar";
+import {capture,omit,portion,suffix,validName,type Clause,type Complement,type Direction,type Reading,type Ref,type Sentence,type Fragment} from "./comparison-grammar";
+import {literalUnit} from "../event/units";
 import {witness} from "../../src/v6/binding/model";
 const article=(r:Ref)=>omit(r,/^(?:the|an?)\s+/iu);
 const operator=/^(?:,\s*)?(?:(?:and|versus|vs\.?|against|whereas|while|compared\s+(?:with|to)|as\s+against|followed\s+by|but)\s+)?/iu;
@@ -10,13 +11,15 @@ const report=/\b(?:measured|compared?|recorded|tested|logged|counted|tracked|ran
 const comparative=/^(?:the\s+)?(?:higher|lower|faster|slower|more|less|shorter|longer|better|worse|greater|smaller|larger|quicker|cheaper)\s+/iu;
 const superlative=/(?:^|\s)(?:the\s+)?(?:highest|lowest|fastest|slowest|greatest|smallest|largest|shortest|longest|quickest|cheapest|most|least|best|worst)\s+/iu;
 const called=new Set(["was","were","had","has","recorded","logged","measured","took","cost","costs","averaged","registered","reported","saw","handled","received","collected","provided","produced","supplied","used","spent","reached","totaled","totalled"]);
-const cleanIntro=(r:Ref)=>omit(r,/^(?:for|in|during|on|at|across|among|over|throughout|under|after|within|of)\s+[^,]+,\s*/iu);
+const cleanIntro=(r:Ref)=>omit(r,/^(?:for|in|during|on|at|across|among|over|throughout|under|after|within|of|by|before|after|from)\s+[^,]+,\s*/iu);
 function name(r:Ref,c:Clause){
   const n=article(r);
-  if(!validName(n)||/^(?:this|that|these|those|their|our|his|her|its|we|you|i|another|over|up|less|more|under|almost|lower|higher)\b/iu.test(n.text))return;
   const terms=c.words.filter(w=>w.start>=n.start&&w.end<=n.end);
+  const proper=terms.length>0&&terms.every(t=>t.tag==="PROPN"&&/^\p{Lu}/u.test(t.text));
+  if(!validName(n,proper)||/^(?:this|that|these|those|their|our|his|her|its|we|you|i|another|over|up|less|more|under|almost|lower|higher)\b/iu.test(n.text))return;
   if(!terms.length||terms.some((w,i)=>w.tag==="AUX"||w.tag==="PRON"||
-    w.tag==="VERB"&&!(w.text.endsWith("ing")&&i+1<terms.length||i===terms.length-1&&
+    w.tag==="VERB"&&!(i===0&&/^\p{Lu}/u.test(w.text)&&terms[1]?.tag==="PROPN"||
+      w.text.endsWith("ing")&&i+1<terms.length||i===terms.length-1&&
       /^(?:the|a|an)\s+/iu.test(r.text)&&w.lemma===w.text.toLowerCase())))return;
   return n;
 }
@@ -200,8 +203,17 @@ function afterValues(s:Sentence,skip:number){
 function beforeValues(sentences:Sentence[],previous?:Clause){
   const first=sentences[0],head=predicated(cleanIntro(first.gaps[0]),first.clause);
   if(!head)return;
-  const field=context(previous)??head.predicate;
+  const prior=previous?.raw.slice(previous.start,previous.end)??"";
+  const local=first.clause.words.find(w=>w.start===head.predicate.start);
+  const repeated=local?.lemma&&previous?.words.some(w=>w.lemma===local.lemma&&w.tag==="VERB");
+  // A report verb has its own object. A later lexical predicate owns its
+  // measurement unless it repeats the report's event or is a light verb
+  // with an explicitly distributed subject and an overt counted state.
+  const distributed=/\b(?:ranked|grouped|compared?)\b.+\b(?:by|for\s+each)\b/iu.test(prior);
+  const linkedState=distributed&&/^had$/iu.test(head.predicate.text)&&/^\p{L}+ing,/iu.test(first.gaps[1].text);
+  const field=(repeated||linkedState?context(previous):undefined)??head.predicate;
   const axis=[head.axis];
+  const members:Complement[]=[{predicate:head.predicate}];
   let condition:Ref|undefined;
   for(const [k,s] of sentences.entries()){
     if(s.gaps.at(-1)!.text)return;
@@ -220,11 +232,12 @@ function beforeValues(sentences:Sentence[],previous?:Clause){
       if(explicit){
         if(explicit.predicate.text.toLowerCase()!==head.predicate.text.toLowerCase())return;
         axis.push(explicit.axis);
+        members.push({predicate:explicit.predicate,field:field===head.predicate?explicit.predicate:undefined});
       }else{
-        if(!i)return;
+        if(!i&&(!s.slots[0].unit||!first.slots[0].unit))return;
         const n=name(input,s.clause);
         if(!n)return;
-        axis.push(n);
+        axis.push(n);members.push({});
       }
     }
   }
@@ -236,17 +249,12 @@ function beforeValues(sentences:Sentence[],previous?:Clause){
   // The enclosing survey may call that statistic a "length", even when
   // the observation counts entities. Keep the actual state in the caption.
   if(condition&&first.slots[0].unit?.text.match(/^(?:people|persons|[a-z]+s)$/iu))
-    return {field:condition,axis,predicate:head.predicate};
-  return {field,axis,predicate:head.predicate,condition};
+    return {field:condition,axis,members,predicate:head.predicate};
+  return {field,axis,members,predicate:head.predicate,condition};
 }
 
-export function englishRun(sentences:Sentence[],previous?:Clause):Reading|undefined{
+function conventionalRun(sentences:Sentence[]):Reading|undefined{
   const s=sentences[0],g=s.gaps;
-  if(sentences.length===1&&/respectively$/iu.test(g.at(-1)!.text))return ordered(s);
-  if(sentences.length<=2){
-    const ranking=ranked(s,sentences[1]);
-    if(ranking)return ranking;
-  }
   if(sentences.length===1){
     const head=copula(g[0]);
     if(head&&!head.rest){
@@ -286,5 +294,210 @@ export function englishRun(sentences:Sentence[],previous?:Clause):Reading|undefi
       }
     }
   }
-  return beforeValues(sentences,previous);
+  if(sentences.length>1){
+    const full=postposedTrack(s);
+    if(full&&s.slots.length===1){
+      const rest=sentences.slice(1).map(part=>{
+        if(!/^(?:it|that|this|the\s+(?:corresponding\s+)?(?:figure|rate|value|number|result|amount))\s+(?:was|is|stood\s+at)$/iu.test(part.gaps[0].text))return;
+        return afterValues(part,0);
+      });
+      if(rest.every(r=>r&&(!r.condition||r.condition.text===full.condition?.text)))
+        return {...full,axis:full.axis.concat(...rest.map(x=>x!.axis))};
+    }
+  }
+}
+
+export function englishReadings(sentences:Sentence[],previous?:Clause){
+  const s=sentences[0],options:Reading[]=[];
+  function add(option:Reading|undefined){if(option)options.push(option)}
+  if(sentences.length===1){
+    const pairing=ordered(s);
+    if(pairing)add({...pairing,ordered:true});
+    add(postposedTrack(s));
+    add(anteposedTrack(s));
+  }
+  if(sentences.length<=2)add(ranked(s,sentences[1]));
+  add(conventionalRun(sentences));
+  add(beforeValues(sentences,previous));
+  return options;
+}
+export function englishRun(sentences:Sentence[],previous?:Clause):Reading|undefined{
+  const readings=englishReadings(sentences,previous);
+  const distinct=new Map(readings.map(r=>[JSON.stringify(r),r]));
+  return distinct.size===1?[...distinct.values()][0]:undefined;
+}
+
+// Local arguments are available even when the rest of the comparison
+// does not close. Neither a neighbouring number nor a heading is an axis.
+export function englishFragments(s:Sentence):Fragment[]{
+  const post=afterValues(s,0);
+  return s.slots.map((_,i)=>{
+    const r=s.gaps[i],sep=i&&/(?:,\s*(?:and\s+)?|\s+and\s+|^and\s+)/iu.exec(r.text);
+    const left=sep?portion(r,sep.index+sep[0].length):i?connector(r):cleanIntro(r);
+    const head=left&&predicated(left,s.clause);
+    const continuation=left&&/^(?:it|this|that|(?:the\s+)?(?:corresponding|other|respective)\s+\p{L}+)\s+(?:is|was|are|were|stood\s+at)\b/iu.test(left.text)?left:undefined;
+    const named=!continuation&&left&&copula(left);
+    const event=continuation?undefined:named&&measurable.test(named.field.text)?named.field:head?.predicate;
+    const axes:Ref[]=[];
+    if(post?.axis[i])axes.push(post.axis[i]);
+    if(head&&!/^(?:was|were|is|are)$/iu.test(head.predicate.text)&&!post)axes.push(head.axis);
+    return {event,axes,continuation,predicate:head?.predicate};
+  });
+}
+
+// Close a nominal head at an argument boundary. Retain the complement as
+// its own source, even when it includes a restrictive relative clause.
+function measuredSubject(r:Ref,c:Clause):Complement|undefined{
+  const subject=article(r);
+  const match=/\s+(?:of|in|on|at|for|over|from|with|under|during|among|per|by|who|which|that)\s+/iu.exec(subject.text);
+  let field=portion(subject,0,match?.index);
+  const complement=match?portion(subject,match.index):undefined;
+  const terms=c.words.filter(w=>w.start>=field.start&&w.end<=field.end);
+  const part=terms.find((t,i)=>i>0&&t.tag==="VERB"&&/(?:ed|en|wn|ing)$/iu.test(t.text));
+  if(part)field=portion(field,0,part.start-field.start);
+  if(!field.text||!/^[\p{L}\p{M}\s'-]+$/u.test(field.text)||
+    /\b(?:if|unless|than|both|difference|change|increase|decrease|versus|or|and|between|before|after|totalled)\b/iu.test(field.text)||
+    !terms.some(t=>t.start<field.end&&(t.tag==="NOUN"||t.tag==="PROPN"))||
+    terms.some(t=>t.start<field.end&&(t.tag==="AUX"||t.tag==="VERB")))return;
+  const predicate=part?witness(c.raw,c.owner,part.start,part.end):undefined;
+  const out:Complement={field,predicate};
+  if(!complement)return out;
+  if(/\b(?:different|respectively|either|except|another|instead|versus|rather|each\s+other)\b/iu.test(complement.text))return;
+  const of=omit(complement,/^of\s+(?:the\s+)?/iu);
+  if(of.start!==complement.start){
+    const relative=/\s+(?:who|which|that)\s+/iu.exec(of.text);
+    const group=portion(of,0,relative?.index);
+    if(!group.text)return;
+    if(/\b(?:ratio|proportion|percentage|share|fraction|rate)\b/iu.test(field.text))out.denominator=group;
+    else out.entity=group;
+    if(relative)out.condition=portion(of,relative.index);
+  }else if(/^per\s/iu.test(complement.text))out.denominator=out.condition=complement;
+  else out.condition=complement;
+  return out;
+}
+const preface=(lead:Ref,head:Ref)=>head.start>lead.start?suffix(portion(lead,0,head.start-lead.start),/,$/u):undefined;
+function contextRole(prefix?:Ref):Complement{
+  if(!prefix)return {};
+  const temporal=/\b(?:during|today|tomorrow|yesterday|time|week|day|month|year|morning|afternoon|night|evening|season|spring|summer|autumn|winter|period|quarter|sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/iu.test(prefix.text);
+  return temporal?{time:prefix}:/^(?:in|at|on)\s/iu.test(prefix.text)?{place:prefix}:{condition:prefix};
+}
+const lexicalCount=(r?:Ref)=>r&&!literalUnit(r.text)&&/^[\p{L}-]+s$/iu.test(r.text)&&
+  !/^(?:metres?|meters?|miles?|kilograms?|euros?|cents?|dollars?|pounds?|ounces?|litres?|liters?|grams?|watts?|seconds?|minutes?|hours?|days?|years?)$/iu.test(r.text)?r:undefined;
+
+// The syntactic subject of a percentage may be a distributed quantifier.
+// The following predicate then belongs to the whole series, not its last axis.
+function postposedTrack(s:Sentence):Reading|undefined{
+  const c=s.clause,lead=s.gaps[0],head=cleanIntro(lead),prefix=preface(lead,head);
+  const basis=contextRole(prefix);
+  if(!head.text&&prefix&&/^(?:of|among)\s/iu.test(prefix.text)&&s.slots.every(x=>x.unit?.text==="%")){
+    const last=s.gaps.at(-1)!;
+    const verb=c.words.find(w=>w.start>last.start&&w.end<=last.end&&w.tag==="VERB");
+    if(!verb)return;
+    const post=afterValues({...s,gaps:[...s.gaps.slice(0,-1),portion(last,0,verb.start-last.start)]},0);
+    if(!post)return;
+    const clause=portion(last,verb.start-last.start);
+    if(/\b(?:and|or|but|including|except|excluding|before|after)\b/iu.test(clause.text))return;
+    const field=witness(c.raw,c.owner,verb.start,verb.end);
+    const complement=portion(last,verb.end-last.start);
+    if(!complement.text)return;
+    return {axis:post.axis,field,fieldParts:[field,complement],denominator:prefix,predicate:field};
+  }
+  const post=afterValues(s,0);
+  if(!post)return;
+  const copular=capture(head,/^(.+?)\s+(was|were|are|is|reached|averaged|total(?:l)?ed|stood\s+at|came\s+to|amounted\s+to|measured)$/diu);
+  if(copular?.[0]&&copular[1]){
+    const subject=measuredSubject(copular[0],c);
+    if(!subject?.field)return;
+    if(post.condition&&subject.condition)return;
+    const predicate=subject.predicate??copular[1];
+    const count=!s.slots.some(x=>x.unit)&&/s$/iu.test(subject.field.text)?subject.field:undefined;
+    return {...basis,...subject,field:subject.field,axis:post.axis,predicate,count,
+      condition:post.condition??subject.condition??basis.condition};
+  }
+  const verb=c.words.find(w=>w.start>head.start&&w.end===head.end&&w.tag==="VERB");
+  const count=lexicalCount(s.slots[0].unit);
+  if(!verb||!count||s.slots.slice(1).some(x=>x.unit&&x.unit.text!==count.text))return;
+  const actor=article(portion(head,0,verb.start-head.start));
+  if(!/^[\p{L}\s-]+$/u.test(actor.text)||/\b(?:or|and|not|to|if)\b/iu.test(actor.text))return;
+  return {...basis,axis:post.axis,field:count,count,actor,predicate:witness(c.raw,c.owner,verb.start,verb.end)};
+}
+
+type Subject={axis:Ref;predicate?:Ref;actor?:Ref};
+function subjectArgument(x:Ref,c:Clause):Subject|undefined{
+  const words=c.words.filter(t=>t.start>=x.start&&t.end<=x.end);
+  const verbs=words.filter(t=>t.tag==="VERB"||t.tag==="AUX");
+  const word=verbs.at(-1);
+  if(!word)return;
+  if(verbs.slice(0,-1).some(w=>w.tag!=="AUX"||!/^(?:has|had|have|were|was|is|are)$/iu.test(w.text)))return;
+  const predicate=witness(c.raw,c.owner,verbs[0].start,word.end);
+  if(/\b(?:rejected|refused|assumed|promised|wanted|forecast|changed|lost|increased|decreased|rose|fell|estimated|included|excluded|ended|started|became)\b/iu.test(predicate.text))return;
+  const subject=portion(x,0,predicate.start-x.start);
+  const object=portion(x,predicate.end-x.start);
+  if(object.text){
+    const axis=name(object,c);
+    if(axis&&/^(?:we|they|i|you|he|she|the\s+[\p{L}-]+)$/iu.test(subject.text))
+      return {actor:subject,predicate,axis};
+    return;
+  }
+  const axis=name(subject,c);
+  if(axis)return {axis,predicate};
+}
+
+function countPhrase(r:Ref,c:Clause){
+  const content=omit(r,/^of\s+(?:the\s+)?/iu);
+  const boundary=/\s+(?:of|for|with|in|by|on|at|from|per|to|after|before)\s+/iu.exec(content.text);
+  const count=portion(content,0,boundary?.index);
+  if(!/^[\p{L}-]+(?:\s+[\p{L}-]+){0,6}$/u.test(count.text)||
+    !c.words.some(t=>t.end===count.end&&t.tag==="NOUN"&&/s$/iu.test(t.text))||
+    /\b(?:change|total|including|among|more|less|additional|newly|but|both|other|more|those|other|only|approximate|about|over|under)\b/iu.test(count.text))return;
+  const tail=boundary?portion(content,boundary.index):undefined;
+  if(tail&&(!/^of\s+/iu.test(tail.text)||/\b(?:than|difference|while|other|but|or|per|except|after|before|during|until|not)\b/iu.test(tail.text)))return;
+  return {count,condition:tail,denominator:content.start!==r.start?r:undefined};
+}
+
+// In a coordinated series the gap between two numbers contains the end
+// of one argument and the start of the next. Split at a real conjunction,
+// then compare the independently observed subjects, verbs and complements.
+function anteposedTrack(s:Sentence):Reading|undefined{
+  if(s.slots.length<2||s.gaps.at(-1)!.text)return;
+  const head=cleanIntro(s.gaps[0]),lead=subjectArgument(head,s.clause);
+  if(!lead?.predicate)return;
+  const axis=[lead.axis],members:Complement[]=[{predicate:lead.predicate}];
+  const initial=contextRole(preface(s.gaps[0],head));
+  let count=lexicalCount(s.slots[0].unit),condition:Ref|undefined,denominator:Ref|undefined;
+  let purpose:Ref|undefined;
+  for(const [i,gap] of s.gaps.slice(1,-1).entries()){
+    const sep=/(?:,\s*(?:and\s+)?|\s+and\s+|^and\s+)/iu.exec(gap.text);
+    if(!sep)return;
+    const tail=portion(gap,0,sep.index),left=portion(gap,sep.index+sep[0].length);
+    if(tail.text){
+      if(i||count)return;
+      if(s.slots[0].unit){
+        if(!/^to\s+/iu.test(tail.text)||!s.clause.words.some(w=>w.start===tail.start+3&&w.tag==="VERB")||
+          /\b(?:whereas|and|or|but|by|before|after|per|with|without|than|except|excluding)\b/iu.test(tail.text))return;
+        purpose=tail;
+      }else{
+        const measure=countPhrase(tail,s.clause);
+        if(!measure)return;
+        ({count,condition,denominator}=measure);
+      }
+    }
+    const next=subjectArgument(left,s.clause);
+    if(next){
+      if(next.predicate?.text.toLowerCase()!==lead.predicate.text.toLowerCase()||next.actor||lead.actor)return;
+      axis.push(next.axis);members.push({predicate:next.predicate});
+    }else {
+      const label=name(left,s.clause);if(!label)return;
+      axis.push(label);members.push({});
+    }
+  }
+  if(!count&&!purpose&&!lead.actor)return;
+  if(count&&s.slots.some(x=>x.unit&&x.unit.text!==count!.text))return;
+  if(lead.actor&&!s.slots.every(x=>x.unit))return;
+  const compound=count&&/^([\p{L}]+(?:-[\p{L}]+)+)\s+(.+)$/du;
+  const parts=count&&compound?capture(count,compound):undefined;
+  const field=parts?.[1]??count??lead.predicate;
+  const fieldParts=parts?.[0]&&parts[1]?[parts[0],parts[1]]:undefined;
+  return {...initial,field,fieldParts,axis,members,actor:lead.actor,predicate:lead.predicate,count,
+    condition:condition??purpose??initial.condition,denominator};
 }

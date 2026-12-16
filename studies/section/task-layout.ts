@@ -2,7 +2,7 @@ import type {TaskBranch,TaskPart,TaskTree} from "../reading/task-tree";
 
 type Arrangement="peers"|"lead"|"join"|"frame";
 type Mode="parallel"|"wrap"|"inner"|"stack";
-type Layout={kind:Arrangement; mode:Mode; columns:number; nestedColumns:boolean; widths:number[]};
+type Layout={kind:Arrangement; mode:Mode; columns:number; nestedColumns:boolean; widths:number[];principal:number[]};
 type Rule={
   says:string; encoding:string; useWhen:(t:TaskTree)=>boolean;
   avoidWhen:(t:TaskTree)=>boolean; pitfalls:string; alternative:Mode[];
@@ -43,6 +43,20 @@ function contiguous(t:TaskTree){
 
 export function taskLayouts(t:TaskTree,weight:(block:number)=>number):Layout[]{
   if(t.status!=="resolved"||t.branches.length<2||!contiguous(t)||t.relations.some(r=>r.status!=="resolved"))return [];
+  if(t.scope?.coverage.some(c=>c.required.some(k=>k<t.start||k>=t.end)))return [];
+  const premises=new Set<number>();
+  const claims=new Set([...t.lead,...t.tail].filter(p=>p.role==="claim").map(p=>p.block));
+  for(const link of t.scope?.support??[]){
+    if(!claims.has(link.to))return [];
+    if(link.kind==="chain"){
+      const [previous]=link.from;
+      if(link.from.length!==1||previous>=link.to||!claims.has(previous))return [];
+      premises.add(previous);
+    }else if(!link.from.length||link.from.some(id=>!t.branches.some(b=>b.start===id)))return [];
+  }
+  const principal=[...claims].filter(k=>!premises.has(k));
+  // Several unrelated terminal claims have no unique strongest band.
+  if(principal.length>1)return [];
   const kind=(Object.keys(compositionGuide) as Arrangement[]).find(k=>{
     const rule=compositionGuide[k];
     return rule.useWhen(t)&&!rule.avoidWhen(t);
@@ -66,7 +80,7 @@ export function taskLayouts(t:TaskTree,weight:(block:number)=>number):Layout[]{
       const count=Math.min(n-i,cols);
       for(let j=0;j<count;j++)widths.push(6/count);
     }
-    profiles.set(widths.join(",")+"/"+nestedColumns,{kind,mode,columns:cols,nestedColumns,widths});
+    profiles.set(widths.join(",")+"/"+nestedColumns,{kind,mode,columns:cols,nestedColumns,widths,principal});
   };
   add("parallel",columns);
   const childSets=t.branches.some(b=>b.children.length>=2);

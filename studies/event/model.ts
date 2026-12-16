@@ -6,7 +6,7 @@ export {id,key,witness};
 export type {Ref,Block,Lexeme,Option,UnitRow,Region};
 export type Span={start:number;end:number};
 export type Amount={value:Ref;unit?:Ref;left:number;right:number};
-export type Clause=Span&{raw:string;owner:number;words:Lexeme[];scope:Scope;amounts:Amount[];dates:Ref[];guards:string[]};
+export type Clause=Span&{raw:string;owner:number;words:Lexeme[];scope:Scope;amounts:Amount[];dates:Ref[];guards:string[];conditions?:Ref[]};
 export type Frame={field:Ref;entity?:Ref;condition?:Ref;actor?:Ref;predicate?:Ref};
 export type Member={amount:Amount;axis:Ref;own?:Frame};
 export type Draft=Span&{shared:Frame;members:Member[];scope:Scope;source:string;barriers:string[];kind?:ResolutionTrace["kind"];support?:Ref[]};

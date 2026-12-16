@@ -60,6 +60,40 @@ export function reserveProbes(bounded: (Choice & { scope52?: Window })[], rows: 
   return [...shortest.values(), ...picks];
 }
 
+// Source HTML is already escaped by the parser. A missing part is a lease,
+// non-flow block or editor boundary owned by the full native paginator.
+// The candidate is an exact contiguous slice. Its caller performs the same
+// geometry and visible checks as for every authored surface, then stages
+// exactly the markup that passed. Long runs are represented by adjacent
+// measured prefixes, never by one hypothetical page per skipped paragraph.
+export function nativeSurfaces(parts:readonly (string|undefined)[],fences:ReadonlySet<number>,
+  obligations:readonly import("./spread").SourceDuty[]):Choice[][]{
+  const wanted=new Map<number,Set<number>>();
+  for(const o of obligations){
+    const list=wanted.get(o.start)??new Set<number>();
+    list.add(o.end);wanted.set(o.start,list);
+  }
+  return parts.map((first,start)=>{
+    if(!first)return [];
+    const ends:number[]=[];
+    for(let at=start;at<parts.length&&at<start+2*width;at++){
+      const body=parts[at];
+      if(!body||at>start&&fences.has(at))break;
+      if(!/^<h[1-6]\b/i.test(body))ends.push(at+1);
+    }
+    if(!ends.length)return [];
+    const whole=ends.at(-1)!;
+    const requested=ends.filter(end=>wanted.get(start)?.has(end)).reverse();
+    // A maximal remainder and a smaller fallback can attain different
+    // boundaries. Later starts also get an independent, bounded chance.
+    const half=ends[Math.floor((ends.length-1)/2)];
+    return [...new Set([...requested,whole,half])].slice(0,3).map(end=>({
+      start,end,shape:"native-source",html:parts.slice(start,end).join(""),
+      benefit:0,cost:38,pageEnds:[end]
+    }));
+  });
+}
+
 // A native interval incurs one page transition, independent of how many
 // source blocks the paginator consumes. The existing 215/112/0 opportunity
 // prices are separate. Estimate only the gap to the 139-point page baseline

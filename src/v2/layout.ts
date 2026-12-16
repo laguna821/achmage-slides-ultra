@@ -9,8 +9,9 @@ import {authorize,gridReceipt,permit,receipt} from "../../studies/reading/rights
 import {measuredDecisions} from "../v3/decision";
 import {assessSlide,finalReview,type PageReview} from "../../studies/reading/review";
 import {chartQuestion,slideIntent} from "../../studies/reading/slide-intent";
+import {nativeSurfaces} from "../../studies/reading/reserve";
 import {taskGaps} from "../../studies/reading/task-tree";
-import {allocate as search,stageTask,type ReviewSearch} from "../../studies/reading/search";
+import {allocate as search,stageTask,reopenWindows,type ReviewSearch} from "../../studies/reading/search";
 import {allocate,geometry} from "../../studies/section/measure";
 import {combine,smallTable,type Lease} from "../../studies/section/compose";
 import type {Indexed} from "../../studies/section/ownership";
@@ -803,7 +804,7 @@ export async function paginate(
             const pair=pairedSources.get(f.dataset.figure??"");
             if(!pair)continue;
             reader.ledger.series(pair,"chosen");
-            for(const proof of pair)reader.ledger.visible(proof.sourceOccurrenceId);
+            for(const proof of pair)reader.ledger.visible(proof);
           }
         }
         const trace:SelectionTrace[]=reader?.report(firstBlock,last,sheet,gridProofs)??[];
@@ -2827,8 +2828,9 @@ export async function paginate(
         }
       }
       const options51=structure&&canSize&&s.tier3BodyPolishing&&s.proseLayout!==false?candidates50(original,s,d.base,density,blockId,b=>hasApproval(b)||!!(pref?.hideAuto&&structure.charts.length)||!!b.node?.proposals?.some(p=>!!pref?.approved?.includes(p.view.key)),reader?.admit):undefined;
+      const forced=new Set(reader&&canSize?reader.boundaries:[]);
       const assessment:ReviewSearch|undefined=reader&&canSize?{
-        keep:new Set(reader.together),
+        keep:new Set(reader.together),obligations:reader.obligations,fences:forced,
         assess:(choice,node)=>assessSlide(choice.intent??reader.intent(choice.start,choice.end),node,facetProofs,staticOutput),
       }:undefined;
       const paths50=(()=>{
@@ -2842,23 +2844,143 @@ export async function paginate(
         const together=reader?.together??g.blocks.flatMap((b,j)=>b.readWithNext?[j+1]:[]);
         const breaks=reader?.breaks??structure.breaks;
         const allowed=permit(options51).allowed;
+        // Only plain, unsplit source paragraphs and headings are fungible.
+        // A table, approved drawing, caption, alternate or editor-owned block
+        // stays a reservation for its original native owner.
+        const rankWithSource=(rows:typeof allowed)=>{
+          if(!reader||!assessment||density==="sparse"||g.semantic?.provisional||policy.pref.hideAuto)
+            return reader?.rank(rows)??rows;
+          const portions=g.blocks.map((b,j)=>{
+            if(b.kind!=="flow"||b.restricted||b.superseded||b.media?.length||b.clips?.length||
+                b.semantics?.graph?.callout||listMembers.has(j)||locked51(original.blocks[j],j)||
+                b.node?.proposals?.length||b.semantics?.relations.some(r=>r.status==="confirmed")||
+                (j&&g.blocks[j-1].readWithNext&&g.blocks[j-1].kind!=="flow")||
+                !/^(?:<p\b|<h[1-6]\b)/i.test(b.html)||/<(?:img|math|figure|table|video|svg)\b/i.test(b.html))return;
+            return b.html;
+          });
+          const runs=nativeSurfaces(portions,forced,reader.obligations);
+          return reader.rank(rows.map((row,i)=>{
+            // Do not turn a single unadorned paragraph into its own forced
+            // slide, or annex the raw source of a licensed visual occurrence.
+            const plain=runs[i].filter(x=>x.end>i+1&&!rows.slice(i,x.end).some(xs=>xs.some(c=>c.figure||c.claims?.length)));
+            return plain.length?[...row,...plain]:row;
+          }));
+        };
         if(!original.sectionIndex||variant(s)!=="E")
-          {const eligible=reader?.rank(allowed)??allowed;
+          {const eligible=rankWithSource(allowed);
           if(assessment)return search(eligible,priorTrack,probe,breaks,together,area,density,ledger52,true,reader?.ledger,assessment);
           return allocate(eligible,prior,probe,variant(s)==="E",breaks,together,area,()=>eligible,false);}
         const islands=allowed.flatMap(row=>row.filter(e=>e.figure&&e.shape==="measured-table"));
         const composed=combine(allowed,original,d.base,density,blockId,locked51,tableSlots,islands,reader);
         const pool=pace(composed,d.font,d.base,s.typographyMode!=="fixed");
-        return search(reader?.rank(pool)??pool,priorTrack,probe,breaks,together,area,density,ledger52,!!reader,reader?.ledger,assessment);
+        return search(rankWithSource(pool),priorTrack,probe,breaks,together,area,density,ledger52,!!reader,reader?.ledger,assessment);
       })();
       const selected50=new Map(paths50.filter(e=>e.html).map(e=>[e.start,e]));
       const full50=g;
-      const forced=new Set(assessment?reader?.boundaries:[]);
-      const recoveryGaps=assessment&&selected50.size?taskGaps(original,assessment.keep):undefined;
+
+      const recoveryGaps=assessment?taskGaps(original,assessment.keep):undefined;
+      // A staged plain page is transactional too. A later rejection must
+      // discard all dependent drafts and their private figure counts.
+      if(recoveryGaps)for(const o of reader?.obligations??[])
+        for(let at=o.start+1;at<o.end;at++)if(!forced.has(at))recoveryGaps.add(at);
+      const rollbackFences=new Set(forced);
+      for(const [j,b] of original.blocks.entries()){
+        const lease=locked51(b,j);
+        if(lease?.kind==="approved"||b.restricted||tableSlots.get(j)?.custom){
+          rollbackFences.add(j);rollbackFences.add(j+(lease?.length??1));
+        }
+      }
+      let windows=reopenWindows(paths50,recoveryGaps,rollbackFences);
+      // Capture only the active connected component, never the entire deck.
+      // FigureBook.trial copies occurrence counters without retaining entries.
+      function journal(start:number,end:number){
+        const prefix=pages.length,entries=book.entries.length,counts=book.trial();
+        const cursor={held,pending,firstBlock,activeBlock,through,chapter};
+        const state={...native52};
+        const sources=reader?.ledger.checkpoint(start,end);
+        const remember=<K,V>(target:Map<K,V>,copy=(v:V)=>v)=>{
+          const saved=[...target].map(([k,v])=>[k,copy(v)] as const);
+          return ()=>{target.clear();for(const [k,v] of saved)target.set(k,copy(v))};
+        };
+        const restore=[remember(listSlices),remember(companions),remember(facetProofs),remember(gridProofs),
+          remember(pairedSources),remember(traces,t=>({...t}))];
+        const accepted=ledger52.slice(start,end).map(r=>r.committed);
+        return {start,end,prior:pages.slice(-3).map(p=>p.direction52??""),undo(){
+          // Excerpt entries can be shared by the trial and the next pass.
+          // Their page ordinal is also the "already committed" guard.
+          for(const entry of book.entries.slice(entries))entry.page=-1;
+          pages.length=prefix;book.entries.length=entries;book.accept(counts.trial());
+          ({held,pending,firstBlock,activeBlock,through,chapter}=cursor);
+          for(const reset of restore)reset();
+          sources?.();Object.assign(native52,state);
+          accepted.forEach((n,j)=>{ledger52[start+j].committed=n});
+          decision=emptyDecision(policy);section=undefined;proof=undefined;frontier=undefined;
+          sequencePlan=undefined;typePlan=undefined;recovery=undefined;refs=[];latestTrial=undefined;
+        }};
+      }
+      let checkpoint:ReturnType<typeof journal>|undefined;
       const stops=()=>[...new Set([...selected50.keys(),...forced,full50.blocks.length])].sort((a,b)=>a-b);
       let bounds50=stops();
       let boundary50=0;
-      for (let i = 0; i < full50.blocks.length; i++) {
+      // The first realization is a transaction, never a duplicate render
+      // request. It uses native list/table splitting, real headers, bitmap
+      // sizes and the actual FigureBook. A protected region is not reopened.
+      const trialStart=pages.length;
+      const canReopen=assessment?.realize&&paths50.some(x=>!x.html)&&ledger52.some(r=>r.probes+(r.nativeTrials??0)>r.rejected)&&
+        !rollbackFences.size&&!pref?.pinned&&!pref?.alternate&&!Object.keys(pref?.approved??{}).length;
+      const nativeTrial=canReopen?journal(0,full50.blocks.length):undefined;
+      const priceNative=()=>{
+        if(!nativeTrial||!assessment?.realize)return;
+        const printed=pages.slice(trialStart);
+        if(printed.some(p=>!p.slideReview||p.slideReview.status==="protected"))return;
+        const runs:Parameters<NonNullable<ReviewSearch["realize"]>>[0]=[];
+        // A heading carried into a chosen neighbour or a slice ending
+        // outside its owner's interval is still open. It is never credited
+        // as an independent sheet in this comparison.
+        let start=0;
+        const consumed=[...selected50.values()].sort((a,b)=>a.start-b.start);
+        for(const next of [...consumed,{start:full50.blocks.length,end:full50.blocks.length}]){
+          const end=next.start;
+          if(end>start){
+            const pagesInRun=printed.filter(p=>p.slideReview!.end>start&&p.slideReview!.first<end);
+            const observations=pagesInRun.map(p=>p.slideReview!);
+            if(observations[0]?.first===start&&observations.at(-1)?.end===end&&
+                observations.every((v,j)=>v.first>=start&&v.end<=end&&v.status!=="violation"&&
+                  (!j||v.first<=observations[j-1].end))){
+              const last=pagesInRun.at(-1)!;
+              runs.push({start,end,pageEnds:observations.map(v=>v.end),
+                sheets:pagesInRun.map(p=>({foot:p.direction52,verdict:p.slideReview!})),
+                continuation:JSON.stringify([last.direction52,last.slideReview?.slices?.length??0,
+                  pagesInRun.map(p=>p.plan?.decision.grammar),book.entries.length]),
+                verdict:{status:observations.some(v=>v.status==="unknown")?"unknown":"pass",
+                  risk:observations.reduce((n,v)=>n+v.risk,0),
+                  reasons:[...new Set(observations.flatMap(v=>v.reasons))],
+                  satisfied:observations.flatMap(v=>v.satisfied??[])}});
+            }
+          }
+          start=next.end;
+        }
+        const refined=assessment.realize(runs,nativeTrial.prior);
+        if(!refined.length)return;
+        const chosen=refined.filter(x=>x.html);
+        if(chosen.length===consumed.length&&chosen.every((e,k)=>e===consumed[k]))return;
+        nativeTrial.undo();checkpoint=undefined;selected50.clear();
+        for(const edge of chosen)selected50.set(edge.start,edge);
+        windows=reopenWindows(refined,recoveryGaps,rollbackFences);
+        bounds50=stops();boundary50=0;
+        ledger52[0].resumes=(ledger52[0].resumes??0)+1;
+        return true;
+      };
+      for (let i = 0; i <= full50.blocks.length; i++) {
+        if(i===full50.blocks.length){
+          g=full50;flush(true);
+          if(pending)commit(pending);
+          if(priceNative()){i=-1;continue;}
+          break;
+        }
+        if(checkpoint&&(i>=checkpoint.end||rollbackFences.has(i)))checkpoint=undefined;
+        const until=windows.get(i);
+        if(until!==undefined)checkpoint=journal(i,until);
         while(bounds50[boundary50]<i)boundary50++;
         const limit=bounds50[boundary50]===i&&!selected50.has(i)?bounds50[boundary50+1]:bounds50[boundary50];
         // Native lookahead may consume the run of skipped blocks, but cannot
@@ -2878,7 +3000,7 @@ export async function paginate(
             if(ledger52[i])ledger52[i].carry++;
             if(!trial(held+pending+picked.html))carryHeading();
           }
-          const batch=await stageTask(picked,selected50,recoveryGaps,forced,
+          const batch=await stageTask(picked,selected50,recoveryGaps,rollbackFences,
             {book,markup:"",first:firstBlock,prefix:""},async(picked,previous,offset)=>{
             const first=offset?picked.start:firstBlock;
             const prefix=offset?"":held+pending;
@@ -2945,11 +3067,14 @@ export async function paginate(
             }
             i=through;continue;
           }
-          const suffix=assessment?.reject?.(batch.failed,pages.slice(-3).map(p=>p.direction52??""),i);
+          const restart=checkpoint?.start??i;
+          const suffix=assessment?.reject?.(batch.failed,checkpoint?.prior??pages.slice(-3).map(p=>p.direction52??""),restart);
           if(suffix?.length){
-            for(const at of selected50.keys())if(at>=i)selected50.delete(at);
+            checkpoint?.undo();checkpoint=undefined;
+            for(const at of selected50.keys())if(at>=restart)selected50.delete(at);
             for(const edge of suffix)if(edge.html)selected50.set(edge.start,edge);
-            bounds50=stops();boundary50=0;i--;continue;
+            windows=reopenWindows(suffix,recoveryGaps,rollbackFences);
+            bounds50=stops();boundary50=0;i=restart-1;continue;
           }
           const next=bounds50[boundary50+1];
           if(next<full50.blocks.length){section=undefined;g={...full50,blocks:full50.blocks.slice(0,next)}}
@@ -3560,9 +3685,6 @@ export async function paginate(
           pending = "";
         }
       }
-      g=full50;
-      flush(true);
-      if (pending) commit(pending);
       copies?.restore();
       if(companions.size){
         // Preserve the page object behind every editable figure. Renumber the
