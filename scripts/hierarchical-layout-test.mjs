@@ -39,7 +39,8 @@ const failures=[];
     const s={...defaults,density,layoutEngine:"semantic",semanticSelection:"combined",cacheLayouts:false,
       motion:"reduce",externalImages:false,defaultTheme:"signature",tier3WashMode:"light"};
     const d=await compose(md,{},s,{}, {editable:true,livePreview:true,sourcePath:"Composition.md"});
-    return {css:d.preview.css,pages:d.preview.pages.map(p=>({html:p.html,review:p.slideReview,rule:p.plan?.decision?.grammar}))};
+    return {css:d.preview.css,costs:d.preview.pages.flatMap(p=>p.allocation52??[]).filter(Boolean),
+      pages:d.preview.pages.map(p=>({html:p.html,review:p.slideReview,rule:p.plan?.decision?.grammar}))};
    },{md,density});
    const labels=key==="separate"?md.split("\n\n").slice(1):[claim,exception,...topics.flatMap(r=>r.slice(1))];
    const pages=[];
@@ -80,7 +81,8 @@ const failures=[];
      if(key==="synthesis"&&m.claim[0])check(m.claim[0].bounds[1]>m.cards[0][1],"authored order");
     }
    }
-   results.push({density,edition,sha,key,hash:sum(md),pages,map,missing,together});
+   check(deck.costs.every(c=>c.shortlist<=64&&c.probes<=8),"probe budget");
+   results.push({density,edition,sha,key,hash:sum(md),pages,map,missing,together,costs:deck.costs});
    console.log(JSON.stringify({density,edition,key,n:pages.length,together,missing:missing.length,status:pages.map(p=>p.review)}));
   }
   const demo=await page.evaluate(async md=>{
@@ -93,7 +95,7 @@ const failures=[];
   console.log(JSON.stringify({standalone:demo.count,reviews:demo.reviews}));
   assert.equal(demo.count,6);
   assert.equal(demo.reviews?.filter(r=>r==="pass").length,6);
-  assert(!demo.html.includes('data-grammar="s51-tree-')||demo.html.includes("s58-task"));
+  assert(demo.html.includes("s58-task"));
   if(errors.length||requests.length)throw Error("unexpected browser or network event");
  }finally{await browser.close()}
 }
