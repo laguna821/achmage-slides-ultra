@@ -10,7 +10,6 @@ import type AchmageSlides from "./main";
 import {
   choosePreset,
   presetFor,
-  DEFAULT_SETTINGS,
   layoutTarget,
   migrate,
   swapLayout,
