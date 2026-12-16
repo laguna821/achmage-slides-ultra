@@ -91,6 +91,14 @@ const read=(g,start=0,end=g.blocks.length)=>{
   return intent;
 };
 
+test("native continuations compare only the owned source rows without changing the group",()=>{
+ const g=group("Register",[{kind:"list",items:["Oak","Birch","Willow","Pine"],start:null}]);
+ const first=api.slideIntent(g,0,1,[{block:0,from:0,to:2}]);
+ const second=api.slideIntent(g,0,1,[{block:0,from:2,to:4}]);
+ assert.deepEqual(first.peers,["Oak","Birch"]);assert.deepEqual(second.peers,["Willow","Pine"]);
+ assert.notEqual(first.key,second.key);assert.equal(read(g).peers.length,4);
+ assert.equal(api.slideIntent(g,0,1,[{block:0,from:1,to:5}]).status,"unknown");
+});
 test("a condition after a table needs a proven owner before choosing a focus",()=>{
  const r=read(group("지역별 신청 추이",[longTable(),flow("단, 긴급 접수는 제외한다.")]));
  assert.equal(r.status,"unknown");assert(r.reasons.includes("unattached-qualification"));

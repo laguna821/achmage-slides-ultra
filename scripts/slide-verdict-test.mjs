@@ -69,6 +69,13 @@ check("unresolved source is not a reason to give up a measured sibling family",(
   const path=api.allocate([[family],[]],[],()=>.68,[],[1],area,"dense",[],true,undefined,hooks);
   assert.equal(path[0].html,"family");
 });
+check("one intact uncertain family does not pay a new debt for every source child",()=>{
+ const text={status:"unknown",reasons:["unresolved-intent"],risk:11};
+ const whole=one("family",{end:3,cost:140,verdict:text});
+ const short=one("part",{cost:1,verdict:text});
+ const more=one("next",{start:1,end:3,cost:5,verdict:text});
+ assert.deepEqual(api.readPath([[short,whole],[more],[]],[]),[whole]);
+});
 check("equally scoped unverifiable evidence never wins on price",()=>{
   const safe=one("main",{cost:100,verdict:{status:"pass",risk:0,reasons:[]}});
   for(const reason of ["primary-unobserved","evidence-owner-ambiguous","native-pending","anchor-ambiguous"]){
@@ -172,9 +179,11 @@ async function browserChecks(){
       const races=Array.from({length:7},(_,i)=>["2026-01","2026-02","2026-03"].map((m,j)=>["R"+(i+1),m,String((i*5+j*3)%36+10)])).flat();
       const contest="## 지역별 순위\n\n"+["항목|월|전환율(%)","---|---|---",...races.map(r=>r.join("|"))].map(r=>"|"+r+"|").join("\n");
       const film=await compose(contest,{}, {...defaults,semanticSelection:"combined",density:"sparse",cacheLayouts:false,externalImages:false},{},{captureVideoArtifact:true,sourcePath:"Static.md"});
-      const staticTrace={race:film.html.includes('data-viz="ztd:barRace"'),rows:film.preview.pages.reduce((n,p)=>n+new DOMParser().parseFromString(p.html,"text/html").querySelectorAll("tbody tr").length,0),
-        reasons:film.slideReviews.flatMap(r=>r.reasons),choices:film.preview.pages.flatMap(p=>p.selectionTrace?.flatMap(t=>t.choices)??[])};
-      return {validPair,badPair,staticTrace,results,cold,warm,changed,off,dual,conflicts,tied,paint,font,paintControl,fontControl,scoped,edited,restored,region,pairedProof,resumed,fresh};
+      const filmDoc=new DOMParser().parseFromString(film.html,"text/html");
+      const staticTrace={race:!!filmDoc.querySelector('[data-viz="ztd:barRace"]'),rows:filmDoc.querySelectorAll("tbody tr").length,
+        reasons:film.slideReviews.flatMap(r=>r.reasons)};
+      const many=await render("## Session register\n\n"+Array.from({length:33},(_,i)=>"- Entry "+String(i+1).padStart(2,"0")+" has its own distinct reference for display.").join("\n"));
+      return {many,validPair,badPair,staticTrace,results,cold,warm,changed,off,dual,conflicts,tied,paint,font,paintControl,fontControl,scoped,edited,restored,region,pairedProof,resumed,fresh};
     },{grid,pair:table(["Name","Before","After"],[["North","50","57"],["Central","65","93"],["South","80","73"]])});
     fs.writeFileSync(path.join(out,"page-reviews.json"),JSON.stringify(snapshot,null,2));
     check("a real composed page carries its independent final verdict",()=>{
@@ -203,6 +212,13 @@ async function browserChecks(){
     });
     check("an approved pair is visible at the final width with a measured scale",()=>{
       assert(snapshot.dual.pages.some(p=>p.recipe==="before-after-two-up"&&p.review?.status==="pass"));
+    });
+    check("continued lists carry their own source slices and cover all input items once",()=>{
+      const pages=snapshot.many.pages;
+      assert(pages.length>1);
+      const slices=pages.flatMap(p=>p.review?.slices??[]);
+      assert.deepEqual(slices.flatMap(s=>Array.from({length:s.to-s.from},(_,i)=>s.from+i)),Array.from({length:33},(_,i)=>i));
+      assert(pages.every(p=>!p.review.reasons.includes("peer-missing")));
     });
     check("a bar must keep its own visible number when only positions change",()=>{
       assert.deepEqual(snapshot.validPair,[]);

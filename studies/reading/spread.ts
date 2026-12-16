@@ -60,7 +60,6 @@ export function readPath<T extends Profile>(lines:T[][],prior:string[],start=0){
  for(let i=start;i<lines.length;i++){
    const ordered=lines[i].slice().sort((a,b)=>a.cost-b.cost||b.end-a.end||cmp(a.shape,b.shape)||cmp(a.foot??"",b.foot??"")||
      cmp(a.intent?.key??"",b.intent?.key??"")||cmp(a.html??"",b.html??""));
-   const provenEnds=new Set(ordered.filter(e=>e.verdict?.status==="pass"&&!e.breaksObligation).map(e=>e.end));
    for(const p of paths[i].values())for(const e of ordered){
      if(e.start!==i||e.end<=i||e.end>lines.length||!Number.isFinite(e.cost)||e.verdict?.status==="violation")continue;
      const f=e.foot??"";
@@ -73,11 +72,10 @@ export function readPath<T extends Profile>(lines:T[][],prior:string[],start=0){
      const uncertainty=review?.status==="unknown";
      const generic=uncertainty&&review.reasons?.length===1&&review.reasons[0]==="unresolved-intent";
      const deferred=uncertainty&&review.reasons?.[0]==="native-pending";
-     const unverified=uncertainty&&(!(generic||deferred)||provenEnds.has(e.end));
      const candidate:Path<T>={
        from:p,last,edge:e,
        broken:p.broken+Number(!!e.breaksObligation),
-       unresolved:p.unresolved+Number(unverified),
+       unresolved:p.unresolved+Number(uncertainty),
        risk:p.risk+(generic||deferred?0:review?.risk??0),
        cost:p.cost+e.cost+matchCost(p.last,f,!!e.aligned)+(repeated&&!e.aligned?12:0)
      };

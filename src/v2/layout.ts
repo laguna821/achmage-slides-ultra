@@ -540,6 +540,15 @@ export async function paginate(
       };
       // Companions go after the last frame containing their source. The
       // paragraph or list stays intact, even when it spans multiple pages.
+      const listSlices=new Map<number,import("../../studies/reading/slide-intent").SourceSlice>();
+      function pageIntent(first:number,end:number){
+        const slices=Array.from(listSlices.values()).filter(s=>s.block>=first&&s.block<end);
+        return slices.length?slideIntent(original,first,end,slices):reader!.intent(first,end);
+      }
+      function listRange(from:number,n:number){
+        const b=original.blocks[activeBlock];
+        if(reader&&b?.kind==="list"&&(from>0||n<b.items.length))listSlices.set(activeBlock,{block:activeBlock,from,to:from+n});
+      }
       const companions = new Map<number, number>();
       const ledger52:import("../../studies/reading/search").SurfaceCost[]=[];
       const startPage=pages.length;
@@ -610,7 +619,7 @@ export async function paginate(
             "Slide " + (pages.length + 1) + " failed the final bounds check.",
           );
         if(reader&&canSize&&area.querySelector("table")&&area.querySelector("figure.chart")&&!manualFigure(area)){
-          const intent=reader.intent(Math.max(0,firstBlock),Math.min(original.blocks.length,last+1));
+          const intent=pageIntent(Math.max(0,firstBlock),Math.min(original.blocks.length,last+1));
           const candidate=assessSlide(intent,area,facetProofs,staticOutput);
           if(candidate.status==="violation"&&candidate.repair==="representation"){
             const copy=area.cloneNode(true) as HTMLElement;
@@ -784,7 +793,7 @@ export async function paginate(
           sequencePlan = undefined;
           refs = [];
         }
-        const review=reader&&finalReview(reader.intent(Math.max(0,firstBlock),Math.min(original.blocks.length,last+1)),
+        const review=reader&&finalReview(pageIntent(Math.max(0,firstBlock),Math.min(original.blocks.length,last+1)),
           area,facetProofs,!!(policy.pref.pinned||policy.pref.alternate)||manualFigure(area),staticOutput);
         if(reader&&review?.status==="pass"&&pairedSources.size){
           for(const f of Array.from(area.querySelectorAll<HTMLElement>('figure[data-recipe="before-after-two-up"]'))){
@@ -830,6 +839,7 @@ export async function paginate(
             if(item?.clips&&!item.onlyClip)companions.set(index,pages.length);
           }
         }
+        for(const index of listSlices.keys())if(index<=last)listSlices.delete(index);
         copies?.commit(area,pages.length);
         pages.push(page);
         firstBlock = Math.max(0, activeBlock);
@@ -1098,6 +1108,7 @@ export async function paginate(
         kind: FrameKind,
         atom: (i: number) => string,
         keep = false,
+        listOffset?:number,
       ) {
         if (recovery) recovery.split = true;
         let at = 0;
@@ -1130,6 +1141,7 @@ export async function paginate(
             n--;
           if (!n) {
             const first = atom(at);
+            if(listOffset!==undefined)listRange(at+listOffset,1);
             if (trial(pending + first)) commit(pending + first, kind);
             else split(pending + first, kind);
             pending = "";
@@ -1137,6 +1149,7 @@ export async function paginate(
             continue;
           }
           const html = pending + make(at, n);
+          if(listOffset!==undefined)listRange(at+listOffset,n);
           pending = "";
           at += n;
           if (keep && at === total) held = html;
@@ -1259,7 +1272,7 @@ export async function paginate(
             part
               .map((item, i) => {
                 const strong =
-                  !(
+                  !reader&& !(
                     modern &&
                     part.some((v) =>
                       /(?:[?？]|까|미정|가능성|가설|예시|않는다)[.。\s]*$/.test(
@@ -1422,6 +1435,7 @@ export async function paginate(
               result = attempt();
             }
             if (result) {
+              listRange(at,n);
               held += pending + result;
               pending = "";
               if (at + n < b.items.length) flush(true);
@@ -1433,7 +1447,7 @@ export async function paginate(
                 max,
                 "body",
                 (i) => longItem(first + i),
-                true,
+                true,first,
               );
               if (at + n < b.items.length) flush(true);
             }
@@ -1460,7 +1474,7 @@ export async function paginate(
           );
           held +=
             pending +
-            (!recovery && content !== feature && trial(held + pending + feature)
+            (!reader && !recovery && content !== feature && trial(held + pending + feature)
               ? feature
               : content);
           pending = "";
@@ -1472,7 +1486,7 @@ export async function paginate(
           limit,
           "body",
           longItem,
-          true,
+          true,0,
         );
       }
       async function table(
@@ -3558,7 +3572,7 @@ export async function paginate(
       if (!inBounds(content) || typeof measure(content, frame) === "string") return false;
       if(p.slideReview){
         const prior=p.slideReview;
-        const updated=finalReview(slideIntent(groups[p.group],prior.first,prior.end),content,proofsByGroup.get(p.group),prior.status==="protected",staticOutput);
+        const updated=finalReview(slideIntent(groups[p.group],prior.first,prior.end,prior.slices),content,proofsByGroup.get(p.group),prior.status==="protected",staticOutput);
         if(updated.status==="violation"||prior.status==="pass"&&updated.status!=="pass")return false;
         p.slideReview=updated;
       }

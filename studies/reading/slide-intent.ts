@@ -105,7 +105,9 @@ type TableTask={
   table:number; column?:number; columns?:number[]; rows:number[][]; periods?:string[];
   unit:string; operation:"compare"|"increase"|"decrease"|"trend";
 };
+export type SourceSlice={block:number;from:number;to:number};
 export interface SlideIntent {
+  slices?:SourceSlice[];
   key:string;
   purpose:Purpose;
   status:"resolved"|"conflict"|"unknown"|"protected";
@@ -461,8 +463,19 @@ function reading(g:DocumentGroup,rows:Located[],intent:SlideIntent,title:string)
   }
 }
 
-export function slideIntent(g:DocumentGroup,start:number,end:number):SlideIntent {
-  const valid=Number.isInteger(start)&&Number.isInteger(end)&&start>=0&&end>=start&&end<=g.blocks.length;
+export function slideIntent(g:DocumentGroup,start:number,end:number,slices:readonly SourceSlice[]=[]):SlideIntent {
+  let valid=Number.isInteger(start)&&Number.isInteger(end)&&start>=0&&end>=start&&end<=g.blocks.length;
+  if(valid&&slices.length){
+    const blocks=g.blocks.slice(),seen=new Set<number>();
+    for(const {block,from,to} of slices){
+      const b=blocks[block];
+      if(![block,from,to].every(Number.isInteger)||block<start||block>=end||seen.has(block)||b.kind!=="list"||
+         from<0||to<=from||to>b.items.length){valid=false;break}
+      seen.add(block);
+      blocks[block]={...b,items:b.items.slice(from,to),start:b.start===null?null:b.start+from};
+    }
+    g={...g,blocks};
+  }
   const rows=valid?locate(g,start,end):[];
   const parent=rows[0]?.parent??-1;
   const title=parent<0?plain(g.heading??g.name??""):describe(g.blocks[parent]).text;
@@ -474,6 +487,7 @@ export function slideIntent(g:DocumentGroup,start:number,end:number):SlideIntent
   const intent:SlideIntent={key:"",status:"resolved",purpose:"context",reasons:[],keep:[],boundaries:[],primary:[],peers:[],
     qualifiers:[],forbidden:[],evidence:[],links:[],scope:{start,end,parent},spans};
   if(valid){
+    if(slices.length)intent.slices=slices.map(s=>({...s}));
     reading(g,rows,intent,title);
     if(intent.status==="resolved"){
       for(const r of rows){
