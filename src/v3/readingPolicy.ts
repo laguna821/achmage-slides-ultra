@@ -1,3 +1,4 @@
+import {editorialChoices,editorialScope,structured} from "../../studies/reading/editorial";
 import {slideIntent,type SlideIntent} from "../../studies/reading/slide-intent";
 import {taskObligations} from "../../studies/reading/task-tree";
 import type { Block } from "../v2/source";
@@ -79,7 +80,9 @@ function judge(blocks:Source[],c:Choice):Board{
   if(c.extent&&c.extent.em<c.extent.floor){cost+=26;risks.push("below-reading-floor")}
   return {useWhen:uses,avoidWhen:deny,pitfalls:risks,benefit,cost};
 }
-export function readingPolicy(g:DocumentGroup){
+export function readingPolicy(g:DocumentGroup,saved:ReadonlySet<string>=new Set()){
+  const allowed=(p:import("../../studies/document/ownership").Projection)=>
+    structured(g,p)||!!p.license?.ok&&saved.has(p.license.sourceOccurrenceId);
   const blocks=sourceStructure(g),ledger=readingLedger(g);
   const notes=blocks.map(()=>new Set<string>()),shapes=blocks.map(()=>new Set<string>());
   const cache=new Map<string,Board>();
@@ -94,6 +97,9 @@ export function readingPolicy(g:DocumentGroup){
     return current;
   }
   const whole=intent(0,blocks.length);
+  const scope=editorialScope(g,whole);
+  const editorial=(parts:readonly (string|undefined)[],fences:ReadonlySet<number>,base:number)=>
+    editorialChoices(scope,parts,fences,base);
   const obligations=taskObligations(g);
   const owners=new Map((g.structure50?.charts??[]).flatMap(p=>p.license?[[p.license.sourceOccurrenceId,p] as const]:[]));
   // Author obligations are computed once, before a page, a graphic or a font exists.
@@ -111,17 +117,17 @@ export function readingPolicy(g:DocumentGroup){
   }
   const reviews=new Map<string,Review>();
   for(const [id,p] of owners){
+    if(!allowed(p)){notes[p.first]?.add("deny/unstructured-source");continue}
     for(let k=p.first+1;k<=p.last;k++)link(k,"same-observation");
     const l=p.license!;
-    // A prose comparison currently has one licensed encoding. The guide can
-    // question that encoding, but never infer a new axis from a heading.
+    // A registered projection still needs a compatible structural origin.
     const review=evaluate("bar-horizontal",{...blocks[p.first]?.facts,
       categories:new Set(l.labels).size,observations:l.values.length,numericComparison:true});
     reviews.set(id,review);
   }
-  for(const gap of whole.keep)link(gap,"meaning-group");
+  for(const gap of scope.joins)link(gap,"meaning-group");
   const together=[...links.keys()].sort((a,b)=>a-b);
-  const boundaries=whole.boundaries.filter(k=>k>0&&k<blocks.length&&!links.has(k)&&
+  const boundaries=[...scope.turns].sort((a,b)=>a-b).filter(k=>k>0&&k<blocks.length&&!links.has(k)&&
     !blocks[k-1].protected&&!blocks[k].protected);
   const breaks=[...new Set([...(g.structure50?.breaks??[]),...boundaries])].filter(k=>!links.has(k)).sort((a,b)=>a-b);
   function admit(id:string){
@@ -144,6 +150,7 @@ export function readingPolicy(g:DocumentGroup){
         if(goal.status==="resolved")result.useWhen.push("purpose/"+goal.purpose);
         for(const id of ids){
           const claim=id?owners.get(id):undefined;
+          if(!claim||!allowed(claim))result.avoidWhen.push("unstructured-source");
           if(claim&&(claim.first<c.start||claim.last>=c.end))result.avoidWhen.push("partial-evidence");
           const review=id?reviews.get(id):undefined;
           if(review?.blocked)result.avoidWhen.push("encoding");
@@ -200,5 +207,5 @@ export function readingPolicy(g:DocumentGroup){
     }
     return output;
   }
-  return {rank,report,ledger,together,breaks,admit,boundaries,intent,obligations};
+  return {rank,report,ledger,editorial,together,breaks,admit,boundaries,intent,obligations};
 }

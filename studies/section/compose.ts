@@ -229,7 +229,7 @@ export function combine(map:Choice[][],g:Indexed,base:number,density:string,id:P
       start=end-1;
     }
   }
-  if(reader&&!sparse)for(const tree of compositionTrees(g)){
+  if(reader)for(const tree of compositionTrees(g)){
     const {start,end}=tree;
     if(tree.status!=="resolved"||captions.has(start)||captions.has(end))continue;
     const range=pieces.slice(start,end);

@@ -102,6 +102,7 @@ import {
 } from "../v3/representation";
 import { measure, settle, type Sequence, type Surface } from "../v3/fit";
 import { portfolio, registers, balanceStrip, periodMap } from "../v3/folio";
+import {focusLoss,structured} from "../../studies/reading/editorial";
 import { readingPolicy } from "../v3/readingPolicy";
 import { facetReceipt, traceOf, type SelectionTrace, type FacetWitness } from "../v3/selectionProof";
 import { prepareCharts, panelHtml } from "../v3/panels";
@@ -364,6 +365,8 @@ export async function paginate(
       }
       const original:DocumentGroup & Indexed = groups[group];
       const pref = preferenceFor(original,prefs);
+      const editorial=!!original.semantic&&s.layoutEngine==="semantic"&&variant(s)==="E";
+      const paintedFocus=new WeakMap<Page,number>();
       // An approved interval can start *before* the list that supplies
       // its operands. Keep the whole interval addressable in the same mode.
       const listMembers=new Set<number>();
@@ -400,9 +403,9 @@ export async function paginate(
           pref?.approved?.includes(view.key) &&
           (s.autoChart !== false || !["bar", "pie"].includes(fact.option!.spec.family)),
         ).length === 1;
-      const copies=variant(s)==="E"&&s.autoDiagrams!==false&&s.autoChart!==false&&!policy.pref.hideAuto&&
+      const copies=(!editorial||book.hasSavedEdits)&&variant(s)==="E"&&s.autoDiagrams!==false&&s.autoChart!==false&&!policy.pref.hideAuto&&
           !pref?.pinned&&!pref?.alternate&&!g.semantic?.duplicate?
-          await panels(g,book,b=>!hasApproval(b)&&!b.superseded):undefined;
+          await panels(g,book,b=>!hasApproval(b)&&!b.superseded,editorial):undefined;
       const preserve = (b: Block) => (b.kind === "table" && !!b.restricted) ||
         (!!b.superseded && !hasApproval(b));
       const paragraph = (b: Block) => b?.kind === "flow" && !preserve(b) &&
@@ -439,6 +442,18 @@ export async function paginate(
           ),
         ]),
       );
+      // A saved drawing must match the exact source occurrence.
+      const editedFigures=new Set<number>();
+      if(editorial)for(const [j,b] of g.blocks.entries()){
+        const owner=original.blocks[j];
+        if(owner.kind!=="flow"||hasApproval(b))continue;
+        const pick=choices.get(b);
+        if(book.hasSavedEdits&&pick?.spec&&b.kind==="flow"){
+          const slot=await book.trial().add(pick.spec,g.heading,b.html,pages.length);
+          if(Object.keys(book.options(slot.key)).length){editedFigures.add(j);continue}
+        }
+        choices.set(b,{mode:"text",reason:"원문 문장과 강조 유지"});
+      }
       let section:ReturnType<typeof sectionCosts>|undefined;
       let proof:import("../v4/typography").ResolvedLayoutPlan["composition"];
       let frontier: FrontierProof | undefined;
@@ -479,7 +494,15 @@ export async function paginate(
       const blockId = (index: number) => "g" + namespace + "b" + index;
       const tracing=modern && s.layoutEngine!=="blocks" && s.layoutEngine!=="v2" &&
         !!s.semanticSelection && s.semanticSelection!=="baseline";
-      const reader=tracing&&(s.semanticSelection==="rules"||s.semanticSelection==="combined")?readingPolicy(original):undefined;
+      const savedProjections=new Set<string>();
+      if(editorial&&book.hasSavedEdits)for(const p of original.structure50?.charts??[]){
+        const l=p.license;
+        if(!l?.ok||!p.assertion||structured(original,p))continue;
+        const slot=await book.trial().add({family:"bar",labels:l.labels,values:l.values,assertion:p.assertion},
+          g.heading,JSON.stringify([l.metric,l.labels,l.values]),pages.length);
+        if(Object.keys(book.options(slot.key)).length)savedProjections.add(l.sourceOccurrenceId);
+      }
+      const reader=tracing&&(s.semanticSelection==="rules"||s.semanticSelection==="combined")?readingPolicy(original,savedProjections):undefined;
       const traces=new Map<string,SelectionTrace>();
       const facetProofs=new Map<string,FacetWitness>();
       const pairedSources=new Map<string,import("../../studies/reading/claim").License[]>();
@@ -565,7 +588,7 @@ export async function paginate(
         const only = firstBlock === last ? g.blocks[firstBlock] : undefined;
         if (
           kind === "body" &&
-          canSize &&
+          canSize && !editorial &&
           !recovery && !typePlan && !decision.measured &&
           s.tier3BodyPolishing &&
           !g.semantic?.provisional &&
@@ -611,7 +634,7 @@ export async function paginate(
         }).filter(Boolean);
         if(sectionTitles?.length)sheet.setAttribute("data-topic",sectionTitles.join(" · "));
         else sheet.removeAttribute("data-topic");
-        const heading = finalFrame.hero ? "" : (original.sectionIndex&&sectionTitles&&sectionTitles.length>1?meta:(sectionTitles?.[0]??meta));
+        const heading = finalFrame.hero || editorial ? "" : (original.sectionIndex&&sectionTitles&&sectionTitles.length>1?meta:(sectionTitles?.[0]??meta));
         if (running.textContent !== heading) running.textContent = heading;
         if (folio)
           folio.textContent = String(pages.length + 1).padStart(2, "0");
@@ -845,6 +868,7 @@ export async function paginate(
         }
         for(const index of listSlices.keys())if(index<=last)listSlices.delete(index);
         copies?.commit(area,pages.length);
+        if(editorial&&review)paintedFocus.set(page,focusLoss(pageIntent(review.first,review.end),area));
         pages.push(page);
         firstBlock = Math.max(0, activeBlock);
         if (sheet.className !== trialFrame.classes)
@@ -1360,7 +1384,7 @@ export async function paginate(
             }
             carryHeading();
             const intro = overview(branches.map((br) => br.title));
-            if (trial(pending + intro)) {
+            if (!editorial && trial(pending + intro)) {
               commit(pending + intro, "overview");
               pending = "";
             }
@@ -1390,7 +1414,7 @@ export async function paginate(
             return;
           }
           if (
-            !branches &&
+            !editorial && !branches &&
             b.items.length > max &&
             (b.node?.role === "comparison" || b.node?.role === "definition")
           ) {
@@ -1836,7 +1860,7 @@ export async function paginate(
           )
             graph = prepared.candidates[0];
           if (
-            !fallback && modern &&
+            !editorial && !fallback && modern &&
             !panel &&
             !graph &&
             (panels.length > 1 ||
@@ -2800,11 +2824,14 @@ export async function paginate(
           pending = "";
         }
       }
-      const structure=original.structure50;
+      // The source gate also covers the non-tracing modes and ledger cards.
+      const outline=original.structure50;
+      const structure=editorial&&outline?{...outline,charts:outline.charts.filter(p=>
+        structured(original,p)||!!p.license?.ok&&savedProjections.has(p.license.sourceOccurrenceId))}:outline;
       const locked51=(b:Block,i:number):Lease|undefined=>{
         const x=choices.get(g.blocks[i]);
         const approvals=b.node?.proposals?.filter(p=>!!pref?.approved?.includes(p.view.key))??[];
-        const manual=approvals.length||hasApproval(b);
+        const manual=approvals.length||hasApproval(b)||editedFigures.has(i);
         if(!manual&&x?.mode!=="paired"&&!x?.spec)return;
         const length=1+Math.max(x?.evidence?.through??0,...approvals.map(p=>p.fact.through??0));
         const projected=b.kind!=="table"&&length===1&&structure?.charts.some(p=>p.first===i&&p.last===i);
@@ -2827,10 +2854,10 @@ export async function paginate(
           if(slot)tableSlots.set(i,slot);
         }
       }
-      const options51=structure&&canSize&&s.tier3BodyPolishing&&s.proseLayout!==false?candidates50(original,s,d.base,density,blockId,b=>hasApproval(b)||!!(pref?.hideAuto&&structure.charts.length)||!!b.node?.proposals?.some(p=>!!pref?.approved?.includes(p.view.key)),reader?.admit):undefined;
+      const options51=structure&&canSize&&s.tier3BodyPolishing&&s.proseLayout!==false?candidates50({...original,structure50:structure},s,d.base,density,blockId,b=>hasApproval(b)||!!(pref?.hideAuto&&structure.charts.length)||!!b.node?.proposals?.some(p=>!!pref?.approved?.includes(p.view.key)),reader?.admit):undefined;
       const forced=new Set(reader&&canSize?reader.boundaries:[]);
       const assessment:ReviewSearch|undefined=reader&&canSize?{
-        keep:new Set(reader.together),obligations:reader.obligations,fences:forced,
+        keep:new Set(reader.together),obligations:reader.obligations,fences:forced,measuredOnly:editorial,
         assess:(choice,node)=>assessSlide(choice.intent??reader.intent(choice.start,choice.end),node,facetProofs,staticOutput),
       }:undefined;
       const paths50=(()=>{
@@ -2848,23 +2875,22 @@ export async function paginate(
         // A table, approved drawing, caption, alternate or editor-owned block
         // stays a reservation for its original native owner.
         const rankWithSource=(rows:typeof allowed)=>{
-          if(!reader||!assessment||density==="sparse"||g.semantic?.provisional||policy.pref.hideAuto)
+          if(!reader||!assessment||g.semantic?.provisional||policy.pref.hideAuto)
             return reader?.rank(rows)??rows;
           const portions=g.blocks.map((b,j)=>{
             if(b.kind!=="flow"||b.restricted||b.superseded||b.media?.length||b.clips?.length||
                 b.semantics?.graph?.callout||listMembers.has(j)||locked51(original.blocks[j],j)||
-                b.node?.proposals?.length||b.semantics?.relations.some(r=>r.status==="confirmed")||
+                (!editorial&&(b.node?.proposals?.length||b.semantics?.relations.some(r=>r.status==="confirmed")))||
                 (j&&g.blocks[j-1].readWithNext&&g.blocks[j-1].kind!=="flow")||
                 !/^(?:<p\b|<h[1-6]\b)/i.test(b.html)||/<(?:img|math|figure|table|video|svg)\b/i.test(b.html))return;
             return b.html;
           });
           const runs=nativeSurfaces(portions,forced,reader.obligations);
           const combinations=prefixSurfaces(rows,portions,forced);
+          const treatments=reader.editorial(portions,forced,d.base);
           return reader.rank(rows.map((row,i)=>{
-            // Do not turn a single unadorned paragraph into its own forced
-            // slide, or annex the raw source of a licensed visual occurrence.
-            const plain=runs[i].filter(x=>x.end>i+1&&!rows.slice(i,x.end).some(xs=>xs.some(c=>c.figure||c.claims?.length)));
-            return plain.length||combinations[i].length?[...row,...combinations[i],...plain]:row;
+            const plain=runs[i].filter(x=>!rows.slice(i,x.end).some(xs=>xs.some(c=>c.figure||c.claims?.length)));
+            return [...treatments[i],...plain,...row,...combinations[i]];
           }));
         };
         if(!original.sectionIndex||variant(s)!=="E")
@@ -2927,13 +2953,16 @@ export async function paginate(
       // request. It uses native list/table splitting, real headers, bitmap
       // sizes and the actual FigureBook. A protected region is not reopened.
       const trialStart=pages.length;
-      const canReopen=assessment?.realize&&paths50.some(x=>!x.html)&&ledger52.some(r=>r.probes+(r.nativeTrials??0)>r.rejected)&&
-        !rollbackFences.size&&!pref?.pinned&&!pref?.alternate&&!Object.keys(pref?.approved??{}).length;
+      const canReopen=assessment?.realize&&(assessment.measuredOnly||paths50.some(x=>!x.html))&&
+        ledger52.some(r=>r.probes+(r.nativeTrials??0)>r.rejected)&&
+        (assessment.measuredOnly||!rollbackFences.size)&&!pref?.pinned&&!pref?.alternate;
       const nativeTrial=canReopen?journal(0,full50.blocks.length):undefined;
+      let measuredSource=false;
       const priceNative=()=>{
+        if(measuredSource)return;
         if(!nativeTrial||!assessment?.realize)return;
         const printed=pages.slice(trialStart);
-        if(printed.some(p=>!p.slideReview||p.slideReview.status==="protected")){
+        if(printed.some(p=>!p.slideReview||!assessment.measuredOnly&&p.slideReview.status==="protected")){
           assessment.realize([],nativeTrial.prior);return;
         }
         const runs:Parameters<NonNullable<ReviewSearch["realize"]>>[0]=[];
@@ -2941,8 +2970,30 @@ export async function paginate(
         // outside its owner's interval is still open. It is never credited
         // as an independent sheet in this comparison.
         let start=0;
+        if(assessment.measuredOnly){
+          measuredSource=true;
+          // Only overlapping fragments are indivisible. Their internal
+          // page ends still count, but are not alternate entry points.
+          for(let k=0;k<printed.length;){
+            const first=k,lo=printed[k].slideReview!.first;
+            let end=printed[k++].slideReview!.end;
+            while(k<printed.length&&printed[k].slideReview!.first<end)
+              end=Math.max(end,printed[k++].slideReview!.end);
+            const pieces=printed.slice(first,k),sheets=pieces.map(p=>({foot:p.direction52,verdict:p.slideReview!}));
+            const locked=sheets.some(x=>x.verdict.status==="protected");
+            const invalid=sheets.some(x=>x.verdict.status==="violation");
+            const uncertain=sheets.some(x=>x.verdict.status==="unknown");
+            runs.push({start:lo,end,sheets,pageEnds:sheets.map(x=>x.verdict.end),
+              continuation:JSON.stringify([end,sheets.at(-1)?.foot,sheets.at(-1)?.verdict.slices]),
+              focusLoss:pieces.reduce((n,p)=>n+(paintedFocus.get(p)??0),0),
+              verdict:{status:locked?"protected":invalid?"violation":uncertain?"unknown":"pass",
+                risk:sheets.reduce((n,x)=>n+x.verdict.risk,0),
+                reasons:[...new Set(sheets.flatMap(x=>x.verdict.reasons))],
+                satisfied:sheets.length===1?sheets[0].verdict.satisfied:[]}});
+          }
+        }
         const consumed=[...selected50.values()].sort((a,b)=>a.start-b.start);
-        for(const next of [...consumed,{start:full50.blocks.length,end:full50.blocks.length}]){
+        if(!assessment.measuredOnly)for(const next of [...consumed,{start:full50.blocks.length,end:full50.blocks.length}]){
           const end=next.start;
           if(end>start){
             const pagesInRun=printed.filter(p=>p.slideReview!.end>start&&p.slideReview!.first<end);
@@ -3492,7 +3543,7 @@ export async function paginate(
         }
         if (paragraph(b)) {
           if (
-            canSize && !b.superseded &&
+            canSize && !editorial && !b.superseded &&
             g.blocks.length === 1 &&
             s.tier3BodyPolishing &&
             !infer(b) &&

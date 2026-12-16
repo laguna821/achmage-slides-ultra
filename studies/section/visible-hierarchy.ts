@@ -81,7 +81,7 @@ const dominates=(a:Row,b:Row)=>a.size>=1.45*b.size||(a.size>=1.1*b.size&&a.weigh
 const aligned=(a:Row,b:Row)=>a.box.y<b.box.y&&
   (Math.abs(a.box.x-b.box.x)<=Math.max(a.size,b.size)||Math.min(right(a.box),right(b.box))>Math.max(a.box.x,b.box.x));
 
-export function checkHierarchy(tree:TaskTree,v:VisibleStructure):{violations:string[];unknown:string[];risk:number}{
+export function checkHierarchy(tree:TaskTree,v:VisibleStructure):{violations:string[];unknown:string[];risk:number;satisfied?:string[]}{
   const {rows,locate}=observe(v);
   const violations=new Set<string>(),unknown=new Set<string>();
   let risk=0;
@@ -251,5 +251,11 @@ export function checkHierarchy(tree:TaskTree,v:VisibleStructure):{violations:str
   }
   if(rows.some(row=>!used.has(row)&&locate(row.name).some(hit=>hit.some(other=>used.has(other)))))
     unknown.add("hierarchy-ambiguous");
-  return result();
+  const evidence=result();
+  // A successful page does not witness obligations outside its observed
+  // rows. Require each named occurrence and its resolved local ownership.
+  const satisfied=(tree.scope?.obligations??[]).filter(o=>o.required.length>0&&
+    o.required.every(k=>witnesses.has(k)&&
+      (!relations.has(k)||relations.get(k)?.status==="resolved"))).map(o=>o.id);
+  return {...evidence,...(tree.scope?.obligations.length?{satisfied:violations.size||unknown.size?[]:satisfied}:{})};
 }

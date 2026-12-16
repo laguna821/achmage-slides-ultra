@@ -55,16 +55,21 @@ async function run(){
  if(process.env.ASU_LOCAL_ONLY!=="1"||!process.env.ASU_LOCAL_VAULT||process.env.DEBUG||process.env.PWDEBUG)throw Error();
  const sources=process.env.ASU_BASELINES?JSON.parse(process.env.ASU_BASELINES):[];
  if(sources.length&&![1,2,3,4].includes(sources.length))throw Error();
- const editions=[...sources.map((root,i)=>({version:sources.length===1?"P-058":["5.1.0","P-056","P-057","P-058"][i],src:resolve(root,"src")})),{version:"P-059",src:resolve("src")}];
+ const editorial=process.argv.includes("--editorial");
+ if(editorial&&sources.length!==2)throw Error();
+ const editions=editorial?[{version:"5.1.0",src:resolve(sources[0],"src")},{version:"P-059",src:resolve(sources[1],"src")},{version:"P-060",src:resolve("src")}]:[...sources.map((root,i)=>({version:sources.length===1?"P-058":["5.1.0","P-056","P-057","P-058"][i],src:resolve(root,"src")})),{version:"P-059",src:resolve("src")}];
  const library=localLibrary();
  const records=[...library.selected.dev,...library.selected.blind];
  if(records.length!==480){emit({incomplete:true,phase:"sampling",count:records.length});process.exitCode=1;return}
- const before=[];
+ const densities=editorial?["dense","adaptive","sparse"]:["dense"];
+ const compared=new Map(densities.map(d=>[d,[]]));
  for(const {version,src} of editions){
  const engine=await compile(src,true);
  stage="offline-sentinel";
  const schema=await verify(engine);
  if(!fields.every(k=>schema.includes(k)))throw Error();
+ await Promise.all(densities.map(async density=>{
+ const before=compared.get(density);
  const observations=[];
  const deltas=before.map(b=>({version:b.version,paired:0,morePages:0,fewerPages:0,samePages:0,moreThin:0,moreRepeated:0,fewerPairs:0,newLoss:0,addedPages:0,savedPages:0,netPages:0,unknownAdded:0,independentCutsBefore:0,independentCutsAfter:0,commonWindows:0,eligibleCutsBefore:0,eligibleCutsAfter:0}));
  const stats=Object.fromEntries(fields.map(k=>[k,0]));
@@ -79,7 +84,7 @@ async function run(){
    }
    stage="observe";
    try{
-    const output=await host.page.evaluate(observe,{...library.input(rec),theme:"signature",density:"dense",compareWindows:true});
+    const output=await host.page.evaluate(observe,{...library.input(rec),theme:"signature",density,compareWindows:true});
     if(!fields.every(k=>Number.isSafeInteger(output[k])&&output[k]>=0))throw Error();
     for(const k of fields)stats[k]=k.startsWith("max")?Math.max(output[k],stats[k]):stats[k]+output[k];
     output.intervals=await host.page.evaluate(()=>{const a=window.__intervals;delete window.__intervals;return a});
@@ -91,7 +96,7 @@ async function run(){
       const delta=output.pages-prior.pages;
       d.addedPages+=Math.max(0,delta);d.savedPages+=Math.max(0,-delta);d.netPages+=delta;
       const seen=d.eligibleCutsAfter+d.independentCutsAfter;
-      if(b.version==="P-058")pairedWindows(prior.intervals,output.intervals,d);
+      if(b.version===(editorial?"P-059":"P-058"))pairedWindows(prior.intervals,output.intervals,d);
       // Count only positive changes supported in this same document.
       d.unknownAdded+=Math.max(0,delta-(d.eligibleCutsAfter+d.independentCutsAfter-seen));
       d[output.pages===prior.pages?"samePages":output.pages>prior.pages?"morePages":"fewerPages"]++;
@@ -102,7 +107,7 @@ async function run(){
     }
    }catch{errors++}
    if(host.errors.length||host.requests.length||stats.networkRefs||stats.blockedStorage){stage="privacy-boundary";throw Error()}
-   if((i+1)%60===0)emit({version,completed:i+1,errors,pages:stats.pages});
+   if((i+1)%60===0)emit({version,density,completed:i+1,errors,pages:stats.pages});
   }
  }finally{if(host)await host.browser.close()}
  const times=observations.filter(Boolean).map(v=>v.ms).sort((a,b)=>a-b);
@@ -117,10 +122,11 @@ async function run(){
    stats.pages<baseline.pages&&stats.thinPages<baseline.thinPages&&stats.thinBody<baseline.thinBody&&
    stats.reviewViolation<=baseline.reviewViolation&&stats.reviewUnknown<=baseline.reviewUnknown&&
    pair.commonWindows>0&&pair.eligibleCutsAfter<pair.eligibleCutsBefore&&!pair.newLoss;
- const complete=pass&&(version!=="P-059"||reviews===stats.pages&&improved&&!stats.reviewViolation&&!stats.reviewUnknown);
- emit({version,engineSha:engine.bundleSha,stylesSha:engine.stylesSha,mode:"combined",selection:"180+300 current local sample",integrity:pass,complete,improved,timeMs,errors,stats,deltas});
+ const complete=pass&&(editorial||version!=="P-059"||reviews===stats.pages&&improved&&!stats.reviewViolation&&!stats.reviewUnknown);
+ emit({version,density,engineSha:engine.bundleSha,stylesSha:engine.stylesSha,mode:"combined",selection:"180+300 current local sample",integrity:pass,complete:editorial?undefined:complete,improved:editorial?undefined:improved,timeMs,errors,stats,deltas});
  before.push({version,observations,stats});
  if(!complete)process.exitCode=1;
+ }));
  }
 }
 run().catch(fatal);

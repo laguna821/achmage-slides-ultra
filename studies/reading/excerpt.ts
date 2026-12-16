@@ -82,7 +82,7 @@ import type {Group} from "../../src/v2/source";
 // This component owns the source itself. It participates in the same
 // pagination as its paragraph. A label edit can only add a caption, never
 // overwrite a number, a qualifier or a user's original sentence.
-export async function panels(g:Group,book:FigureBook,eligible:(b:Block)=>boolean){
+export async function panels(g:Group,book:FigureBook,eligible:(b:Block)=>boolean,editedOnly=false){
  const ids=new Map<string,EditorEntry>();
  const reset:(()=>void)[]=[];
  if(!book.anchor||!g.lineage||!g.localSource)return;
@@ -96,6 +96,7 @@ export async function panels(g:Group,book:FigureBook,eligible:(b:Block)=>boolean
    const staged=book.trial();
    const entry=await staged.add({family:"bar",values:[],labels:f.labels,assertion:"paired-copy:"+address+":"+i},
      g.heading,previous,-1);
+   if(editedOnly&&!Object.keys(book.options(entry.key)).length)continue;
    if(entry.custom||entry.current.labels.length!==2)continue;
    const key=entry.key;
    const edited=entry.current.labels.some((v,j)=>v!==f.labels[j]);

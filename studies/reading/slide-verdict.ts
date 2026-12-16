@@ -200,11 +200,12 @@ export function slideVerdict(intent:SlideIntent,visible:VisibleStructure):SlideV
       repair=action;
     }
   }
+  let witnessed:string[]=[];
   function result():SlideVerdict {
     const risk=issues.size+Math.min(9,metrics.supportRisk)+(status==="violation"?100:status==="unknown"?10:0);
     const obligations=intent.hierarchy?.scope?.obligations;
     return {status,reasons:Array.from(issues),risk,repair,metrics,
-      ...(obligations?.length?{satisfied:status==="pass"?obligations.map(o=>o.id):[]}:{})};
+      ...(obligations?.length?{satisfied:status==="pass"?witnessed:[]}:{})};
   }
   if(intent.status!=="resolved"){
     if(intent.status==="protected")flag("protected-source","preserve","protected");
@@ -221,6 +222,7 @@ export function slideVerdict(intent:SlideIntent,visible:VisibleStructure):SlideV
   }
   if(intent.hierarchy){
     const h=checkHierarchy(intent.hierarchy,visible);
+    witnessed=h.satisfied??[];
     for(const code of h.violations)flag(code,"placement","violation");
     for(const code of h.unknown)flag(code,"placement");
     metrics.supportRisk+=h.risk;

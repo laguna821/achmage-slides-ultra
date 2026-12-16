@@ -1,3 +1,4 @@
+import {focusLoss} from "./editorial";
 import {preferLedger} from "./sourcegrid";
 import {reserveProbes} from "./reserve";
 import {footprint,readPath,type RoutePolicy,type RouteSummary} from "./spread";
@@ -13,7 +14,7 @@ const distinct=(a:Choice[],key:(x:Choice)=>string|number)=>{
 };
 // The opportunity budget belongs to the start position. A large family of
 // point sizes must never crowd all other boundaries out of the search.
-export function selection(input:Choice[],rows?:Choice[][],semantic=false){
+export function selection(input:Choice[],rows?:Choice[][],semantic=false,limit=64){
   const ranked = distinct(input.slice().sort(priority),x=>x.end+"|"+(semantic?x.intent?.key??"":"")+"|"+x.html);
   const purposes=semantic?distinct(ranked.filter(x=>x.intent),x=>x.intent!.key):[];
   const complete=semantic?ranked.filter(c=>c.intent?.hierarchy?.status==="resolved"&&c.shape.startsWith("s51-tree-")):[];
@@ -31,9 +32,12 @@ export function selection(input:Choice[],rows?:Choice[][],semantic=false){
   // size of a template. Native trials use the same slots as custom pages.
   const ranges=semantic?distinct(ranked,x=>JSON.stringify([x.end,x.intent?.hierarchy?.scope?.obligations?.map(o=>o.id)])):[];
   const native=ranked.filter(c=>c.shape==="native-source").slice(0,2);
-  const bounded=[...new Set([...families,...rights,...protectedChoices,...ranges,...native,...whole,...purposes,...distinct(ranked,x=>x.end),...distinct(ranked,x=>x.shape),...ranked])].slice(0,64).sort(priority);
+  const inPlace=semantic?ranked.filter(x=>x.shape.startsWith("editorial-")):[];
+  const keyRanges=distinct([...inPlace,...native,...ranges],x=>x.end);
+  const prioritySeats=[...inPlace.slice(0,1),...native.slice(0,1),...keyRanges.slice(0,3),...inPlace.slice(1,3)];
+  const bounded=[...new Set([...prioritySeats,...families,...rights,...protectedChoices,...ranges,...native,...whole,...purposes,...distinct(ranked,x=>x.end),...distinct(ranked,x=>x.shape),...ranked])].slice(0,limit).sort(priority);
   const bonded=semantic?distinct(bounded.filter(c=>c.shape.startsWith("s51-message")),c=>c.shape).slice(0,2):[];
-  const representatives=[...families,...rights,...protectedChoices,...ranges.slice(0,3),...native.slice(0,1),...floors,...bonded];
+  const representatives=[...prioritySeats,...families,...rights,...protectedChoices,...ranges.slice(0,3),...native.slice(0,1),...floors,...bonded];
   const probes=[...new Set([...representatives,
     ...purposes.filter(c=>bounded.includes(c)).slice(0,3),
     ...(rows?reserveProbes(bounded,rows):[]), ...bounded.slice(0,2), ...distinct(bounded,c=>c.end).slice(0,3),
@@ -78,22 +82,23 @@ export async function stageTask<T>(first:Edge,selected:Map<number,Edge>,keep:Rea
 }
 
 export type SurfaceCost={states?:number;nativeTrials?:number;resumes?:number;unmeasured?:number;route?:RouteSummary;excluded?:Record<string,number>;generated:number;shortlist:number;probes:number;rejected:number;carry:number;final:number;committed:number};
-export type ReviewSearch=Pick<RoutePolicy,'obligations'|'fences'>&{
+export type ReviewSearch=Pick<RoutePolicy,'obligations'|'fences'|'measuredOnly'>&{
   assess:(choice:Choice,area:HTMLElement)=>NonNullable<Edge["verdict"]>;
   keep:Set<number>;
   realize?:(runs:(Pick<Edge,"start"|"end"|"pageEnds"|"verdict"|"continuation">&{
-    sheets?:{foot?:string;verdict:NonNullable<Edge["verdict"]>}[]
+    focusLoss?:number;sheets?:{foot?:string;verdict:NonNullable<Edge["verdict"]>}[]
   })[],prior:string[])=>Edge[];
   reject?:(failed:Edge,prior:string[],restart?:number)=>Edge[];
 };
 export function allocate(rows:Choice[][],history:string[],probe:(html:string,start:number)=>number|undefined,
   breaks:number[],coupled:number[],area:HTMLElement,density:string,receipts:SurfaceCost[]=[],semantic=false,ledger?:import("./intent").ReadingLedger,review?:ReviewSearch){
   const graph=rows.map((row,i)=>{
-    const {probes,considered,bounded}=selection(row,density==="dense"?rows:undefined,semantic);
+    const {probes,considered,bounded}=selection(row,density==="dense"?rows:undefined,semantic,review?.measuredOnly?63:64);
     const options:(Edge & {foot?:string;aligned?:boolean})[]=[];
     const receipt:SurfaceCost={generated:row.length,shortlist:considered,probes:0,rejected:0,carry:0,final:0,committed:0};
     receipts[i]=receipt;
-    for(const c of density==="dense"?feedback(probes,bounded,()=>options.length):probes){
+    // The last slot belongs to the real native layout and its continuation sheets.
+    for(const c of review?.measuredOnly?probes.slice(0,7):density==="dense"?feedback(probes,bounded,()=>options.length):probes){
       if(c.shape==="native-source")receipt.nativeTrials=(receipt.nativeTrials??0)+1;
       else receipt.probes++;
       ledger?.count(c,"probed");
@@ -107,19 +112,19 @@ export function allocate(rows:Choice[][],history:string[],probe:(html:string,sta
       }
       ledger?.count(c,"fit");
       const desired=density==="dense"?.53:density==="sparse"?.19:.38;
-      const voidCost=Math.round(145*Math.max(0,desired-fill));
+      const voidCost=c.shape==="editorial-turn"?0:Math.round(145*Math.max(0,desired-fill));
       const boundary=(coupled.includes(c.end)?86:0)-(breaks.includes(c.end)?8:0);
       const emphasis=density==="sparse"&&c.end-i>3?16*(c.end-i-3):0;
       const cost=139+live.cost+c.cost+boundary+voidCost+emphasis-Math.min(c.benefit,138);
       const aligned=c.shape.startsWith("record")||c.shape.startsWith("registry")||c.shape==="table";
       options.push({...c,cost,measured:probes.length,considered,foot:footprint(area,!!review),aligned,
-        ...(review?{verdict,pageEnds:[c.end]}:{})});
+        ...(review?{verdict,pageEnds:[c.end],focusLoss:c.intent?focusLoss(c.intent,area):0}:{})});
     }
     const tested=receipt.probes+(receipt.nativeTrials??0);
     receipt.rejected=tested-options.length;
-    receipt.unmeasured=Math.max(0,considered-tested);
+    receipt.unmeasured=Math.max(0,row.length-tested);
     for(const edge of options)edge.measured=tested;
-    options.push({start:i,end:i+1,shape:"",cost:options.some(x=>x.figure)?215:options.length?112:0,
+    if(!review?.measuredOnly)options.push({start:i,end:i+1,shape:"",cost:options.some(x=>x.figure)?215:options.length?112:0,
       ...(review?{verdict:{status:"unknown" as const,risk:0,reasons:["native-pending"]}}:{})});
     return preferLedger(options);
   });
@@ -134,10 +139,10 @@ export function allocate(rows:Choice[][],history:string[],probe:(html:string,sta
     const options=restart&&complete?graph.map((r,i)=>i<restart?[fixed.get(i)].filter((e):e is Edge=>!!e):r):graph;
     const path=readPath(options,complete?history:prior,complete?0:restart,{
       ...(restart&&complete?{resume:{at:restart,prior}}:{}),
-      compact:review?.obligations!==undefined&&density!=="sparse",
+      measuredOnly:review?.measuredOnly,compact:!!review?.measuredOnly||review?.obligations!==undefined&&density!=="sparse",
       keep:review?.keep,obligations:review?.obligations,fences:review?.fences,
       requireReceipt:!!review?.obligations?.length,
-      summary:r=>{const row=receipts[restart];if(row){row.route=incomplete?{...r,exact:false}:r;row.states=Math.max(row.states??0,r.states)}}
+      summary:r=>{const row=receipts[restart];if(row){row.route=incomplete||receipts.some(c=>c.unmeasured)?{...r,exact:false}:r;row.states=Math.max(row.states??0,r.states)}}
     });
     if(path.length)active=path;
     return path.filter(e=>e.start>=restart);
@@ -146,6 +151,27 @@ export function allocate(rows:Choice[][],history:string[],probe:(html:string,sta
   // on replay. Replace only a reservation that was actually consumed.
   // Neither unmeasured alternatives nor stale receipts are promoted.
   if(review)review.realize=(runs,prior)=>{
+    if(review.measuredOnly){
+      // An overlapping native slice is indivisible. No unobserved original
+      // can advance the search or take credit for a hypothetical page.
+      for(const run of runs){
+        const {start,end,pageEnds,verdict}=run;
+        if(!verdict||!Number.isInteger(start)||start<0||end<=start||end>graph.length||
+          !pageEnds?.length||pageEnds.at(-1)!==end||
+          pageEnds.some((v,i)=>!Number.isInteger(v)||v<=start||v>end||i>0&&v<pageEnds[i-1])||
+          [...review.fences??[]].some(k=>k>start&&k<end))continue;
+        const r=receipts[start];
+        if(r.probes+(r.nativeTrials??0)>=8||r.shortlist>=64){incomplete=true;continue}
+        r.generated++;
+        r.shortlist++;
+        r.nativeTrials=(r.nativeTrials??0)+1;
+        if(verdict.status==="violation"){r.rejected++;continue}
+        const measured={start,end,shape:"native-measured",cost:139*pageEnds.length,
+          continuation:run.continuation,foot:run.sheets?.at(-1)?.foot,verdict,pageEnds,focusLoss:run.focusLoss??0};
+        graph[start].push(measured);
+      }
+      return route(prior);
+    }
     let changed=false;
     if(!runs.length){
       if(active.some(e=>!e.html)&&receipts[0]?.route)receipts[0].route.exact=false;
@@ -222,5 +248,7 @@ export function allocate(rows:Choice[][],history:string[],probe:(html:string,sta
     const r=receipts[restart];if(r)r.resumes=(r.resumes??0)+1;
     return route(prior,restart);
   };
-  return route(history);
+  // The first pass only prices the direct candidates. Commit no path
+  // until the source paginator has submitted its actual page ranges.
+  return review?.measuredOnly?[]:route(history);
 }

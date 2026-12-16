@@ -43,28 +43,28 @@ export function footprint(area:HTMLElement,semantic=false){
 
 // An index, repeated register or continuation of the same table needs
 // alignment. The transition is a bounded soft cost and never licenses a mark.
-export function matchCost(prior:string[],current:string,aligned:boolean){
- if(aligned||!current)return 0;
- if(prior.at(-1)===current)return prior.at(-2)===current?35:24;
+export function matchCost(_prior:string[],_current:string,_aligned:boolean){
+ // Repeated shapes are neutral. Source-aligned continuations are evaluated
+ // with their actual geometry, never by a history of template names.
  return 0;
 }
-type Profile=Edge & {foot?:string;aligned?:boolean};
+type Profile=Edge & {foot?:string;aligned?:boolean;focusLoss?:number};
 export type SourceDuty={id:string;start:number;end:number;required:readonly number[]};
 export type RouteSummary={pages:number;exact:boolean;states:number;transitions:number;split:number;unresolved:number};
 export type RoutePolicy={
   obligations?:readonly SourceDuty[]; fences?:ReadonlySet<number>; keep?:ReadonlySet<number>;
   resume?:{at:number;prior:string[]};
-  compact?:boolean; requireReceipt?:boolean; summary?:(result:RouteSummary)=>void;
+  measuredOnly?:boolean; compact?:boolean; requireReceipt?:boolean; summary?:(result:RouteSummary)=>void;
 };
 type Path<T>={
-  cost:number;broken:number;unresolved:number;pages:number;risk:number;last:string[];
+  cost:number;focusLoss:number;broken:number;unresolved:number;pages:number;risk:number;last:string[];
   split:string[];doubt:string[];anonymous:boolean;pending:boolean;deferred:number;generic:boolean;genericRisk:number;
   from?:Path<T>;edge?:T;
 };
 const cmp=(a:string,b:string)=>a===b?0:a<b?-1:1;
 function order<T>(a:Path<T>,b:Path<T>,compact?:boolean){
   return a.broken-b.broken||a.unresolved-b.unresolved||a.deferred-b.deferred||
-    a.risk-b.risk||((compact??a.unresolved>0)?a.pages-b.pages:0)||a.cost-b.cost;
+    a.risk-b.risk||a.focusLoss-b.focusLoss||((compact??a.unresolved>0)?a.pages-b.pages:0)||a.cost-b.cost;
 }
 
 // An obligation is specified by source occurrences. A projection can contain
@@ -95,13 +95,14 @@ export function readPath<T extends Profile>(lines:T[][],prior:string[],start=0,p
  const {gaps,byId,nextFence}=indexDuties(lines.length,policy);
  const compact=policy.compact;
  const paths=Array.from({length:lines.length+1},()=>new Map<string,Path<T>>());
- paths[start].set("",{cost:0,broken:0,unresolved:0,pages:0,risk:0,last:prior.slice(-2),
+ paths[start].set("",{cost:0,focusLoss:0,broken:0,unresolved:0,pages:0,risk:0,last:prior.slice(-2),
    split:[],doubt:[],anonymous:false,pending:false,deferred:0,generic:false,genericRisk:0});
  let states=1,transitions=0;
  for(let i=start;i<lines.length;i++){
    if(!paths[i].size)continue;
    states=Math.max(states,paths[i].size);
    const ordered=lines[i].filter(e=>e.start===i&&Number.isInteger(e.end)&&e.end>i&&
+     (!policy.measuredOnly||e.verdict?.reasons?.[0]!=="native-pending")&&
      e.end<=nextFence[i]&&Number.isFinite(e.cost)&&e.verdict?.status!=="violation")
      .sort((a,b)=>a.cost-b.cost||b.end-a.end||cmp(a.shape,b.shape)||cmp(a.foot??"",b.foot??"")||
        cmp(a.intent?.key??"",b.intent?.key??"")||cmp(a.html??"",b.html??""));
@@ -141,10 +142,8 @@ export function readPath<T extends Profile>(lines:T[][],prior:string[],start=0,p
        const opened=split.size-p.split.length,missing=doubt.size-p.doubt.length;
        // At the end of a run only unfinished dependencies affect a suffix.
        const open=(s:Set<string>)=>[...s].filter(id=>byId.get(id)!.end>e.end).sort();
-       const priorIntent=p.edge?.intent;
-       const repeated=!!priorIntent&&!!e.intent&&priorIntent.purpose===e.intent.purpose&&
-         priorIntent.primary.length>0&&priorIntent.primary.every(t=>e.intent!.primary.includes(t));
        const candidate:Path<T>={
+         focusLoss:p.focusLoss+(e.focusLoss??0),
          from:p,last,edge:e,split:open(split),doubt:open(doubt),generic,pending,anonymous,
          genericRisk:generic?Math.max(mergeGeneric?p.genericRisk:0,review?.risk??0):0,
          broken:p.broken+opened+Number(!!e.breaksObligation&&!policy.keep),
@@ -153,7 +152,7 @@ export function readPath<T extends Profile>(lines:T[][],prior:string[],start=0,p
          pages:p.pages+ends.length-Number(joined),
          risk:p.risk+(pending?0:mergeGeneric?
            Math.max(0,(review?.risk??0)-p.genericRisk):review?.risk??0),
-         cost:p.cost+e.cost+matchCost(history,f,!!e.aligned)+(repeated&&!e.aligned?12:0)
+         cost:p.cost+e.cost
        };
        const key=JSON.stringify([last,e.intent?.purpose,e.intent?.key,candidate.split,candidate.doubt,
          pending,anonymous,generic,candidate.genericRisk,e.continuation]);
@@ -204,6 +203,15 @@ export function quotePanel(html:string,pic:string){
  return '<blockquote class="s52-witness"><div class="s52-statement">'+html.slice(12,-13)+'</div><div class="s52-exhibit">'+pic+'</div></blockquote>';
 }
 export const spreadStyle=`
+.sheet .asu-series{width:100%;font-size:var(--series-base);line-height:1.4}
+.sheet .asu-series>div:first-child{display:grid;grid-template-columns:repeat(var(--series-columns),minmax(0,1fr));gap:1.16em}
+.sheet .asu-series section{min-width:0;border-top:.12em solid var(--accent);padding-block:.62em}
+.sheet .asu-series section :is(h1,h2,h3,h4,h5,h6){font-size:1.24em;line-height:1.22;font-weight:760;margin:0 0 .58em;color:var(--key)}
+.sheet .asu-series section p{font-size:1em;line-height:1.42;word-break:keep-all;margin:0 0 .44em}
+.sheet .asu-series>.asu-focus{border-top:1px solid var(--border);padding-top:.81em;margin-top:.35em}
+.sheet .asu-series>.asu-focus p{font-weight:780;font-size:1.52em;color:var(--key);letter-spacing:-.03em;line-height:1.23;word-break:keep-all;margin:0}
+@media(max-width:840px){#stage.reading .sheet .asu-series>div:first-child{grid-template-columns:1fr}#stage.reading .sheet :is(.asu-series,.asu-editorial) p{font-size:1em!important}}
+
 .sheet :is(.s52-primary,.s52-support) .s51-card{justify-content:flex-start;padding:1em 1.03em;gap:.63em}
 .sheet :is(.s52-primary,.s52-support) .s51-card>div:only-child{margin-block:auto}
 .sheet .s52-primary .s51-card:first-child,.sheet .s52-support .s51-card:last-child{box-shadow:inset .20em 0 var(--accent);background:color-mix(in srgb,var(--paper) 97%,transparent)}

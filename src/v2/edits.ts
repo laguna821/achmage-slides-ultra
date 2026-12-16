@@ -45,6 +45,7 @@ export class FigureBook {
   anchor?: string;
   private occurrences = new Map<string, number>();
   constructor(private readonly saved: Record<string, FigurePatch>) {}
+  get hasSavedEdits() { return Object.keys(this.saved).length>0; }
   options(key: string) {
     return this.saved[key] ?? {};
   }
