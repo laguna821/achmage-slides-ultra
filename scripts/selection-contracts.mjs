@@ -22,8 +22,6 @@ export function contracts(bindings,dictionary) {
  });
 }
 
-// Slug-specific obligations summarize the pinned step notes. A recipe without
-// a native proof stays reference-only even when a similar chart is installed.
 const obligations={
  "ask-number-plan":"requested-total split-sum<=5 same-groups within-request-period funding-date planned-vs-actual",
  "before-after-process":"aligned-stages removed-steps post-total time-savings retained-work",

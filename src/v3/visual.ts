@@ -1,4 +1,4 @@
-import { facetSafe, type PairPlan, type TrendFocus } from "./selection";
+import { comparisonBarWidth, facetSafe, type PairPlan, type TrendFocus } from "./selection";
 import { escape } from "../v2/source";
 import { axisTicks, markLabel, represented, seriesMeasures, timeAxis } from "./domain";
 import {
@@ -303,7 +303,7 @@ export function paintChart(
         seg(offset+114,66,offset+114,402,line,1.5);
       for(const i of all){
         const cy=66+(i+.5)*336/n, h=Math.min(38,190/n);
-        const x=offset+114, w=num[column][i]/pair.maximum*176;
+        const x=offset+114, w=num[column][i]/pair.maximum*comparisonBarWidth;
         const strong=i===pair.row, shade=strong?(side?a:key):"var(--muted)";
         const text=(pos:number,s:string)=> {
           const node=txt(pos,cy+6,s,"end",18,strong?ink:"var(--muted)");

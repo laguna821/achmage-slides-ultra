@@ -80,7 +80,11 @@ async function browserChecks(){
         return {storage:deck.layoutStats.storage,keys:deck.pageKeys,pages:deck.preview.pages.map(p=>{
           const doc=new DOMParser().parseFromString(p.html,"text/html");
           const f=p.selectionTrace?.find(x=>x.verified==="marks");
-          return {review:p.slideReview,focus:f?.focus,recipe:f?.recipe,panels:doc.querySelectorAll("[data-series-panel]").length,
+          const strokes=Array.from(doc.querySelectorAll("[data-series-panel]"),panel=>({
+            label:panel.querySelector("text")?.textContent,
+            widths:Array.from(panel.querySelectorAll("path[data-trace-start]"),el=>Number(el.getAttribute("stroke-width"))),
+          }));
+          return {review:p.slideReview,focus:f?.focus,recipe:f?.recipe,panels:strokes.length,strokes,edited:!!doc.querySelector(".accented"),
             text:doc.querySelector(".area")?.textContent};
         })};
       };
@@ -90,6 +94,8 @@ async function browserChecks(){
       }
       const md="## 읽기 범위\n\n입력 원문을 보존한다.\n\n단, 긴급 접수 건은 제외한다.";
       const cold=await render(md),warm=await render(md),changed=await render(md,{tier3WashMode:"dark"});
+      const edited=await render(md,{slideEdits:{"Judgment.md":{[cold.keys[0]]:{0:{accent:true}}}}});
+      const restored=await render(md);
       const off=await render(md,{semanticSelection:"baseline"});
       const dual=await render("## Which category had the largest increase from before to after?\n\n"+pair);
       const conflicts=[];
@@ -104,7 +110,14 @@ async function browserChecks(){
       const paint=await render(md,{...a,tier3WashOpacity:17});
       const fontControl=await render(md,{...a,tier3WashOpacity:17});
       const font=await render(md,{fontChoice:"google",tier3WashOpacity:17});
-      return {results,cold,warm,changed,off,dual,conflicts,tied,paint,font,paintControl,fontControl,scoped};
+      const region=await render("## 마지막 달에 감소한 지역은 어디인가?\n\n"+grid.replace("항목","지역"));
+      const pairedProof=await render("## 심사 대기 시간\n\n시범사업 1차 접수의 총 처리 기간 10일 중 심사 대기는 7일이었다.\n\n| 단계 | 소요 기간 |\n| --- | ---: |\n| 접수 | 1일 |\n| 심사 대기 | 7일 |\n| 통보 | 2일 |\n\n단, 긴급 접수 건은 제외했다.");
+      const firstSections="## 배경\n\n설명.\n\n## 승인\n\n근거를 점검해야 한다.";
+      await render(firstSections);
+      const shifted=firstSections.replace("설명.","처음 문단의 길이를 바꾼다.");
+      const resumed=await render(shifted);
+      const fresh=await render(shifted,{cacheLayouts:false});
+      return {results,cold,warm,changed,off,dual,conflicts,tied,paint,font,paintControl,fontControl,scoped,edited,restored,region,pairedProof,resumed,fresh};
     },{grid,pair:table(["Name","Before","After"],[["North","50","57"],["Central","65","93"],["South","80","73"]])});
     fs.writeFileSync(path.join(out,"page-reviews.json"),JSON.stringify(snapshot,null,2));
     check("a real composed page carries its independent final verdict",()=>{
@@ -115,7 +128,11 @@ async function browserChecks(){
     });
     check("real chart emphasis covers exactly the requested answer set",()=>{
       assert.deepEqual(snapshot.results.map(x=>x.pages.find(p=>p.panels)?.focus?.count),[0,1,2]);
-      assert(snapshot.results.every(x=>x.pages.every(p=>!p.recipe)));
+      assert(snapshot.results.every(x=>x.pages.every(p=>!p.recipe&&p.review?.status==="pass")));
+      const observed=d=>d.pages.flatMap(p=>p.strokes).filter(s=>s.widths.some(w=>w>4))
+        .map(s=>[s.label,s.widths.map(w=>Number(w>4))]);
+      assert.deepEqual(snapshot.results.map(observed),[[],[["부산",[1,1]]],[["부산",[0,1]],["대전",[0,1]]]]);
+      assert.deepEqual(observed(snapshot.region),observed(snapshot.results[2]));
     });
     check("different actions must separate and a qualification must stay with its claim",()=>{
       assert.deepEqual(snapshot.conflicts.map(d=>d.pages.length),[2,2]);
@@ -129,6 +146,17 @@ async function browserChecks(){
     });
     check("an approved pair is visible at the final width with a measured scale",()=>{
       assert(snapshot.dual.pages.some(p=>p.recipe==="before-after-two-up"&&p.review?.status==="pass"));
+    });
+    check("manual edits refresh their own evidence and leave the cached source intact",()=>{
+      assert(snapshot.edited.pages[0].edited);
+      assert.equal(snapshot.edited.pages[0].review?.status,"protected");
+      assert.deepEqual(snapshot.restored.pages,snapshot.cold.pages);
+      assert.deepEqual(snapshot.resumed.pages,snapshot.fresh.pages);
+    });
+    check("a caption, original table and essential qualification share a measured page",()=>{
+      const pages=snapshot.pairedProof.pages;
+      assert.equal(pages.length,1);assert.equal(pages[0].review.status,"pass");
+      assert(pages[0].text.includes("7일")&&pages[0].text.includes("제외했다"));
     });
     check("cache reuses matching evidence and invalidates changed paint",()=>{
       assert.equal(snapshot.warm.storage,"hit");

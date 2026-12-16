@@ -11,7 +11,6 @@ export interface SlideVerdict {
   metrics:{texts:number;marks:number;images:number;matched:number;supportRisk?:number};
 }
 
-// A short label or a standalone number must not match the inside of a word or value.
 function locate(items:VisibleText[]){
   const labels=items.map(item=>({item,name:visibleName(item.text)}));
   const flows=new Map<number,VisibleText[]>();
@@ -72,7 +71,6 @@ function association(v:VisibleStructure,anchor:VisibleText,note:VisibleText){
   if(!shared&&distance>6*em)return "weak-association";
 }
 
-// Conflict between cues remains inconclusive. It must not become a fabricated winner.
 const medium=(t:VisibleText)=>t.kind==="heading"?"text":t.kind;
 function compare(a:VisibleText,b:VisibleText){
   const stronger=(x:VisibleText,y:VisibleText)=>x.size>=y.size*1.35||

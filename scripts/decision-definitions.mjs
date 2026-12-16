@@ -446,8 +446,6 @@ export function defineRules(edges,hash){
  });
 }
 
-// Only producers which have an observation path may be advertised. Everything
-// else remains inspectable and evaluates to unknown in automatic selection.
 export function factProducers(rules){
  const producers=new Map();
  const bind=(phase,names)=>{

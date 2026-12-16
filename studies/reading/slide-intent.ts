@@ -12,7 +12,6 @@ const up = /증가|상승|상향|늘어|늘었|오르|올랐|오른|\b(?:increas
 const pair = /(?:두|2)\s*(?:개\s*)?(?:구간|기간|차례|번)(?:에서|에|에[서]?도)?\s*(?:모두|다|연속)|\b(?:both|two consecutive)\s+(?:time\s+)?(?:intervals|periods|steps|months|quarters|years)\b/iu;
 const every = /(?:각|매|모든|전)\s*(?:구간|기간|달|월|년|분기|시점)|구간마다|매번|줄곧|꾸준히|계속해서|\b(?:(?:each|every|all)\s+(?:time\s+)?(?:interval|period|step|month|quarter|year)s?|consistently|throughout)\b/iu;
 const latest = /(?:마지막|최종|최근|직전)\s*(?:한\s*)?(?:달|월|구간|기간|분기|해|연도|시점)|\b(?:last|final|latest|most recent)\s+(?:time\s+)?(?:month|interval|period|step|quarter|year)\b/iu;
-// A direction and a window do not license a threshold, a counterfactual or an extremum.
 const extraOperation = /않|아닌|아니|없|제외|이상|이하|미만|초과|가장|최대|최소|예상|추정|전망|가능|경우|조건|한정|[“”「」"<>≤≥%]|[0-9]|\b(?:if|unless|except|excluding|only|adjusted|may|might|could|would|can|will|predicted|forecast|not|no|never|neither|without|most|least|steepest|largest|greatest|fastest|smallest|more|less|than|percent|or|either)\b|n['’]t\b/iu;
 const normalized = (s:string)=>s.normalize("NFKC").trim().replace(/\s+/gu," ").toLowerCase();
 
@@ -126,8 +125,6 @@ export interface SlideIntent {
   task?:TableTask;
 }
 
-// Visible fragments stay in memory. Only the opaque source key and diagnostic codes
-// may be copied to a selection trace.
 function fingerprint(text:string){
   let a=2166136261,b=5381;
   for(let i=0;i<text.length;i++){
@@ -156,8 +153,6 @@ function quantity(text:string){
   return {value,unit:m[2]??""};
 }
 
-// Accept a rectangular time domain or a literal before/after pair, never infer
-// time from row order or treat another numeric column as a series identifier.
 function readGrid(head:string[],rows:string[][]):TrendGrid|PairedGrid|undefined {
   if(head.length<3||!head.every(Boolean)||!distinct(head)||!rows.length||
      rows.some(r=>r.length!==head.length||!r.every(Boolean)))return;

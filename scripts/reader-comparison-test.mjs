@@ -1,4 +1,3 @@
-// Run with node scripts/reader-comparison-test.mjs. No user data, browser, or files.
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import {join} from "node:path";
@@ -100,8 +99,6 @@ for (const count of positions.values()) assert([7, 8].includes(count));
 for (const [i, id] of ids.entries()) for (const build of [0, 1, 2])
   assert.equal(counts.get(id + ":" + build), i < 5 ? 3 : i < 8 ? 5 : 15);
 
-// Exercise the exported script with a clock and the minimum DOM it uses. No
-// disk writes, real participants or network. Even mock responses stay in RAM.
 async function exercise(packet, automated) {
   const html = files.get("participants/" + packet.code + "/index.html");
   const ui = Object.fromEntries([...html.matchAll(/id="(\w+)"/g)].map(([, id]) => [id, {

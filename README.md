@@ -1,5 +1,9 @@
 # Achmage Slides Ultra 1920
 
+> **Development branch · P-057.** This branch contains a local preview of the 6.0 semantic engine. The installation and release instructions below describe 5.1.0. In automatic semantic composition, the rules and combined modes keep source media requests offline. Chart questions are read from the local passage. Eligible evidence and limitations are checked again at the final slide size. Ambiguous material stays in its source form when no safe representation is available. Manual changes remain protected. Read [the implementation record](docs/execution/E-057.md) for observed limits and outstanding reader validation.
+>
+> **개발 브랜치 안내**　아래 설치 지침은 5.1.0 공개판에 해당합니다. P-057은 원문의 질문·근거·예외를 함께 판독하고, 실제 화면의 강조와 배치가 맞는지 다시 확인합니다. 규칙·통합 모드에서는 원문에 있는 외부 이미지와 영상 표지를 자동으로 내려받지 않습니다. 사용자가 편집한 장표는 보호하며, 판단 근거가 부족하면 미확정으로 남깁니다. 실제 독자의 첫 요지와 정독 효과는 아직 검증 중입니다.
+
 **5.1.0** · [Install or update](#install-or-update) · [Release notes · 한국어 안내](docs/release/5.1.0.md) · [Document composition](studies/section) · [Chart selection](src/v3/panels.ts) · [Research](docs/research/REGISTER.md)
 
 **Document · 5.1** measures related sections together and checks chart values against their source. Choose **Blocks · 5.0** under **Composition scope** for earlier decks. Check the recovery list after updating if you saved manual edits.

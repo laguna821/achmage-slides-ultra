@@ -71,7 +71,6 @@ export function allocate(rows:Choice[][],history:string[],probe:(html:string,sta
     return preferLedger(options);
   });
   if(review)review.reject=(failed,prior)=>{
-    // Remaining measured edges keep their original source coordinates and probe budget.
     const row=graph[failed.start],index=row.indexOf(failed);
     if(index<0||!failed.html)return [];
     row.splice(index,1);

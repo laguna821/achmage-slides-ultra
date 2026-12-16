@@ -8,6 +8,7 @@ import { evaluate, readingIntent, profileFacts, route, type Check } from "./deci
 export type SelectionMode = "baseline" | "rules" | "forms" | "combined";
 export type TrendFocus = ReturnType<typeof trendFocus>;
 export type RecipeCheck = {id:string; status:"complete"|"partial"|"unsupported"; missing:string[]};
+export const comparisonBarWidth=176;
 export type PairPlan = {row:number;maximum:number};
 export type Option = VisualizationSpec & { facets?: boolean; pair?:PairPlan };
 export type Decision = {
@@ -87,9 +88,8 @@ function pairedPlan(p:DataProfile,heading:string):PairPlan|undefined {
   if(rows.some(row=>width(row[name])>100||width(row[before])>83||width(row[after])>83)||
     [before,after].some(col=>width(head[col])>248))return;
   const a=Math.max(...numbers[before]),b=Math.max(...numbers[after]),maximum=Math.max(a,b);
-  // Both sides must remain legible on the same 176-unit zero baseline.
   if(maximum<=0||Math.min(a,b)<maximum/2||
-    [before,after].some(col=>numbers[col].some(x=>x<0||x>0&&x/maximum*176<2)))return;
+    [before,after].some(col=>numbers[col].some(x=>x<0||x>0&&x/maximum*comparisonBarWidth<2)))return;
   const focus=pairedFocus(heading,rows.map((r,i)=>({label:r[name],before:numbers[before][i],after:numbers[after][i]})));
   if((focus.mode!=="increase"&&focus.mode!=="decrease")||focus.labels.length!==1)return;
   const row=rows.findIndex(r=>r[name]===focus.labels[0]);

@@ -1,13 +1,9 @@
-// Offline P-057 study preparation. This script never scores or submits responses.
-// node scripts/reader-comparison.mjs <capture-a> <capture-b> <capture-c> <new-output> [--seed S] [--glimpse-ms N] [--preview]
 import {createHash, createHmac, randomBytes} from "node:crypto";
 import {linkSync, mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {dirname, join, resolve} from "node:path";
 import {pathToFileURL} from "node:url";
 import {parseArgs} from "node:util";
 
-// Fixed before allocation. The English variants and the 7/10 example can
-// prime a later answer even when their Markdown hashes are different.
 const families = {
   regions: ["neutral", "all", "last", "en-all", "en-last"],
   waiting: ["proof", "conflict", "en-conflict"],
@@ -90,9 +86,9 @@ export function createKit(captures, {seed = randomBytes(24).toString("hex"), gli
   const variants = new Map(order.map(f => [f, shuffle(families[f], "variants")]));
   const assignments = [];
 
-  // 15 blocks cover the 5 × 3 question pairs. Each block crosses the same
-  // six prompts with all three builds, two per reader. Rotate position too.
-  for (let block = 0; block < (preview ? 1 : 15); block++) {
+  const gcd = (a,b) => b ? gcd(b,a%b) : a;
+  const cycle = [...variants.values()].reduce((n,v)=>n*v.length/gcd(n,v.length),1);
+  for (let block = 0; block < (preview ? 1 : cycle); block++) {
     const offsets = shuffle(order, "offset-" + block);
     for (let arm = 0; arm < 3; arm++) {
       const serial = block * 3 + arm;
@@ -111,7 +107,6 @@ export function createKit(captures, {seed = randomBytes(24).toString("hex"), gli
           return {file, image};
         })};
       });
-      // Only opaque local filenames and response join keys cross this boundary.
       const html = participant({study, code, glimpseMs, preview,
         items: items.map(({token, pages}) => ({token, pages: pages.map(p => p.file)}))});
       put(dir + "index.html", html);
@@ -125,13 +120,12 @@ export function createKit(captures, {seed = randomBytes(24).toString("hex"), gli
 
 function writeKit(folders, output, options) {
   const captures = readCaptures(folders);
-  mkdirSync(output); // Refuse to mix allocations with an earlier study.
+  mkdirSync(output);
   const images = new Map();
   return createKit(captures, options, (relative, data, image) => {
     const file = join(output, relative);
     mkdirSync(dirname(file), {recursive: true});
     if (image && images.has(image)) {
-      // Share bytes only within this output. Never link to evidence originals.
       try {
         linkSync(images.get(image), file);
         return;
@@ -160,7 +154,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   }
 }
 
-// The exported page contains no paths, labels, source text or build metadata.
 function participant(packet) {
   return `<!doctype html>
 <html lang="ko"><head><meta charset="utf-8">
@@ -221,7 +214,6 @@ button:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px sol
 </main><script>(${runParticipant.toString()})(${JSON.stringify(packet)})</script></body></html>`;
 }
 
-// Self-contained browser logic. User text goes only to the response Blob.
 function runParticipant(packet) {
   const el = id => document.getElementById(id);
   const now = () => performance.now();
