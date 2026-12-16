@@ -1,3 +1,4 @@
+import {slideIntent,type SlideIntent} from "../../studies/reading/slide-intent";
 import type { Block } from "../v2/source";
 import type { DocumentGroup, OutlineNode } from "../../studies/document/ownership";
 import type { Choice } from "../../studies/document/planner";
@@ -74,7 +75,6 @@ function judge(blocks:Source[],c:Choice):Board{
   if(range.some(x=>x.kind==="list")&&claims.length)uses.push("local-list-scope");
   if(range.some(x=>x.kind==="image")&&range.length===1&&first?.linked){cost+=22;risks.push("detached-caption")}
   if(range.some(x=>x.kind==="table")&&claims.length){benefit+=16;uses.push("source-and-claim")}
-  if(claims.length>1){benefit+=Math.min(24,(claims.length-1)*12);uses.push("independent-claims")}
   if(c.extent&&c.extent.em<c.extent.floor){cost+=26;risks.push("below-reading-floor")}
   return {useWhen:uses,avoidWhen:deny,pitfalls:risks,benefit,cost};
 }
@@ -82,6 +82,17 @@ export function readingPolicy(g:DocumentGroup){
   const blocks=sourceStructure(g),ledger=readingLedger(g);
   const notes=blocks.map(()=>new Set<string>()),shapes=blocks.map(()=>new Set<string>());
   const cache=new Map<string,Board>();
+  const intervals=new Map<string,SlideIntent>();
+  function intent(start:number,end:number){
+    const key=start+"/"+end;
+    let current=intervals.get(key);
+    if(!current){
+      current=slideIntent(g,start,end);
+      intervals.set(key,current);
+    }
+    return current;
+  }
+  const whole=intent(0,blocks.length);
   const owners=new Map((g.structure50?.charts??[]).flatMap(p=>p.license?[[p.license.sourceOccurrenceId,p] as const]:[]));
   // Author obligations are computed once, before a page, a graphic or a font exists.
   // A boundary is the gap before block k. Several justifications still count as one gap.
@@ -106,8 +117,11 @@ export function readingPolicy(g:DocumentGroup){
       categories:new Set(l.labels).size,observations:l.values.length,numericComparison:true});
     reviews.set(id,review);
   }
+  for(const gap of whole.keep)link(gap,"meaning-group");
   const together=[...links.keys()].sort((a,b)=>a-b);
-  const breaks=g.structure50?.breaks?.filter(k=>!links.has(k))??[];
+  const boundaries=whole.boundaries.filter(k=>k>0&&k<blocks.length&&!links.has(k)&&
+    !blocks[k-1].protected&&!blocks[k].protected);
+  const breaks=[...new Set([...(g.structure50?.breaks??[]),...boundaries])].filter(k=>!links.has(k)).sort((a,b)=>a-b);
   function admit(id:string){
     const owner=owners.get(id),review=reviews.get(id);
     if(!owner||!review)return false;
@@ -116,11 +130,16 @@ export function readingPolicy(g:DocumentGroup){
   }
   function rank(rows:Choice[][]){
     return rows.map(row=>row.flatMap(c=>{
+      const goal=c.intent??intent(c.start,c.end);
       const ids=claimsOf(c).map(x=>x.license?.sourceOccurrenceId);
-      const k=JSON.stringify([c.start,c.end,c.shape,ids,c.extent?.em,c.extent?.floor,c.html.includes("<blockquote")]);
+      const k=JSON.stringify([c.start,c.end,c.shape,goal.key,ids,c.extent?.em,c.extent?.floor,c.html.includes("<blockquote")]);
       let result=cache.get(k);
       if(!result){
         result=judge(blocks,c);
+        if(boundaries.some(k=>k>c.start&&k<c.end)||goal.status==="conflict")
+          result.avoidWhen.push("competing-messages");
+        if(goal.status==="protected"&&ids.length)result.avoidWhen.push("source-owned");
+        if(goal.status==="resolved")result.useWhen.push("purpose/"+goal.purpose);
         for(const id of ids){
           const claim=id?owners.get(id):undefined;
           if(claim&&(claim.first<c.start||claim.last>=c.end))result.avoidWhen.push("partial-evidence");
@@ -144,7 +163,7 @@ export function readingPolicy(g:DocumentGroup){
       for(const reason of result.pitfalls)n.add("risk/"+reason);
       shapes[c.start].add(c.shape);
       ledger.count(c,"generated");
-      return [{...c,benefit:c.benefit+result.benefit,cost:c.cost+result.cost}];
+      return [{...c,intent:goal,benefit:c.benefit+result.benefit,cost:c.cost+result.cost}];
     }));
   }
   function report(first:number,last:number,sheet:HTMLElement,grids:ReadonlyMap<string,{key:string;proofs:import("../../studies/reading/claim").License[]}>){
@@ -179,5 +198,5 @@ export function readingPolicy(g:DocumentGroup){
     }
     return output;
   }
-  return {rank,report,ledger,together,breaks,admit};
+  return {rank,report,ledger,together,breaks,admit,boundaries,intent};
 }

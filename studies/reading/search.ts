@@ -5,7 +5,8 @@ import { type Choice, type Edge } from "../document/planner";
 import { geometry } from "../section/measure";
 import {feedback,opportunities} from "./opportunity";
 const priority=(a:Choice,b:Choice)=>Number(!!b.figure)-Number(!!a.figure)||b.end-a.end||b.benefit-a.benefit||a.cost-b.cost||
-  (a.shape<b.shape?-1:a.shape>b.shape?1:a.html<b.html?-1:a.html>b.html?1:0);
+  (a.shape<b.shape?-1:a.shape>b.shape?1:0)||compare(a.intent?.key??"",b.intent?.key??"")||compare(a.html,b.html);
+const compare=(a:string,b:string)=>a===b?0:a<b?-1:1;
 const distinct=(a:Choice[],key:(x:Choice)=>string|number)=>{
   const seen=new Set<string|number>();
   return a.filter(x=>{const k=key(x);if(seen.has(k))return false;seen.add(k);return true});
@@ -13,14 +14,16 @@ const distinct=(a:Choice[],key:(x:Choice)=>string|number)=>{
 // The opportunity budget belongs to the start position. A large family of
 // point sizes must never crowd all other boundaries out of the search.
 export function selection(input:Choice[],rows?:Choice[][],semantic=false){
-  const ranked = distinct(input.slice().sort(priority),x=>x.end+"|"+x.html);
+  const ranked = distinct(input.slice().sort(priority),x=>x.end+"|"+(semantic?x.intent?.key??"":"")+"|"+x.html);
+  const purposes=semantic?distinct(ranked.filter(x=>x.intent),x=>x.intent!.key):[];
   const rights=rows?opportunities(ranked):[];
   // One representation per independently licensed occurrence before cosmetic repeats.
   // The remaining probes retain the existing page-boundary and width coverage.
   const protectedChoices=semantic?distinct(ranked.filter(x=>x.figure?.license?.ok),x=>
     x.figure!.license!.sourceOccurrenceId).slice(0,3):[];
-  const bounded=[...new Set([...rights,...protectedChoices,...distinct(ranked,x=>x.end),...distinct(ranked,x=>x.shape),...ranked])].slice(0,64).sort(priority);
+  const bounded=[...new Set([...rights,...protectedChoices,...purposes,...distinct(ranked,x=>x.end),...distinct(ranked,x=>x.shape),...ranked])].slice(0,64).sort(priority);
   const probes=[...new Set([...rights,...protectedChoices,
+    ...purposes.filter(c=>bounded.includes(c)).slice(0,3),
     ...(rows?reserveProbes(bounded,rows):[]), ...bounded.slice(0,2), ...distinct(bounded,c=>c.end).slice(0,3),
     ...distinct(bounded,c=>c.shape).slice(0,3), ...bounded.slice().sort((a,b)=>a.end-b.end||priority(a,b)).slice(0,1),
     ...bounded
@@ -28,8 +31,13 @@ export function selection(input:Choice[],rows?:Choice[][],semantic=false){
   return {considered:bounded.length,probes,bounded};
 }
 export type SurfaceCost={generated:number;shortlist:number;probes:number;rejected:number;carry:number;final:number;committed:number};
+export type ReviewSearch={
+  assess:(choice:Choice,area:HTMLElement)=>NonNullable<Edge["verdict"]>;
+  keep:Set<number>;
+  reject?:(failed:Edge,prior:string[])=>Edge[];
+};
 export function allocate(rows:Choice[][],history:string[],probe:(html:string,start:number)=>number|undefined,
-  breaks:number[],coupled:number[],area:HTMLElement,density:string,receipts:SurfaceCost[]=[],semantic=false,ledger?:import("./intent").ReadingLedger){
+  breaks:number[],coupled:number[],area:HTMLElement,density:string,receipts:SurfaceCost[]=[],semantic=false,ledger?:import("./intent").ReadingLedger,review?:ReviewSearch){
   const graph=rows.map((row,i)=>{
     const {probes,considered,bounded}=selection(row,density==="dense"?rows:undefined,semantic);
     const options:(Edge & {foot?:string;aligned?:boolean})[]=[];
@@ -40,6 +48,8 @@ export function allocate(rows:Choice[][],history:string[],probe:(html:string,sta
       ledger?.count(c,"probed");
       const fill=probe(c.html,i);if(fill===undefined||!Number.isFinite(fill))continue;
       const live=geometry(area);if(!live)continue;
+      const verdict=review?.assess(c,area);
+      if(verdict?.status==="violation")continue;
       ledger?.count(c,"fit");
       const desired=density==="dense"?.53:density==="sparse"?.19:.38;
       const voidCost=Math.round(145*Math.max(0,desired-fill));
@@ -47,11 +57,20 @@ export function allocate(rows:Choice[][],history:string[],probe:(html:string,sta
       const emphasis=density==="sparse"&&c.end-i>3?16*(c.end-i-3):0;
       const cost=139+live.cost+c.cost+boundary+voidCost+emphasis-Math.min(c.benefit,138);
       const aligned=c.shape.startsWith("record")||c.shape.startsWith("registry")||c.shape==="table";
-      options.push({...c,cost,measured:probes.length,considered,foot:footprint(area),aligned});
+      options.push({...c,cost,measured:probes.length,considered,foot:footprint(area),aligned,
+        ...(review?{verdict,breaksObligation:review.keep.has(c.end)}:{})});
     }
     receipt.rejected=receipt.probes-options.length;
-    options.push({start:i,end:i+1,shape:"",cost:options.some(x=>x.figure)?215:options.length?112:0});
+    options.push({start:i,end:i+1,shape:"",cost:options.some(x=>x.figure)?215:options.length?112:0,
+      ...(review?{verdict:{status:"unknown" as const,risk:0,reasons:["native-pending"]}}:{})});
     return preferLedger(options);
   });
+  if(review)review.reject=(failed,prior)=>{
+    // Remaining measured edges keep their original source coordinates and probe budget.
+    const row=graph[failed.start],index=row.indexOf(failed);
+    if(index<0||!failed.html)return [];
+    row.splice(index,1);
+    return readPath(graph,prior,failed.start);
+  };
   return readPath(graph,history);
 }

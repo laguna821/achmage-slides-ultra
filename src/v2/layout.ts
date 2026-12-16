@@ -6,7 +6,9 @@ import {onScale,type Scale} from "../../studies/reading/band";
 import {panels} from "../../studies/reading/excerpt";
 import {transform} from "../../studies/reading/transaction";
 import {authorize,gridReceipt,permit,receipt} from "../../studies/reading/rights";
-import {allocate as search} from "../../studies/reading/search";
+import {assessSlide,finalReview,type PageReview} from "../../studies/reading/review";
+import {slideIntent} from "../../studies/reading/slide-intent";
+import {allocate as search,type ReviewSearch} from "../../studies/reading/search";
 import {allocate,geometry} from "../../studies/section/measure";
 import {combine,smallTable,type Lease} from "../../studies/section/compose";
 import type {Indexed} from "../../studies/section/ownership";
@@ -158,6 +160,7 @@ function rangeChart(
   return chart;
 }
 export interface Page {
+  slideReview?:PageReview;
   selectionTrace?: SelectionTrace[];
   allocation52?:import("../../studies/reading/search").SurfaceCost[];
   direction52?:string;
@@ -743,18 +746,24 @@ export async function paginate(
           refs = [];
         }
         const trace:SelectionTrace[]=reader?.report(firstBlock,last,sheet,gridProofs)??[];
+        const review=reader&&finalReview(reader.intent(Math.max(0,firstBlock),Math.min(original.blocks.length,last+1)),
+          area,facetProofs,!!(policy.pref.pinned||policy.pref.alternate)||!!area.querySelector("figure[data-custom]"));
         if (tracing) {
           for (const [key,record] of traces) {
             const present=Array.from(sheet.querySelectorAll<HTMLElement>("figure[data-figure]")).find(f=>f.dataset.figure===key);
             if(!present&&(record.block<firstBlock||record.block>last||record.layout!=="pending"))continue;
             const paired=!!present&&Array.from(sheet.querySelectorAll("table")).some(t=>t.getAttribute("data-figure")===key||t.closest("[data-figure]")?.getAttribute("data-figure")===key);
             record.layout=present?(paired?"paired":"separate"):"source";
-            record.verified=present?(present.dataset.variant==="small-multiples"?"marks":"existing"):"source";
-            trace.push({...record});
+            const recipe=present?.dataset.recipe;
+            const verified=!!recipe&&recipe===record.recipeCheck?.id&&record.recipeCheck.status==="complete"&&
+              !!review&&!review.reasons.some(code=>code.startsWith("recipe:"));
+            record.verified=present?(present.dataset.variant==="small-multiples"||verified?"marks":"existing"):"source";
+            trace.push({...record,recipe:verified?recipe:undefined,focus:record.verified==="marks"?record.focus:undefined});
           }
         }
         const page: Page = {
           ...(trace.length?{selectionTrace:trace}:{}),
+          ...(review?{slideReview:review}:{}),
           allocation52:pages.length===startPage?ledger52:undefined,
           direction52:variant(s)==="E"&&kind==="body"?footprint(sheet.querySelector<HTMLElement>(".area")!):undefined,
           plan,
@@ -2748,6 +2757,10 @@ export async function paginate(
         }
       }
       const options51=structure&&canSize&&s.tier3BodyPolishing&&s.proseLayout!==false?candidates50(original,s,d.base,density,blockId,b=>hasApproval(b)||!!(pref?.hideAuto&&structure.charts.length)||!!b.node?.proposals?.some(p=>!!pref?.approved?.includes(p.view.key)),reader?.admit):undefined;
+      const assessment:ReviewSearch|undefined=reader&&canSize?{
+        keep:new Set(reader.together),
+        assess:(choice,node)=>assessSlide(choice.intent??reader.intent(choice.start,choice.end),node,facetProofs),
+      }:undefined;
       const paths50=(()=>{
         if(!structure||!options51)return [];
         const prior=pages.slice(-3).map(p=>p.plan?.decision.grammar??"");
@@ -2761,20 +2774,22 @@ export async function paginate(
         const allowed=permit(options51).allowed;
         if(!original.sectionIndex||variant(s)!=="E")
           {const eligible=reader?.rank(allowed)??allowed;
+          if(assessment)return search(eligible,priorTrack,probe,breaks,together,area,density,ledger52,true,reader?.ledger,assessment);
           return allocate(eligible,prior,probe,variant(s)==="E",breaks,together,area,()=>eligible,false);}
         const islands=allowed.flatMap(row=>row.filter(e=>e.figure&&e.shape==="measured-table"));
         const composed=combine(allowed,original,d.base,density,blockId,locked51,tableSlots,islands);
         const pool=pace(composed,d.font,d.base,s.typographyMode!=="fixed");
-        return search(reader?.rank(pool)??pool,priorTrack,probe,breaks,together,area,density,ledger52,!!reader,reader?.ledger);
+        return search(reader?.rank(pool)??pool,priorTrack,probe,breaks,together,area,density,ledger52,!!reader,reader?.ledger,assessment);
       })();
-      if(reader)for(const path of paths50)if(path.html)reader.ledger.count({...path,html:path.html,benefit:path.benefit??0},"chosen");
       const selected50=new Map(paths50.filter(e=>e.html).map(e=>[e.start,e]));
       const full50=g;
-      const bounds50=[...selected50.keys(),full50.blocks.length];
+      const forced=new Set(assessment?reader?.boundaries:[]);
+      const stops=()=>[...new Set([...selected50.keys(),...forced,full50.blocks.length])].sort((a,b)=>a-b);
+      let bounds50=stops();
       let boundary50=0;
       for (let i = 0; i < full50.blocks.length; i++) {
         while(bounds50[boundary50]<i)boundary50++;
-        const limit=bounds50[boundary50];
+        const limit=bounds50[boundary50]===i&&!selected50.has(i)?bounds50[boundary50+1]:bounds50[boundary50];
         // Native lookahead may consume the run of skipped blocks, but cannot
         // annex a selected successor before it gets its own measured turn.
         const size50=limit>i?limit:full50.blocks.length;
@@ -2782,6 +2797,7 @@ export async function paginate(
         g=limit>i&&limit<full50.blocks.length?{...full50,blocks:full50.blocks.slice(0,limit)}:full50;
         const b = g.blocks[i];
         activeBlock = through = i;
+        if(forced.has(i)&&held)flush();
         if (!held && !pending.includes('class="evidence"')) firstBlock = i;
         const id = blockId(i);
         const nextBlock = g.blocks[i + 1];
@@ -2828,12 +2844,20 @@ export async function paginate(
             }
           }
           markup=transform(markup,swaps)??"";if(markup&&account)account.final++;
-          if(markup&&trial(held+pending+markup)&&verifiedGrid(area)&&insideBoard(area)&&geometry(area)&&receipts.every(valid=>valid())&&(picked.shape!=="s52-matrix"||onScale(area,scales))){
+          if(markup&&trial(held+pending+markup)&&verifiedGrid(area)&&insideBoard(area)&&geometry(area)&&receipts.every(valid=>valid())&&(picked.shape!=="s52-matrix"||onScale(area,scales))&&
+              (!assessment||!reader||assessSlide(reader.intent(firstBlock,picked.end),area,facetProofs).status!=="violation")){
+            reader?.ledger.count({...picked,html:markup,benefit:picked.benefit??0},"chosen");
             if(account)account.committed++;decision.rule="원문 묶음 · "+picked.shape;
             decision.measured=picked.measured??1;decision.considered=picked.considered??decision.measured;
             through=picked.end-1;
             commit(held+pending+markup,"body",through);if(staged.entries.length)book.accept(staged);
             pending=held="";i=through;continue;
+          }
+          const suffix=assessment?.reject?.(picked,pages.slice(-3).map(p=>p.direction52??""));
+          if(suffix?.length){
+            for(const at of selected50.keys())if(at>=i)selected50.delete(at);
+            for(const edge of suffix)if(edge.html)selected50.set(edge.start,edge);
+            bounds50=stops();boundary50=0;i--;continue;
           }
           const next=bounds50[boundary50+1];
           if(next<full50.blocks.length){section=undefined;g={...full50,blocks:full50.blocks.slice(0,next)}}
@@ -3481,6 +3505,12 @@ export async function paginate(
       doc.body.replaceChildren(sheet);
       const content = sheet.querySelector<HTMLElement>(".area")!;
       if (!inBounds(content) || typeof measure(content, frame) === "string") return false;
+      if(p.slideReview){
+        const prior=p.slideReview;
+        const updated=finalReview(slideIntent(groups[p.group],prior.first,prior.end),content,undefined,prior.status==="protected");
+        if(updated.status==="violation"||prior.status==="pass"&&updated.status!=="pass")return false;
+        p.slideReview=updated;
+      }
       if (p.plan?.resolved) {
         const { boxes, height } = pageGeometry(content);
         p.plan.boxes = p.plan.resolved.boxes = boxes;

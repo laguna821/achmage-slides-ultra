@@ -7,6 +7,8 @@ export type SelectionTrace={
   block:number; structure:string; evidence:string; question:string; choices:string[];
   exclusions:string[]; layout:"pending"|"source"|"paired"|"separate"; verified:"pending"|"source"|"marks"|"existing";
   recipe?:string;
+  recipeCheck?:Decision["recipeCheck"];
+  focus?:{mode:string;count:number};
   checks?:Decision["checks"]; advice?:string[];
   grounds?:string[]; continuations?:string[];
   path?:import("../../studies/reading/intent").ReadingReceipt;
@@ -14,7 +16,8 @@ export type SelectionTrace={
 export function traceOf(block:number,kind:string,d:Decision|undefined,verified:number,custom:boolean):SelectionTrace {
   return {block,structure:kind,checks:d?.checks,advice:d?.advice,evidence:custom?"user":verified?"licensed":d?"profile":"unresolved",
     question:d?.question??(verified?"comparison":"preserve"),choices:d?.ordered.map(c=>c.facets?"small-multiples":c.kind)??[],
-    exclusions:d?.rejected.map(x=>x.kind+"/"+x.reason)??[],recipe:d?.recipe,layout:"pending",verified:"pending"};
+    exclusions:d?.rejected.map(x=>x.kind+"/"+x.reason)??[],recipeCheck:d?.recipeCheck,
+    focus:d?.focus?{mode:d.focus.mode,count:d.focus.labels.length}:undefined,layout:"pending",verified:"pending"};
 }
 export function facetReceipt(area:HTMLElement,proofs:ReadonlyMap<string,FacetWitness>){
   const seen=new Set<string>();

@@ -64,6 +64,8 @@ export async function compose(
 ): Promise<MeasuredDeck> {
   const host = options.host ?? activeDocument;
   const s = { ...settings, headingDivider: [...settings.headingDivider] };
+  if(s.layoutEngine!=="v2"&&s.layoutEngine!=="blocks"&&
+    (s.semanticSelection==="combined"||s.semanticSelection==="rules"))s.externalImages=false;
   const d = design(s, assets);
   const path = options.sourcePath ?? "";
   const prefs = s.groupPreferences?.[path] ?? {};

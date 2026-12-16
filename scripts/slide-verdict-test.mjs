@@ -1,0 +1,131 @@
+import assert from "node:assert/strict";
+import {build} from "esbuild";
+import {harness} from "./acceptance-v5-view.mjs";
+import {table} from "./atlas-fixtures.mjs";
+import fs from "node:fs";
+import path from "node:path";
+
+const source = await build({stdin:{resolveDir:process.cwd(),contents:[
+  'export {selection,allocate} from "./studies/reading/search"',
+  'export {readPath} from "./studies/reading/spread"',
+].join("\n")},plugins:[{name:"test-host",setup(b){
+  b.onResolve({filter:/^obsidian$/},()=>({path:"test",namespace:"host"}));
+  b.onLoad({filter:/.*/,namespace:"host"},()=>({contents:"export class PluginSettingTab{};export class Setting{};export class Notice{};export const normalizePath=x=>x;export class TFile{};export const requestUrl=()=>{throw Error('remote request')}"}));
+}}],footer:{js:"//# sourceURL=page-routing-test.js"},bundle:true,format:"esm",platform:"node",write:false});
+const api=await import("data:text/javascript;base64,"+Buffer.from(source.outputFiles[0].contents).toString("base64"));
+const failures=[];
+function check(name,test){
+  try{test();console.log("PASS",name)}catch(error){failures.push(name);console.error("FAIL",name,error.message.slice(0,210))}
+}
+const one=(key,extra={})=>({start:0,end:1,cost:0,benefit:1,shape:"same",html:"same",intent:{key,purpose:"comparison",status:"resolved",keep:[],boundaries:[],reasons:[],primary:[]},...extra});
+const a=one("both"),b=one("last");
+check("identical surfaces retain distinct reading obligations",()=>{
+  for(const row of [[a,b],[b,a]]) assert.deepEqual(api.selection(row,undefined,true).probes.map(x=>x.intent.key),["both","last"]);
+  assert.equal(api.selection([a,b],undefined,false).probes.length,1);
+});
+check("unrelated cosmetic variants cannot use up the reading budget",()=>{
+  const variants=Array.from({length:100},(_,i)=>one("both",{html:"html-"+i,benefit:60+i}));
+  const s=api.selection([...variants,b],undefined,true);
+  assert(s.probes.some(x=>x.intent.key==="last"));
+  assert(s.probes.length<=8&&s.considered<=64);
+});
+check("wrong focus loses even when it fits with lower cost",()=>{
+  const wrong=one("both",{cost:-10000,verdict:{status:"violation",risk:0}});
+  assert.equal(api.readPath([[wrong,b]],[])[0],b);
+});
+check("protected evidence and essential qualifications survive a cheap cut",()=>{
+  const broken=one("both",{cost:-10000,breaksObligation:true});
+  const together=one("both",{end:2,cost:10});
+  assert.deepEqual(api.readPath([[broken,together],[{...b,start:1,end:2}]],[]),[together]);
+});
+check("reading burden beats a denser page of competing highlights",()=>{
+  const busy=one("both",{cost:-120,verdict:{status:"pass",risk:3}});
+  const clear=one("both",{cost:20,verdict:{status:"pass",risk:0}});
+  assert.deepEqual(api.readPath([[busy,clear]],[]),[clear]);
+});
+check("reopening the affected suffix never remeasures rejected surfaces",()=>{
+  let count=0;
+  const hooks={assess:()=>({status:"pass",risk:0,reasons:[]}),keep:new Set()};
+  const area={querySelector:()=>null,querySelectorAll:()=>[]};
+  const choices=[one("both",{html:"one",benefit:130}),one("last",{html:"two",benefit:124})];
+  const first=api.allocate([choices],[],()=>{count++;return .92},[],[],area,"adaptive",[],true,undefined,hooks);
+  assert.equal(first[0].html,"one");
+  const next=hooks.reject(first[0],[]);
+  assert.equal(next[0].html,"two");
+  const fallback=hooks.reject(next[0],[]);
+  assert.equal(fallback[0].html,undefined);
+  assert.equal(count,2);
+});
+if(process.argv.includes("--browser"))await browserChecks();
+assert.deepEqual(failures,[]);
+async function browserChecks(){
+  const out=process.env.ASU_EVIDENCE||"build/slide-review";
+  fs.mkdirSync(out,{recursive:true});
+  const rows=["서울","부산","대전","제주"].flatMap((name,i)=>["2026-01","2026-02","2026-03"].map((month,j)=>[name,month,String([[84,105,133],[121,104,89],[70,102,94],[65,81,115]][i][j])]));
+  const grid=table(["항목","월","신청(명)"],rows);
+  const {page,browser,errors,requests}=await harness();
+  try{
+    const {runVisibleStructureProbes}=await import("./visible-structure-test.mjs");
+    const kit=await build({stdin:{resolveDir:process.cwd(),contents:
+      'export * from "./studies/reading/slide-verdict";export * from "./studies/section/visible-structure";'},
+      bundle:true,write:false,globalName:"surfaceProbeApi"});
+    await page.addScriptTag({content:kit.outputFiles[0].text});
+    const probes=await page.evaluate(runVisibleStructureProbes);
+    fs.writeFileSync(path.join(out,"surface-probes.json"),JSON.stringify(probes,null,2));
+    const snapshot=await page.evaluate(async ({grid,pair})=>{
+      const vault={getName:()=>"Review-local",adapter:{getBasePath:()=>"local"}};
+      const options={editable:true,livePreview:true,sourcePath:"Judgment.md"};
+      const render=async(md,overrides={})=>{
+        const deck=await compose(md,vault,{...defaults,externalImages:false,semanticSelection:"combined",density:"sparse",cacheLayouts:true,...overrides},{},options);
+        return {storage:deck.layoutStats.storage,keys:deck.pageKeys,pages:deck.preview.pages.map(p=>{
+          const doc=new DOMParser().parseFromString(p.html,"text/html");
+          const f=p.selectionTrace?.find(x=>x.verified==="marks");
+          return {review:p.slideReview,focus:f?.focus,recipe:f?.recipe,panels:doc.querySelectorAll("[data-series-panel]").length,
+            text:doc.querySelector(".area")?.textContent};
+        })};
+      };
+      const results=[];
+      for(const heading of ["지역별 신청 추이","두 구간 모두 감소한 지역은 어디인가?","마지막 달에 감소한 지역은 어디인가?"]){
+        results.push(await render("## "+heading+"\n\n"+grid));
+      }
+      const md="## 읽기 범위\n\n입력 원문을 보존한다.\n\n단, 긴급 접수 건은 제외한다.";
+      const cold=await render(md),warm=await render(md),changed=await render(md,{tier3WashMode:"dark"});
+      const off=await render(md,{semanticSelection:"baseline"});
+      const dual=await render("## Which category had the largest increase from before to after?\n\n"+pair);
+      const conflicts=[];
+      for(const md of ["## 사업 현황\n\n심사 대기 시간을 단축해야 한다.\n\n다음 분기 예산 증액을 승인해야 한다.",
+          "## Project review\n\nWe must reduce waiting time.\n\nWe must approve the new budget."])conflicts.push(await render(md));
+      const tied=await render("## Project review\n\nWe must reduce waiting time.\n\nFor example, applications wait seven days.\n\nExcept for emergency cases.");
+      const paint=await render(md,{tier3WashOpacity:17});
+      const font=await render(md,{fontFamily:"serif"});
+      return {results,cold,warm,changed,off,dual,conflicts,tied,paint,font};
+    },{grid,pair:table(["Name","Before","After"],[["North","50","57"],["Central","65","93"],["South","80","73"]])});
+    fs.writeFileSync(path.join(out,"page-reviews.json"),JSON.stringify(snapshot,null,2));
+    check("a real composed page carries its independent final verdict",()=>{
+      const all=snapshot.results.flatMap(x=>x.pages);
+      assert(all.length>=3&&all.every(x=>x.review?.status&&x.review.phase==="final"));
+      assert(!JSON.stringify(all.map(p=>p.review)).includes("부산"));
+      assert(snapshot.off.pages.every(p=>!p.review));
+    });
+    check("real chart emphasis covers exactly the requested answer set",()=>{
+      assert.deepEqual(snapshot.results.map(x=>x.pages.find(p=>p.panels)?.focus?.count),[0,1,2]);
+      assert(snapshot.results.every(x=>x.pages.every(p=>!p.recipe)));
+    });
+    check("different actions must separate and a qualification must stay with its claim",()=>{
+      assert.deepEqual(snapshot.conflicts.map(d=>d.pages.length),[2,2]);
+      assert.equal(snapshot.tied.pages.length,1);
+    });
+    check("an approved pair is visible at the final width with a measured scale",()=>{
+      assert(snapshot.dual.pages.some(p=>p.recipe==="before-after-two-up"&&p.review?.status==="pass"));
+    });
+    check("cache reuses matching evidence and invalidates changed paint",()=>{
+      assert.equal(snapshot.warm.storage,"hit");
+      assert.notEqual(snapshot.changed.storage,"hit");
+      assert.notEqual(snapshot.paint.storage,"hit");
+      assert.notEqual(snapshot.font.storage,"hit");
+      assert.deepEqual(snapshot.cold.pages,snapshot.warm.pages);
+      assert(snapshot.changed.pages.every(p=>p.review?.phase==="final"));
+    });
+    assert.deepEqual(errors,[]);assert.deepEqual(requests,[]);
+  }finally{await browser.close()}
+}

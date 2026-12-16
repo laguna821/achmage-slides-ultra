@@ -31,25 +31,39 @@ export function matchCost(prior:string[],current:string,aligned:boolean){
  return 0;
 }
 type Profile=Edge & {foot?:string;aligned?:boolean};
-type Path<T>={cost:number;last:string[];from?:Path<T>;edge?:T};
+type Path<T>={cost:number;broken:number;unresolved:number;risk:number;last:string[];from?:Path<T>;edge?:T};
 const cmp=(a:string,b:string)=>a===b?0:a<b?-1:1;
-export function readPath<T extends Profile>(lines:T[][],prior:string[]){
+function order<T>(a:Path<T>,b:Path<T>){
+ return a.broken-b.broken||a.unresolved-b.unresolved||a.risk-b.risk||a.cost-b.cost;
+}
+export function readPath<T extends Profile>(lines:T[][],prior:string[],start=0){
  const paths=Array.from({length:lines.length+1},()=>new Map<string,Path<T>>());
- paths[0].set("",{cost:0,last:prior.slice(-2)});
- for(const [i,line] of lines.entries()){
-   const ordered=line.slice().sort((a,b)=>a.cost-b.cost||b.end-a.end||cmp(a.shape,b.shape)||cmp(a.foot??"",b.foot??"")||cmp(a.html??"",b.html??""));
+ paths[start].set("",{cost:0,broken:0,unresolved:0,risk:0,last:prior.slice(-2)});
+ for(let i=start;i<lines.length;i++){
+   const ordered=lines[i].slice().sort((a,b)=>a.cost-b.cost||b.end-a.end||cmp(a.shape,b.shape)||cmp(a.foot??"",b.foot??"")||
+     cmp(a.intent?.key??"",b.intent?.key??"")||cmp(a.html??"",b.html??""));
    for(const p of paths[i].values())for(const e of ordered){
-     if(e.start!==i||e.end<=i||e.end>lines.length||!Number.isFinite(e.cost))continue;
+     if(e.start!==i||e.end<=i||e.end>lines.length||!Number.isFinite(e.cost)||e.verdict?.status==="violation")continue;
      const f=e.foot??"";
-     const last=[...p.last,f].slice(-2),key=last.join("/");
-     const total=p.cost+e.cost+matchCost(p.last,f,!!e.aligned);
+     const last=[...p.last,f].slice(-2);
+     const key=JSON.stringify([last,e.intent?.purpose,e.intent?.key]);
+     const priorIntent=p.edge?.intent;
+     const repeated=!!priorIntent&&!!e.intent&&priorIntent.purpose===e.intent.purpose&&
+       priorIntent.primary.length>0&&priorIntent.primary.every(t=>e.intent!.primary.includes(t));
+     const candidate:Path<T>={
+       from:p,last,edge:e,
+       broken:p.broken+Number(!!e.breaksObligation),
+       unresolved:p.unresolved+(e.verdict?.status==="unknown"?e.end-i:0),
+       risk:p.risk+(e.verdict?.risk??0),
+       cost:p.cost+e.cost+matchCost(p.last,f,!!e.aligned)+(repeated&&!e.aligned?12:0)
+     };
      const dest=paths[e.end],current=dest.get(key);
-     if(!current||total<current.cost)dest.set(key,{from:p,last,cost:total,edge:e});
+     if(!current||order(candidate,current)<0)dest.set(key,candidate);
    }
    paths[i].clear();
  }
  const result:T[]=[];
- let head:Path<T>|undefined=[...paths.at(-1)!.values()].sort((a,b)=>a.cost-b.cost)[0];
+ let head:Path<T>|undefined=[...paths.at(-1)!.values()].sort(order)[0];
  while(head?.edge){result.push(head.edge);head=head.from}
  return result.reverse();
 }

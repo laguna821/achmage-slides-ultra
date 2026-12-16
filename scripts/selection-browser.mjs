@@ -40,7 +40,7 @@ try {
     if(!html||/NaN[,"]|Infinity[,"]/.test(html))issues.push("non-finite");
     if(idx===1&&(mode==="rules"||mode==="combined")&&variants.some(v=>/pie|donut|waffle|segmented/.test(v)))issues.push("false-whole");
     if(panels.length){
-     if(!traces.some(t=>t.verified==="marks"&&t.recipe==="segment-compare-multiples"))issues.push("missing-proof");
+     if(!traces.some(t=>t.verified==="marks"&&t.choices.includes("small-multiples")&&!t.recipe))issues.push("missing-proof");
      const coords=panels.flatMap(g=>Array.from(g.querySelectorAll("[data-vi]")));
      if(panels.length!==4||new Set(panels.map(p=>p.dataset.domain)).size!==1)issues.push("independent-domain");
      if(new Set(coords.map(c=>c.dataset.vi)).size!==item.rows.length||coords.length!==item.rows.length)issues.push("coordinates");

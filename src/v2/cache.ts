@@ -23,7 +23,7 @@ const SCHEMA = {
   document: 2,
   lex: LEX_VERSION,
   relations: 28,
-  reading: 7,
+  reading: 8,
   representation: 7,
   measurement: 51,
   grammar: 42,
@@ -196,7 +196,7 @@ export class LayoutCache {
       );
       this.engine = await digest(
         JSON.stringify([
-          SCHEMA,settings.semanticSelection && settings.semanticSelection!=="baseline" ? "reading-contract-56-1:"+settings.semanticSelection : "reading-52-guarded-reserve-10",
+          SCHEMA,settings.semanticSelection && settings.semanticSelection!=="baseline" ? ["reading-contract-57-1",settings.semanticSelection,bodyWashOpacity,sceneOpacity,sceneLevels,tier3WashOpacity,tier3BgOverrides,assets] : "reading-52-guarded-reserve-10",
           styleEngineVersion(),
           style,
           sceneArt(settings,assets).artStyle,
@@ -211,6 +211,9 @@ export class LayoutCache {
       if (
         value?.engine !== this.engine ||
         !Array.isArray(value.pages) ||
+        (settings.layoutEngine!=="blocks"&&settings.layoutEngine!=="v2"&&
+          (settings.semanticSelection==="combined"||settings.semanticSelection==="rules")&&
+          value.pages.some(p=>p.slideReview?.phase!=="final"||p.slideReview.policy!==1)) ||
         !Array.isArray(value.entries) ||
         !Array.isArray(value.parts)
       )
