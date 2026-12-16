@@ -34,6 +34,16 @@ export function license(raw:string,t:ResolutionTrace,doc:MaterialReport,certs:Ce
   const refs:SourceRef[]=[];
   const scalar = (role:Slot)=>new Set(rows.map(r=>r[role]?.text??"")).size===1;
   if(!["field","entity","actor","predicate","unit"].every(k=>scalar(k as Slot)))return decline("multiple-heads");
+  if(rows.some(r=>r.condition)&&rows.some(r=>!r.condition))return decline("partial-condition");
+  const sameOrigin=(a:SourceRef|undefined,b:SourceRef)=>a&&a.owner===b.owner&&a.start===b.start&&a.end===b.end&&a.text===b.text;
+  for(const {role,donor,receivers} of t.shared){
+    if(!receivers.length||new Set(receivers).size!==receivers.length)return decline("invalid-sharing");
+    for(const index of receivers){
+      const row=rows[index];
+      if(!row||!sameOrigin(row[role],donor))return decline("unbound-donor");
+      if(row.candidates.some(c=>c.role===role&&!sameOrigin(c.ref,donor)))return decline("competing-donors");
+    }
+  }
   const nodes = certs.filter(c=>overlaps(c,t)).flatMap(c=>c.forest.nodes);
   for(const [i,row] of rows.entries()){
     if(!row.axis||i&&row.value.start<rows[i-1].value.end||overlaps(row.axis,row.value))return decline("axis-order");

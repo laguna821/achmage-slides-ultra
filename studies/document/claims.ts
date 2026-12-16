@@ -1,4 +1,5 @@
 import {numeralLedger} from "../reading/quantity";
+import {retainObservations} from "../reading/intent";
 import {syntax} from "./grammar";
 import {read} from "../../src/v6/parallel/read";
 import {interpret as events} from "../event/claims";
@@ -121,5 +122,5 @@ export function interpret(raw:string,doc:MaterialReport,opts:Options={}){
   const certificates=parts.map(({p,tree,options})=>({start:p.start,end:p.end,forest:tree,
     bindings:options.map(o=>({field:o.field,axes:o.axis})),held:p.amounts.map(m=>blocked.get(m.value.start)).filter(Boolean),
     confirmed:all.filter(t=>t.status==="confirmed"&&intersects(t,p)).map(mark)}));
-  return {traces:all,certificates};
+  return {traces:retainObservations(raw,doc,all,parts.map(x=>x.p)),certificates};
 }

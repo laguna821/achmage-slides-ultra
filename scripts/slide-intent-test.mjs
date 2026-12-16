@@ -5,6 +5,7 @@ import {build} from "esbuild";
 const bundle=await build({
   stdin:{contents:[
     'export * from "./studies/reading/intent"',
+    'export {license} from "./studies/reading/claim"',
     'export * from "./studies/reading/slide-intent"',
   ].join("\n"),resolveDir:process.cwd()},
   bundle:true,platform:"node",write:false,format:"esm",target:"es2022",
@@ -265,4 +266,84 @@ test("unasserted, negative and hypothetical decisions are not asserted as author
   const guarded=read(group("기록",[request,{...flow("다만 섬 지역은 제외한다."),restricted:true}]));
   assert.equal(guarded.status,"protected");
   assert.deepEqual(guarded.keep,[1]);
+});
+
+function bindings(){
+  const raw="Attendance: North 12 people, South 15 people.";
+  const ref=(token,start=0)=>{
+    const at=raw.indexOf(token,start);
+    assert.ok(at>=0);
+    return {owner:0,start:at,end:at+token.length,text:token};
+  };
+  const doc={blocks:[{kind:"paragraph",start:0,end:raw.length,scope:"body",issues:[],atoms:[]}]};
+  const field=ref("Attendance");
+  const rows=[["North","12"],["South","15"]].map(([name,number])=>{
+    const value=ref(number);
+    return {field,axis:ref(name),value,unit:ref("people",value.end),candidates:[{role:"field",ref:field,via:"syntax"}],domain:[]};
+  });
+  const trace={kind:"prose",scope:"body",status:"confirmed",start:0,end:raw.length,rows,reasons:[],
+    shared:[{role:"field",donor:field,receivers:[0,1]}]};
+  return {raw,doc,trace};
+}
+
+test("a borrowed label needs a unique donor at the original address and an actual receiving row",()=>{
+  const {raw,doc,trace}=bindings();
+  assert.equal(api.license(raw,trace,doc,[]).ok,true);
+  for(const tamper of [
+    x=>x.rows[1].candidates.push({role:"field",ref:x.rows[1].axis,via:"context"}),
+    x=>x.shared[0].donor=x.rows[0].axis,
+    x=>x.shared[0].receivers.push(2),
+    x=>x.rows[1].condition=x.rows[0].axis,
+  ]){
+    const changed=structuredClone(trace);
+    tamper(changed);
+    assert.equal(api.license(raw,changed,doc,[]).ok,false);
+  }
+});
+
+test("refused interpretations survive approval of a distinct reading without disclosing source text",()=>{
+  const {raw,doc,trace}=bindings();
+  const accepted=api.license(raw,trace,doc,[]);
+  const held=structuredClone(trace);
+  held.status="suggested";
+  held.reasons=["ambiguous-field"];
+  delete held.rows[1].field;
+  const examine=order=>{
+    const g={blocks:[flow(raw)],structure50:{charts:[]}};
+    for(const t of order){
+      const row=api.recordReading(g,0,0,t);
+      api.settle(row,t===trace?accepted:undefined,"unresolved-binding");
+    }
+    return api.readingLedger(g).report(0,0)[0];
+  };
+  const a=examine([trace,held]),b=examine([held,trace]);
+  assert.deepEqual(a,b);
+  assert.equal(a.authorization,"licensed");
+  assert.equal(a.alternatives?.length,2);
+  assert.ok(a.alternatives.some(x=>x.authorization==="refused"&&x.missing.includes("field")));
+  assert.deepEqual(a.bindings[0].value,[0,18,20]);
+  assert.deepEqual(a.bindings[1].field,[0,0,10]);
+  assert.ok(!JSON.stringify(a).includes("Attendance"));
+  const row=api.recordReading({structure50:{charts:[]}},0,0,trace);
+  api.settle(row,{...accepted,scope:"quote"},"speaker-change");
+  assert.equal(row.authorization,"refused");
+});
+
+test("an unpaired measurement retains its scope, modality and missing roles without promotion",()=>{
+  const raw="In 2026 the trial may not reach 12 out of 50.";
+  const ref=token=>({owner:0,start:raw.indexOf(token),end:raw.indexOf(token)+token.length,text:token});
+  const doc={blocks:[{kind:"paragraph",start:0,end:raw.length,scope:"body",
+    atoms:[{...ref("2026"),kind:"time"}],issues:["guarded"]}]};
+  const clause={start:0,end:raw.length,scope:"body",owner:0,guards:["protected-syntax"],
+    amounts:[{value:ref("12")},{value:ref("50")}],dates:[ref("2026")]};
+  const traces=api.retainObservations(raw,doc,[],[clause]);
+  assert.equal(traces?.length,1);
+  assert.equal(traces[0].status,"incomplete");
+  const g={blocks:[flow(raw)],structure50:{charts:[]}};
+  const row=api.recordReading(g,0,0,traces[0]);
+  assert.deepEqual(row.missing,["axis","field","unit"]);
+  assert.deepEqual(row.context.map(x=>x.role),["time","modality","negation","denominator"]);
+  assert.equal(row.context.every(x=>x.source[1]>x.source[0]),true);
+  assert.equal(api.license(raw,traces[0],doc,[]).ok,false);
+  assert.equal(api.retainObservations(raw,doc,traces,[clause]).length,1);
 });
