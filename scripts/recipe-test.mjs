@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import {build} from "esbuild";
+import {table} from "./atlas-fixtures.mjs";
 
 const data=JSON.parse(fs.readFileSync("scripts/selection-catalog.json","utf8"));
 const count=(obj,n,kind)=>assert.equal(Object.keys(obj??{}).length,n,kind);
@@ -55,6 +56,8 @@ const script=await build({stdin:{resolveDir:process.cwd(),contents:[
   'export {paintChart} from "./src/v3/visual"',
   'export {prepareCharts} from "./src/v3/panels"',
   'export {FigureBook} from "./src/v2/edits"',
+  'export {parseNote} from "./src/v2/source"',
+  'export {DEFAULT_SETTINGS} from "./src/settingsDefaults"',
   'export * from "./src/v3/decision"',
   'export {rules} from "./src/v3/selectionIndex"'
 ].join("\n")},bundle:true,format:"esm",write:false,platform:"node",footer:{js:"//# sourceURL=recipe-engine.js"},plugins:[{name:"host",setup(b){
@@ -225,3 +228,19 @@ const bothWrong=structuredClone(sides);
 bothWrong.forEach(s=>s.rows.forEach((r,i)=>{r.emphasized=i===0}));
 assert.ok(api.compareSides(bothWrong,pairedProof).includes("recipe:same-focus"));
 console.log(JSON.stringify({observedRules:[4,72,77],pairedCounterexamples:9,staticOutput:"tri-state"}));
+
+for(const [columns,rows,context,expected] of [
+ [pairHead,pairs,beforeAfter,"before-after-two-up"],
+ [["항목","변경 전(명)","변경 후(명)"],pairs,"전후 비교에서 가장 크게 증가한 항목은 무엇인가","before-after-two-up"],
+ [head,history,"**마지막 달**에 감소한 지역은 어디인가","last"],
+ [head,history,"Which regions fell in the last month?","last"]
+]){
+ const groups=await api.parseNote("## "+context+"\n\n"+table(columns,rows),{},{...api.DEFAULT_SETTINGS,externalImages:false});
+ const group=groups.find(g=>g.blocks.some(b=>b.kind==="table")),block=group.blocks.find(b=>b.kind==="table");
+ const book=new api.FigureBook({});
+ book.anchor=group.semantic.id;
+ const result=await api.prepareCharts(block,"chart",book,group.heading,0,"sparse",false,"combined");
+ assert.equal(result.selection.recipe??result.selection.focus?.mode,expected,group.heading);
+ if(expected==="last")assert.deepEqual(result.selection.focus.labels,["부산","대전"]);
+}
+console.log(JSON.stringify({parsedHeadings:4}));

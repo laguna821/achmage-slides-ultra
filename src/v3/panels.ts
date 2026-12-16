@@ -220,7 +220,7 @@ export async function prepareCharts(
   const specialist = intent === "source" && !licensed?.length && !b.tableProtected;
   const selection = !legacy && mode !== "baseline" && p && !b.tableProtected && !entry.hidden &&
     !summary && !Object.keys(patch).length && (intent==="native" || specialist)
-    ? chooseVisuals(p,valid,context,mode) : undefined;
+    ? chooseVisuals(p,valid,plain(context),mode) : undefined;
   const ordered: Option[] = selection?.ordered ?? valid;
   const rejected = (option:Option, reason:string) => {
     if(selection)selection.rejected.push({kind:option.kind,reason,instead:[]});
