@@ -347,3 +347,42 @@ test("an unpaired measurement retains its scope, modality and missing roles with
   assert.equal(api.license(raw,traces[0],doc,[]).ok,false);
   assert.equal(api.retainObservations(raw,doc,traces,[clause]).length,1);
 });
+
+test("two independent procedural decisions split unless the author connects the evidence",()=>{
+  for(const [title,goal,other,proof] of [
+    ["사업 현황","심사 대기 시간을 단축해야 한다.","다음 분기 예산 증액을 승인해야 한다.","근거: 전체 10일 중 대기 시간이 7일이다."],
+    ["Program status","We must reduce waiting time.","We must approve the new budget.","Evidence: waiting accounts for 7 of 10 days."],
+  ]){
+    const separate=read(group(title,[flow(goal),flow(other)]));
+    assert.equal(separate.status,"conflict");
+    assert.deepEqual(separate.boundaries,[1]);
+    const related=read(group(title,[flow(goal),flow(proof)]));
+    assert.equal(related.status,"resolved");
+    assert.deepEqual(related.keep,[1]);
+    assert.deepEqual(related.primary,[goal]);
+    assert.deepEqual(related.evidence,[proof]);
+  }
+});
+
+test("a neutral lookup, quotation and ordered procedure have literal in-area witnesses",()=>{
+  const tasks=[{kind:"list",start:1,items:["<strong>Review</strong>","File"]}];
+  assert.deepEqual(read(group("Plan",tasks)).peers,["Review","File"]);
+  const grid={kind:"table",head:["날짜","행사"],rows:[["1월","등록"],["2월","개선"]]};
+  assert.deepEqual(read(group("업무 목록",[grid])).peers,["날짜","행사"]);
+  const quote=read(group("Accounts",[flow("We need a break. — Pat","blockquote")]));
+  assert.deepEqual(quote.primary,[]);
+  assert.deepEqual(quote.peers,["We need a break. — Pat"]);
+  const example=read(group("사례",[flow("예시: 오이는 채소다.")]));
+  assert.deepEqual(example.peers,["예시: 오이는 채소다."]);
+});
+
+test("a named assertion cannot be silently replaced by the answer to an open question",()=>{
+  for(const text of ["서울만 마지막 달에 감소했다.","서울은 두 구간 모두 하락했다.","Seoul fell in the last month."]){
+    const result=read(group(text,[longTable()]));
+    assert.equal(result.status,"unknown");
+    assert.deepEqual(result.primary,[]);
+    assert.deepEqual(result.forbidden,[]);
+  }
+  assert.deepEqual(api.trendFocus("Which groups declined in the most recent month?",series),
+    {mode:"last",labels:["부산","대전"]});
+});

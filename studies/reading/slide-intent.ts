@@ -21,7 +21,7 @@ function trendTask(heading:string,size:number): {mode:TrendFocus["mode"]; direct
   const decreases=down.test(text), increases=up.test(text);
   if(!decreases&&!increases)return {mode:"neutral"};
   const two=pair.test(text), all=two||every.test(text), last=latest.test(text);
-  if(decreases===increases||all===last||two&&size!==3||extraOperation.test(text.replace(pair,"")))
+  if(decreases===increases||all===last||two&&size!==3||extraOperation.test(text.replace(pair,"").replace(/\bmost recent\b/gu,"")))
     return {mode:"unknown"};
   return {mode:all?"all":"last",direction:decreases?"down":"up"};
 }
@@ -33,6 +33,8 @@ export function trendFocus(heading:string, series:readonly Series[], times?:read
      series.some(s=>s.values.length!==size||!s.values.every(Number.isFinite)))return {mode:"unknown",labels:[]};
   const {mode,direction}=trendTask(heading,size);
   if(mode==="unknown")return {mode,labels:[]};
+  if(mode!=="neutral"&&!ask.test(heading)&&!/\b(?:list|identify|find)\b|(?:한|된|던|간|는|진|른)\s+[가-힣]+\s*$/iu.test(heading))
+    return {mode:"unknown",labels:[]};
   if(mode==="neutral")return {mode,labels:series.map(s=>s.label)};
   if(times&&(times.length!==size||!matchingPeriods(heading,mode,times)))return {mode:"unknown",labels:[]};
   const first=mode==="last"?size-1:1;
@@ -251,7 +253,7 @@ function tableIntent(intent:SlideIntent,heading:string,table:number,grid?:TrendG
 const ask=/[?？]\s*$|(?:는가|인가|일까|나요|할까)[.。]?$|^(?:which|who|how|when|what|why|where)\b/iu;
 const contrast=/^(?:반면|그러나|하지만|반론|반대\s*의견|이에\s*반해|한편으로|반대로|반례|대조적으로)|^(?:by contrast|in contrast|on the other hand|however|whereas|conversely|counterargument|counterexample)\b/iu;
 const symmetry=/찬반|장단점|양면|대안\s*비교|비교\s*(?:검토|평가)|대조|득실|\b(?:versus|vs\.?|pros and cons|trade[- ]offs?|alternatives|both sides|compare|comparison)\b/iu;
-const reason=/^(?:따라서|그렇기에|그러므로|이\s*때문에|이로\s*인해|이에\s*따라|왜냐하면|근거\s*[:：]|이유\s*[:：])|(?:을|를)\s*(?:근거|이유|바탕)로|(?:때문에|인해|덕분에)|\b(?:because|therefore|consequently|as a result|for this reason|based on|given this|thus|in light of|evidence for)\b/iu;
+const reason=/^(?:따라서|그렇기에|그러므로|이\s*때문에|이로\s*인해|이에\s*따라|왜냐하면|근거\s*[:：]|이유\s*[:：])|(?:을|를)\s*(?:근거|이유|바탕)로|(?:때문에|로\s*인해|덕분에)|^evidence\s*:|\b(?:because|therefore|consequently|as a result|for this reason|based on|given this|thus|in light of|evidence for)\b/iu;
 const qualification=/^(?:다만|예외|단(?=[,，:\s])|한정|조건|제외|만약|주의\s*[:：]|적용\s*범위|조사\s*범위|분모)|(?:에\s*한함|에\s*한해|만\s*해당|경우에만|제외(?:한[다]?|했|함|된|되|$))|\b(?:only|unless|except|excluding|excluded|excludes|provided that|restricted to|subject to|conditional on|limited to|denominator|if)\b/iu;
 const guarded=/않|아닌|아니[다었]|아님|불확실|가능성|여부|아직|잠정|수\s*있|추정|예상|가정|[가-힣]다면|\b(?:not|never|no|uncertain|possibly|may|might|could|would|unlikely|estimated|estimate|hypothetical|allegedly|if|unless)\b|n['’]t\b/iu;
 const quotation=/[“「『«]|(?:^|[\s,:])"[^"]+"|(?:라고|다고)\s*(?:말|밝|전|주장|답)|\b(?:according to|reportedly|said|stated|argued|claimed)\b/iu;
@@ -412,26 +414,37 @@ function reading(g:DocumentGroup,rows:Located[],intent:SlideIntent,title:string)
     const table=tables[0];
     const owner=table.parent>=0?describe(g.blocks[table.parent]).text:title;
     const task=questions[0]?.text??owner;
-    if(tables.length===1)tableIntent(intent,task,table.block,table.grid);
+    if(tables.length===1){
+      tableIntent(intent,task,table.block,table.grid);
+      const original=g.blocks[table.block];
+      if(original.kind==="table"&&!table.grid&&intent.status==="resolved")
+        intent.peers=original.head.map(plain).filter(Boolean).map(anchor);
+    }
     else if(up.test(task)||down.test(task))unknown(intent,"ambiguous-table-scope");
   }else if(questions.length){
     intent.purpose="question";
     intent.primary=[anchor(questions[0].text)];
   }else if(content.every(r=>r.voice==="quotation")){
     intent.purpose="quotation";
+    intent.peers=content.map(r=>anchor(r.text)).filter(Boolean);
   }else if(content.some(r=>r.role==="sequence")){
     intent.purpose="sequence";
+    intent.peers=content.filter(r=>r.role==="sequence").flatMap(r=>r.entries??[r.text]).filter(Boolean).map(anchor);
   }else if(content.some(r=>r.role==="comparison"||r.role==="lookup")){
     intent.purpose=content.some(r=>r.role==="comparison")?"comparison":"lookup";
+    intent.peers=content.filter(r=>r.role==="comparison"||r.role==="lookup").flatMap(r=>r.entries??[r.text]).filter(Boolean).map(anchor);
   }else if(content.every(r=>r.role==="figure")){
     intent.purpose="figure";
     unknown(intent,"unread-media");
   }else if(content.some(r=>r.role==="example")){
     intent.purpose="example";
+    intent.peers=content.filter(r=>r.role==="example").map(r=>anchor(r.text));
   }else if(ask.test(title)){
     intent.purpose="question";
+    if(start===0)intent.primary=[anchor(title)];
   }else if(content.some(r=>r.role==="evidence")){
     intent.purpose="lookup";
+    intent.peers=content.filter(r=>r.role==="evidence").map(r=>anchor(r.text));
   }else {
     unknown(intent,"no-unique-task");
   }
