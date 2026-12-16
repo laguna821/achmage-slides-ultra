@@ -167,3 +167,30 @@ const multi = key.assignments.find(packet => packet.items.some(row => row.pages.
 await exercise(multi, true);
 await exercise(multi, false);
 console.log("Reader comparison OK: 12 inputs × 3 builds, 45 packets, 270 blinded trials. Synthetic checks only.");
+
+
+{
+  const versions=["a","b","c","d"],names=["overview","nested","local","synthesis","separate"];
+  const docs=versions.map((_,i)=>({...capture(i),results:names.map(id=>({
+    id,input:hash(id),pages:[{image:hash(png)}],
+  }))}));
+  const mats=readCaptures(versions,file=>file.endsWith("comparison.json")?
+    Buffer.from(JSON.stringify(docs[versions.indexOf(file[0])])):png);
+  const files=new Map();
+  createKit(mats,{seed:"dense-synthetic"},(name,data)=>files.set(name,data));
+  const {assignments,builds}=JSON.parse(files.get("admin/key.json"));
+  assert.equal(builds.length,4);
+  assert.equal(assignments.length,16);
+  for(const a of assignments){
+    assert.equal(a.items.length,2);
+    assert.equal(new Set(a.items.map(i=>i.family)).size,2);
+    const document=files.get("participants/"+a.code+"/index.html");
+    for(const build of builds)assert(!document.includes(build.sha)&&!document.includes(build.main));
+  }
+  for(const id of names){
+    const rows=assignments.flatMap(a=>a.items.filter(r=>r.id===id));
+    for(let i=0;i<4;i++)assert.equal(rows.filter(r=>r.build===i).length,id==="separate"?4:1);
+  }
+  assert.equal(JSON.parse(files.get("admin/protocol.json")).status,"unconfirmed");
+  console.log("Four builds and five high-density tasks assigned anonymously without repeated siblings.");
+}

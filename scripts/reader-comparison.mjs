@@ -4,7 +4,7 @@ import {dirname, join, resolve} from "node:path";
 import {pathToFileURL} from "node:url";
 import {parseArgs} from "node:util";
 
-const families = {
+const standard = {
   regions: ["neutral", "all", "last", "en-all", "en-last"],
   waiting: ["proof", "conflict", "en-conflict"],
   comparison: ["comparison"],
@@ -12,7 +12,11 @@ const families = {
   path: ["path"],
   definition: ["definition"],
 };
-const ids = Object.values(families).flat();
+const dense = {inspection: ["overview", "nested", "synthesis", "local"], decisions: ["separate"]};
+function topics(n) {
+  check(n === 3 || n === 4, "일반 문항은 세 판, 고밀도 문항은 네 판이 필요합니다.");
+  return n === 4 ? dense : standard;
+}
 const hash = data => createHash("sha256").update(data).digest("hex");
 const digest = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 const json = data => JSON.stringify(data, null, 2) + "\n";
@@ -21,7 +25,7 @@ function check(ok, message) {
 }
 
 export function readCaptures(folders, read = readFileSync) {
-  check(folders.length === 3, "비교할 폴더 세 개가 필요합니다.");
+  const ids = Object.values(topics(folders.length)).flat();
   const inputHashes = new Map(), mains = new Set();
   return folders.map(folder => {
     const bytes = read(join(folder, "comparison.json"));
@@ -52,23 +56,24 @@ export function readCaptures(folders, read = readFileSync) {
   });
 }
 
-function protocolFor(glimpseMs, preview) {
+function protocolFor(glimpseMs, preview, arms) {
+  const families = topics(arms);
   return {
     status: "unconfirmed", preview, glimpseMs, families,
-    unit: "한 독자에게 한 폴더만 전달합니다. 3인 단위로 같은 문항을 서로 다른 세 판에 배정합니다. 45개 폴더는 배정 주기이며 목표 표본 수가 아닙니다.",
+    unit: arms === 4 ? "각 독자가 네 판 중 하나로 배정된 동일 주제 변형 한 편과 독립 결정 한 편을 읽습니다. 16개 폴더는 네 판에 걸쳐 배정을 균형 있게 순환하는 단위입니다." : "한 독자에게 한 폴더만 전달합니다. 3인 단위로 같은 문항을 서로 다른 세 판에 배정합니다. 45개 폴더는 배정 주기이며 목표 표본 수가 아닙니다.",
     display: "각 원고의 첫 장만 잠깐 보여 주고 가립니다. 첫 요지를 확정한 뒤에는 그 판의 모든 장을 순서대로 탐색할 수 있습니다.",
     beforeStudy: [
       "이 자료만으로 본 시험을 시작할 수 없습니다. 원고·글꼴·설정·자산을 독립 대조하고 페이지별 원문 구간과 질문의 누락·분할을 확인하세요. 캡처에는 글꼴·설정·자산 해시가 없습니다.",
       "화면을 보기 전 별도 판독자가 원문에서 허용 요지·동등 답·필수 근거·조건·금지 해석을 정하고 불일치와 미확정 문항을 남깁니다. 판독자와 참가자를 분리하세요.",
-      "노출 시간, 표집·중단·제외 규칙, 두 기준판 각각에 대한 최소 개선 폭과 비열화 한계, 불확실성 산출법을 사전 봉인하세요. 기본 시간은 점검용입니다.",
-      "언어·전문성별로 세 판을 균형 배정하세요. 이 묶음은 짧은 예시 원고로만 구성되어 고밀도 사업계획서와 일반 원고에 대한 별도 검증이 필요합니다.",
+      "노출 시간, 표집·중단·제외 규칙, 각 기준판에 대한 최소 개선 폭과 비열화 한계, 불확실성 산출법을 사전 봉인하세요. 기본 시간은 점검용입니다.",
+      "언어·전문성별로 각 판을 균형 배정하세요. 이 묶음은 짧은 예시 원고로만 구성되어 고밀도 사업계획서와 일반 원고에 대한 별도 검증이 필요합니다.",
       "admin은 진행자만 보관합니다. 한 사람에게 participants 아래 지정 폴더 하나만 통째로 전달하세요. 파일명과 PNG 해시는 key.json과 대조하세요.",
     ],
     scoring: [
       "study·code·token으로 배정표와 응답을 연결합니다. 점검, 자동화, 중복, 노출 중단과 무응답을 구분하고 실제 참여가 확인된 응답만 사전 규칙에 따라 독립 채점하세요.",
       "첫 요지는 주제만 언급, 관계까지 정확, 경쟁 결론, 방향·범위 반전, 무응답으로 나눕니다. 과제별 허용 답을 적용하고 제목 암기를 요구하지 않습니다.",
       "근거 정답, 조건 누락, 탐색 시간, 포기, 페이지 왕복, 필수 조작, 부담과 정돈감을 따로 봅니다. 독자·원고의 반복 측정과 언어·밀도별 오독을 분리하세요.",
-      "첫 요지 개선과 근거·조건·부담의 비열화를 두 기준판에 대해 각각 판단합니다. 실제 판독과 불확실성 검토 전 효과는 미확정입니다.",
+      "첫 요지 개선과 근거·조건·부담의 비열화를 각 기준판별로 판단합니다. 실제 판독과 불확실성 검토 전 효과는 미확정입니다.",
     ],
   };
 }
@@ -77,7 +82,8 @@ export function createKit(captures, {seed = randomBytes(24).toString("hex"), gli
   check(Number.isSafeInteger(glimpseMs) && glimpseMs > 0 && glimpseMs <= 2_147_483_647, "노출 시간은 양의 정수 밀리초로 입력하세요.");
   check(typeof seed === "string" && seed.length > 0, "비어 있는 seed입니다.");
   const builds = captures.map(({sha, main, manifestSha256}) => ({sha, main, manifestSha256}));
-  const protocol = json(protocolFor(glimpseMs, preview));
+  const arms = captures.length, families = topics(arms);
+  const protocol = json(protocolFor(glimpseMs, preview, arms));
   const protocolSha256 = hash(protocol);
   const study = hash(json({builds, protocolSha256, seed, ui: hash(participant.toString())})).slice(0, 24);
   const opaque = (...parts) => createHmac("sha256", seed).update(JSON.stringify([study, ...parts])).digest("hex").slice(0, 24);
@@ -90,15 +96,15 @@ export function createKit(captures, {seed = randomBytes(24).toString("hex"), gli
   const cycle = [...variants.values()].reduce((n,v)=>n*v.length/gcd(n,v.length),1);
   for (let block = 0; block < (preview ? 1 : cycle); block++) {
     const offsets = shuffle(order, "offset-" + block);
-    for (let arm = 0; arm < 3; arm++) {
-      const serial = block * 3 + arm;
+    for (let arm = 0; arm < arms; arm++) {
+      const serial = block * arms + arm;
       const code = opaque("packet", serial);
       const dir = "participants/" + code + "/";
       const items = order.map((_, position) => {
         const family = order[(serial + position) % order.length];
         const choices = variants.get(family);
         const id = choices[block % choices.length];
-        const build = (offsets.indexOf(family) + arm) % 3;
+        const build = (offsets.indexOf(family) + arm) % arms;
         const {input, pages} = captures[build].rows.get(id);
         const token = opaque("item", code, position);
         return {token, family, id, input, build, pages: pages.map(({image, data}, k) => {
@@ -142,11 +148,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const {positionals, values} = parseArgs({allowPositionals: true, options: {
     seed: {type: "string"}, "glimpse-ms": {type: "string"}, preview: {type: "boolean"}, help: {type: "boolean"},
   }});
-  if (values.help || positionals.length !== 4) {
-    console.log("node scripts/reader-comparison.mjs <capture-a> <capture-b> <capture-c> <new-output> [--seed S] [--glimpse-ms N] [--preview]");
+  if (values.help || ![4, 5].includes(positionals.length)) {
+    console.log("node scripts/reader-comparison.mjs <capture-a> <capture-b> <capture-c> [capture-d] <new-output> [--seed S] [--glimpse-ms N] [--preview]");
     if (!values.help) process.exitCode = 1;
   } else {
-    const result = writeKit(positionals.slice(0, 3), positionals[3], {
+    const result = writeKit(positionals.slice(0, -1), positionals.at(-1), {
       seed: values.seed, glimpseMs: Number(values["glimpse-ms"] ?? 5000), preview: values.preview,
     });
     console.log(JSON.stringify(result));
