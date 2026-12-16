@@ -11,7 +11,9 @@ import {
   choosePreset,
   presetFor,
   DEFAULT_SETTINGS,
+  layoutTarget,
   migrate,
+  swapLayout,
   swapSnapshot,
   upgradeBackups,
   PRESETS,
@@ -327,15 +329,16 @@ export class AchmageSettingTab extends PluginSettingTab {
           await save();
         }),
     );
+    const scopes = kr
+      ? { semantic: "문서 단위 · 5.1", blocks: "블록 단위 · 5.0" }
+      : { semantic: "Document · 5.1", blocks: "Blocks · 5.0" };
     if (s.layoutEngine !== "v2") {
       row(
         kr ? "배치 범위" : "Composition scope",
         kr ? "문서 단위는 소제목과 관련 자료를 한눈에 보여 줍니다. 이전 장표와 비교하려면 블록 단위를 선택하세요."
            : "Group related subsections on a shared page or use block composition for older decks.",
       ).addDropdown((d) =>
-        choices(d, kr
-          ? {semantic: "문서 단위 · 5.1", blocks: "블록 단위 · 5.0"}
-          : {semantic: "Document · 5.1", blocks: "Blocks · 5.0"})
+        choices(d, scopes)
           .setValue(s.layoutEngine === "blocks" ? "blocks" : "semantic")
           .onChange(async v => {
             s.layoutEngine = v === "blocks" ? "blocks" : "semantic";
@@ -485,6 +488,7 @@ export class AchmageSettingTab extends PluginSettingTab {
             await save();
           }),
       );
+    const nextLayout = layoutTarget(s);
     row(
       kr ? "배치 엔진" : "Layout engine",
       kr
@@ -493,42 +497,12 @@ export class AchmageSettingTab extends PluginSettingTab {
     ).addButton((b) =>
       b
         .setButtonText(
-          s.layoutEngine === "v2"
-            ? kr
-              ? "5.0으로 전환"
-              : "Use 5.0"
-            : kr
-              ? "이전 배치로 복원"
-              : "Restore previous layout",
+          nextLayout === "v2"
+            ? kr ? "이전 배치로 복원" : "Restore previous layout"
+            : kr ? scopes[nextLayout] + " 사용" : "Use " + scopes[nextLayout],
         )
         .onClick(async () => {
-          const legacy = s.layoutEngine !== "v2";
-          const {
-            legacyLayout,
-            externalImages,
-            olderUpgradeSnapshots,
-            priorUpgradeSnapshot,
-            upgradeSnapshot,
-            slideEdits,
-            figureEdits,
-            groupPreferences,
-            previousSettings,
-            ...saved
-          } = s;
-          if (legacyLayout) Object.assign(s, legacyLayout);
-          Object.assign(s, {
-            legacyLayout: saved,
-            externalImages,
-            olderUpgradeSnapshots,
-            priorUpgradeSnapshot,
-            upgradeSnapshot,
-            slideEdits,
-            figureEdits,
-            groupPreferences,
-            previousSettings,
-            layoutEngine: legacy ? "v2" : "semantic",
-            settingsVersion: DEFAULT_SETTINGS.settingsVersion,
-          });
+          swapLayout(s);
           await save(true);
         }),
     );

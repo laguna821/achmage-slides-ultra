@@ -8,7 +8,8 @@ const bundle = await build({
   stdin: {
     contents: `import { compose } from './src/v2/render';
     import {DEFAULT_SETTINGS as defaults, migrate, swapSnapshot} from "./src/settingsDefaults";
-    import { clearLayoutCache } from './src/v2/cache';
+    import { clearLayoutCache, digest } from './src/v2/cache';
+    window.digest = digest;
     import {PretextMeasurementEngine} from "./src/measurement/PretextMeasurementEngine";
     import {prepare,layout,prepareWithSegments,measureNaturalWidth,measureLineStats} from "./src/vendor/pretext/layout";
     Object.assign(window,{PretextMeasurementEngine,prepare,layout,prepareWithSegments,measureNaturalWidth,measureLineStats});
@@ -95,6 +96,22 @@ await page.addStyleTag({ content: readFileSync("styles.css", "utf8") });
 await page.addScriptTag({ content: bundle.outputFiles[0].text });
 
 try {
+  const oldCount = await page.evaluate(async () => {
+    const vault = { getName: () => "pre-upgrade-cache" };
+    const read = req => new Promise((resolve, reject) => {
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    const req = indexedDB.open("asu-layout-" + await digest(vault.getName()), 1);
+    req.onupgradeneeded = () => req.result.createObjectStore("notes", { keyPath: "id" }).createIndex("age", "at");
+    const db = await read(req);
+    try {
+      await read(db.transaction("notes", "readwrite").objectStore("notes").put({ id: "old", engine: "5.0.1" }));
+      await clearLayoutCache(vault);
+      return await read(db.transaction("notes").objectStore("notes").count());
+    } finally { db.close(); }
+  });
+  assert.equal(oldCount, 0, "clearing the cache left pre-upgrade notes in IndexedDB");
   // The file name is a fallback, whereas a supplied title is intentional.
   // Exercise the same note with and without the host's name and compare the
   // committed source ranges in preview, offline HTML and the movie path.

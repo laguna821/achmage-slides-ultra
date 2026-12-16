@@ -45,9 +45,9 @@ const legacy=[
     aliases:["2024","River","2024년","2025년"],expected:["East1","River","West1","West2"] }
 ];
 
-async function replayStoredLabels({legacy,md}){
+async function replayStoredLabels({legacy,md,layoutEngine}){
   const opts={sourcePath:"Legacy.md"};
-  const settings={...defaults,cacheLayouts:false,externalImages:false,layoutEngine:"semantic",
+  const settings={...defaults,cacheLayouts:false,externalImages:false,layoutEngine,
     autoChart:true,autoDiagrams:true,motion:"reduce",headingDivider:[1,2],density:"sparse"};
   const first=await compose(md,{},settings,{},{...opts,editable:true});
   const keys=legacy.map(q=>first.editorEntries.find(e=>
@@ -57,6 +57,10 @@ async function replayStoredLabels({legacy,md}){
     const patches=Object.fromEntries(legacy.map((q,i)=>[keys[i],
       mode==="unchanged"?q.patch:{...q.patch,labels:q.aliases}]));
     const stored=JSON.stringify(patches);
+    if(layoutEngine==="blocks"){
+      const upgraded=await compose(md,{},{...settings,layoutEngine:"semantic",figureEdits:{[opts.sourcePath]:patches}},{},opts);
+      for(const key of keys)if(!upgraded.heldKeys.includes(key))faults.push(mode+" unproven legacy edit applied");
+    }
     const deck=await compose(md,{},{...settings,figureEdits:{[opts.sourcePath]:patches}},{},opts);
     if(JSON.stringify(patches)!==stored)faults.push(mode+" edited stored patches");
     const frame=document.createElement("iframe");
@@ -68,7 +72,7 @@ async function replayStoredLabels({legacy,md}){
       await ready;
       const doc=frame.contentDocument;
       for(const [i,q] of legacy.entries()){
-        const kind=q.patch.kind, tag=mode+" "+kind;
+        const kind=q.patch.kind, tag=layoutEngine+" "+mode+" "+kind;
         if(deck.heldKeys.includes(keys[i]))faults.push(tag+" held edit");
         const selector='[data-figure="'+keys[i]+'"]';
         const table=doc.querySelector("#stage table"+selector);
@@ -107,7 +111,8 @@ const replay=[],screenshots=new Set();
 try{
   await page.setViewportSize({width:1920,height:1080});
   await page.emulateMedia({reducedMotion:"reduce"});
-  replay.push(...await page.evaluate(replayStoredLabels,{legacy,md:markdown(legacy)}));
+  for(const layoutEngine of ["blocks","semantic"])
+    replay.push(...await page.evaluate(replayStoredLabels,{legacy,md:markdown(legacy),layoutEngine}));
   console.log("stored labels",replay);
   for(const theme of sceneNames)for(const tone of tones)for(const density of policies){
     const id=[theme,tone,density].join("-");

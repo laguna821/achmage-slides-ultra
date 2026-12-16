@@ -54,6 +54,30 @@ try {
     check(chart && chart.closest(".area") === table.closest(".area") && (key || chart.dataset.figure) && chart.textContent.includes("30억 원")&&chart.textContent.includes("20억 원"),"unit loss");
     const id=chart.dataset.figure;
     const patch=(name,action)=>({figureEdits:{[path]:{[name]:action}}});
+    const chartOnly={autoChart:true,autoDiagrams:false};
+    const weights="## Weights\n\n| Name | Weight (kg) |\n|---|---|\n| Cedar | ~~30~~ |\n| Reed | 20 |";
+    const dismissed=dom(await render(weights,chartOnly));
+    check(dismissed.querySelector("td s, td del")?.textContent==="30" && !dismissed.querySelector("figure"),
+      "chart includes a struck-out observation with prose diagrams disabled");
+    const ordinary=weights.replace("~~30~~","30");
+    const valid=dom(await render(ordinary,chartOnly));
+    check(valid.querySelectorAll("figure[data-grid-series] .bar").length===2,"valid chart lost with prose diagrams disabled");
+    const blocks={layoutEngine:"blocks"};
+    const oldTable=await render(ordinary,blocks);
+    const oldKey=dom(oldTable).querySelector("figure[data-figure]")?.dataset.figure;
+    check(oldKey && oldKey!==valid.querySelector("figure").dataset.figure,"missing independent Blocks key");
+    for(const edit of [{hidden:true},{labels:["Birch","Reed"]}]){
+      const saved=patch(oldKey,edit),before=JSON.stringify(saved);
+      const upgraded=await render(ordinary,saved);
+      const graphic=dom(upgraded).querySelector("figure");
+      check(upgraded.heldKeys.includes(oldKey) && graphic?.textContent.includes("Cedar") &&
+        !graphic.textContent.includes("Birch"),"unproven Blocks edit applied to document");
+      const recovered=await render(ordinary,{...saved,...blocks});
+      const restored=dom(recovered).querySelector("figure");
+      check(!recovered.heldKeys.includes(oldKey) && (edit.hidden ? !restored :
+        restored?.dataset.figure===oldKey && restored.textContent.includes("Birch")),"Blocks edit not restored");
+      check(JSON.stringify(saved)===before,"stored Blocks edit changed");
+    }
     const custom=await render(input,patch(id,{labels:["왼쪽","오른쪽"]}));
     check(!custom.heldKeys.length && dom(custom).querySelector("figure")?.textContent.includes("오른쪽"),"label edit");
     check(dom(custom).querySelector("table").textContent.includes("서관"),"edited the original table");

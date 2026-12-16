@@ -91,6 +91,41 @@ export const DEFAULT_SETTINGS: AchmageSettings = {
   cacheLayouts: true,
 };
 
+export function layoutTarget(s: AchmageSettings) {
+  if (s.layoutEngine !== "v2") return "v2";
+  return s.legacyLayout?.layoutEngine === "blocks" ? "blocks" : "semantic";
+}
+
+export function swapLayout(s: AchmageSettings) {
+  const layoutEngine = layoutTarget(s);
+  const {
+    legacyLayout,
+    externalImages,
+    olderUpgradeSnapshots,
+    priorUpgradeSnapshot,
+    upgradeSnapshot,
+    slideEdits,
+    figureEdits,
+    groupPreferences,
+    previousSettings,
+    ...saved
+  } = s;
+  if (legacyLayout) Object.assign(s, legacyLayout);
+  Object.assign(s, {
+    legacyLayout: saved,
+    externalImages,
+    olderUpgradeSnapshots,
+    priorUpgradeSnapshot,
+    upgradeSnapshot,
+    slideEdits,
+    figureEdits,
+    groupPreferences,
+    previousSettings,
+    layoutEngine,
+    settingsVersion: DEFAULT_SETTINGS.settingsVersion,
+  });
+}
+
 /** This copy includes the note edits. It must never alias active objects or
  * recursively include the other side of the reversible swap. */
 function snapshot(input:Partial<AchmageSettings>) {

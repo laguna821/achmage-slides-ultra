@@ -65,7 +65,7 @@ function open(name: string) {
   let existing = openStores.get(name);
   if (!existing) {
     existing = new Promise<IDBDatabase>((resolve, reject) => {
-      const r = indexedDB.open("asu-reading-test-52-" + name, 1);
+      const r = indexedDB.open("asu-layout-" + name, 1);
       r.onupgradeneeded = () =>
         r.result
           .createObjectStore("notes", { keyPath: "id" })

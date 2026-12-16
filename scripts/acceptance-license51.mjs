@@ -7,7 +7,7 @@ import { table } from "./atlas-fixtures.mjs";
 const bundle = await build({
   stdin: {
     contents: [
-      'export { DEFAULT_SETTINGS } from "./src/settingsDefaults"',
+      'export * as settings from "./src/settingsDefaults"',
       'export { parseNote } from "./src/v2/source"',
       'export { prepare } from "./studies/document/projection"',
       'export { FigureBook, validateEdit } from "./src/v2/edits"',
@@ -34,14 +34,27 @@ const bundle = await build({
   target: "es2022",
   footer: { js: "//# sourceURL=license51-tests.js" },
 });
-const { DEFAULT_SETTINGS, parseNote, prepare, FigureBook, validateEdit, profile, prepareCharts, closeLanguage } =
+const { settings, parseNote, prepare, FigureBook, validateEdit, profile, prepareCharts, closeLanguage } =
   await import("data:text/javascript;base64," + Buffer.from(bundle.outputFiles[0].contents).toString("base64"));
+const { DEFAULT_SETTINGS } = settings;
 after(() => closeLanguage());
 
-async function documentTable(head, rows) {
+test("a round trip through the previous layout restores the chosen composition scope", () => {
+  for (const layoutEngine of ["blocks", "semantic"]) {
+    const current = { ...DEFAULT_SETTINGS, layoutEngine, figureEdits: { "A.md": { key: { hidden: true } } } };
+    const edits = current.figureEdits;
+    settings.swapLayout(current);
+    assert.equal(current.layoutEngine, "v2");
+    settings.swapLayout(current);
+    assert.equal(current.layoutEngine, layoutEngine);
+    assert.equal(current.figureEdits, edits);
+  }
+});
+
+async function documentTable(head, rows, options = DEFAULT_SETTINGS) {
   const md = "## Measurements\n\n" + table(head, rows) + "\n";
-  const groups = await parseNote(md, {}, DEFAULT_SETTINGS);
-  await prepare(groups, md, DEFAULT_SETTINGS);
+  const groups = await parseNote(md, {}, options);
+  await prepare(groups, md, options);
   const group = groups.find(g => g.blocks.some(b => b.kind === "table"));
   const block = group.blocks.find(b => b.kind === "table");
   assert.equal(block.tablePolicy, true);
@@ -61,6 +74,16 @@ const data = [
   ["2025", "West", "37 kg", "32 kg"], ["2024", "East", "42 kg", "12 kg"],
   ["2024", "West", "35 kg", "28 kg"], ["2025", "East", "48 kg", "17 kg"],
 ];
+
+test("turning off prose diagrams keeps table verification and valid automatic charts", async () => {
+  const options = { ...DEFAULT_SETTINGS, autoDiagrams: false, autoChart: true };
+  const sample = value => documentTable(["Name", "Weight (kg)"], [["Cedar", value], ["Reed", "20"]], options);
+  const dismissed = await sample("~~30~~");
+  assert.equal(dismissed.block.tableProtected, true);
+  assert.deepEqual((await dismissed.render()).candidates, []);
+  const valid = await sample("30");
+  assert.equal((await valid.render()).certified.length, 1);
+});
 
 test("a document with dated targets exposes secondary views only on the measured board", async () => {
   const { render } = await documentTable(header, data);
@@ -144,6 +167,11 @@ test("the default document path keeps a licensed measurement and its original ed
   assertAddresses(panel, [[[0, 1], [1, 1]]]);
   assert.match(panel.candidates[0], /data-grid-owner="row" data-grid-series="0"/);
   assert(panel.candidates[0].includes('data-figure="' + panel.entry.key + '"'));
+  const focused = await render({ [panel.entry.key]: validateEdit(panel.entry, { focus: 1 }) });
+  assertAddresses(focused, [[[0, 1], [1, 1]]]);
+  const bars = focused.candidates[0].match(/<div class="bar".*?<\/div>/g);
+  assert.match(bars[0], /background:var\(--muted\)/);
+  assert.match(bars[1], /background:var\(--accent\)/);
   const changed = await render({ [panel.entry.key]: validateEdit(panel.entry, { labels: ["장갑", "우산"] }) });
   assert.deepEqual(changed.certified[0].labels, ["장갑", "우산"]);
   assertAddresses(changed, [[[0, 1], [1, 1]]]);
@@ -160,7 +188,10 @@ test("transposed bars address different columns of one source row", async () => 
   assert.deepEqual((await held.render()).candidates, []);
   const { render, block } = await documentTable(["지표", ...axes], [["수량 (개)", "12", "28", "17"]]);
   assert.deepEqual(block.verifiedSeries.map(p => p.labels), [axes]);
-  assertAddresses(await render(), [[[0, 1], [0, 2], [0, 3]]]);
+  const panel = await render();
+  assertAddresses(panel, [[[0, 1], [0, 2], [0, 3]]]);
+  const focused = await render({ [panel.entry.key]: validateEdit(panel.entry, { focus: 0 }) });
+  assert.equal(focused.candidates[0].match(/background:var\(--accent\)/g)?.length, 3);
 });
 
 test("two measurements share original rows without sharing pin identifiers", async () => {

@@ -37,7 +37,7 @@ function copyFixture() {
   cpSync(join(SOURCE_ROOT, "docs"), join(root, "docs"), { recursive: true });
   // Evidence links point to implementation, tests and example manuscripts. Include the
   // actual files, so link validation sees the same targets as the checkout.
-  const sources = run("git", ["ls-files", "-z", "--", "src", "scripts", "examples"], SOURCE_ROOT);
+  const sources = run("git", ["ls-files", "-z", "--", "src", "studies", "scripts", "examples"], SOURCE_ROOT);
   // Local review may precede staging the language runtime. Copy only the
   // additional implementation targets referenced by the licensing notice.
   const noticeTargets = ["src/v4/linguistic/engines.js", "src/v4/roleData.ts",

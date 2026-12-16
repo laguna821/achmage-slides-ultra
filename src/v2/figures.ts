@@ -132,6 +132,7 @@ export function diagrams(
 export interface ChartSource {
   owner: string;
   coordinates: readonly { row: number; column: number }[];
+  focus?: number;
 }
 
 /** Use a single shared zero line, including all-negative and mixed-sign series. */
@@ -195,6 +196,8 @@ export function chart(
     return ' data-vr="' + escape(source.owner) + '-' + index +
       '" data-vi="' + index + '" data-vc="' + column + '"';
   };
+  const emphasis = (i: number) => source?.focus == null ? "" :
+    source.coordinates[i].row - 1 === source.focus ? ";background:var(--accent)" : ";background:var(--muted)";
   const bars = ns.map(
     (n, i) =>
       '<div class="bar" tabindex="0" data-row="' +
@@ -207,7 +210,7 @@ export function chart(
       Math.min(p(0), p(n)) +
       "%;width:" +
       Math.abs(p(n) - p(0)) +
-      '%"></i><b style="left:' +
+      "%" + emphasis(i) + '"></i><b style="left:' +
       p(0) +
       '%"></b></span><strong>' +
       escape(plain(rows[i][1])) +

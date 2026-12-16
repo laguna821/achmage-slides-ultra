@@ -66,8 +66,13 @@ export async function prepare(groups:DocumentGroup[],raw:string,s:AchmageSetting
   }
   if(v==="E")await repeatedTables(groups,raw);
   const preserveGrid=v==="E"&&s.proseLayout!==false&&s.tier3BodyPolishing&&raw.includes("\t");
-  if(preserveGrid&&!visual)attachSourceGrids(groups,raw);
-  if(!visual||v==="C")return;
+  // Table charts have their own switch. They still need source-cell proof
+  // when automatic diagrams for prose are disabled.
+  const verifyTables=v==="E"&&s.autoChart!==false&&groups.some(g=>g.blocks.some(b=>b.kind==="table"));
+  if(v==="C"||(!visual&&!verifyTables)){
+    if(preserveGrid)attachSourceGrids(groups,raw);
+    return;
+  }
   const material=await collect(raw,tagPassages,true);
   signal?.throwIfAborted();
   if(preserveGrid)attachSourceGrids(groups,raw,material);
@@ -108,6 +113,7 @@ export async function prepare(groups:DocumentGroup[],raw:string,s:AchmageSetting
       b.verifiedSeries=accepted;
     }
   }
+  if(!visual)return;
   for(const t of traces){
     if(t.status!=="confirmed"||t.kind!=="prose"||!["body","quote"].includes(t.scope)||t.rows.some(r=>!r.field||!r.axis))continue;
     const a=locate(groups,t.rows[0].value.start),z=locate(groups,t.rows.at(-1)!.value.start);

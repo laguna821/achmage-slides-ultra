@@ -229,7 +229,7 @@ export async function prepareCharts(
       const html = comparisonFigure(
         { family: "bar", labels: proof.labels, values: proof.values },
         id + "-series-" + index, proof.metric, proof.marks ?? null,
-        { owner: id, coordinates: proof.coordinates },
+        { owner: id, coordinates: proof.coordinates, focus: patch.focus },
       );
       if (!html) break;
       const visible = proof.corner ? html.replace("</figcaption>", () =>
