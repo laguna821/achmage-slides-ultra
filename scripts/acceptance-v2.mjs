@@ -1315,7 +1315,7 @@ try {
             const deck = await compose(
               text,
               vault,
-              { ...defaults, ...change },
+              { ...defaults, semanticSelection: "baseline", ...change },
               {},
               { host: document, sourcePath: "cache.md", title: "cache" },
             );
@@ -1342,7 +1342,12 @@ try {
           });
           const cleared = await run(revised, { baseFontSize: 38 });
           const restored = await run(revised, { baseFontSize: 38 });
+          const pres = { semanticSelection: "combined" };
+          const firstRead = await run(md,pres);
+          const repeatRead = await run(md,{...pres,autoHideControls:false});
+          const recolor = await run(md,{...pres,sceneOpacity:0.35,tier3WashOpacity:0.55});
           return {
+            firstRead, repeatRead, recolor,
             base,
             display,
             partial,
@@ -1367,6 +1372,10 @@ try {
     assert.equal(warm.base.storage, "hit");
     assert.equal(warm.base.parsed, false);
     assert.equal(warm.display.measured, 0);
+    assert.equal(warm.firstRead.measured, 4);
+    assert.equal(warm.repeatRead.storage, "hit");
+    assert.equal(warm.repeatRead.measured, 0);
+    assert.equal(warm.recolor.measured, 4);
     assert.equal(warm.partial.measured, 1);
     assert.equal(warm.partial.reused, 3);
     assert.equal(warm.resized.measured, 4);

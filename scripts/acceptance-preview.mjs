@@ -178,6 +178,7 @@ try {
     };
     const settings = {
       ...DEFAULT_SETTINGS,
+      semanticSelection: "baseline",
       typographyMode: "auto",
       motion: "reduce",
     };
@@ -430,12 +431,18 @@ try {
     const s={...DEFAULT_SETTINGS,cacheLayouts:true,typographyMode:"auto"};
     const opts={sourcePath:"shifted.md",editable:true,livePreview:true};
     const text=state.initial.replace("첫째","두 번째");
+    const equal=state.initial.replace("첫째","둘째");
     await compose(state.initial,vault,s,{},opts);
+    const equalChanged=await compose(equal,vault,s,{},opts);
+    const equalFresh=await compose(equal,vault,{...s,cacheLayouts:false},{},opts);
     const changed=await compose(text,vault,s,{},opts);
     const fresh=await compose(text,vault,{...s,cacheLayouts:false},{},opts);
     const snapshot=d=>JSON.stringify(d.preview.pages.map(p=>[p.html,p.slideReview?.key,p.plan?.resolved?.spans]));
-    return {same:snapshot(changed)===snapshot(fresh),reused:changed.layoutStats.reused};
+    return {same:snapshot(changed)===snapshot(fresh),reused:changed.layoutStats.reused,
+      equal:snapshot(equalChanged)===snapshot(equalFresh),context:equalChanged.layoutStats.reused};
   });
+  assert.ok(shifted.equal,"equal source lengths do not prove equal section context");
+  assert.ok(shifted.context >= 1 && shifted.context < 3,"recheck affected presentation contexts but reuse the intact prefix");
   assert.ok(shifted.same,"a shifted source must match a clean composition");
   console.log("shifted source",shifted);
   await page.evaluate(() => state.unregister());
