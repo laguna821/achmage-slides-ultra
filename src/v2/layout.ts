@@ -368,7 +368,10 @@ export async function paginate(
       }
       const original:DocumentGroup & Indexed = groups[group];
       const pref = preferenceFor(original,prefs);
-      const guarded=!!original.semantic&&s.layoutEngine==="semantic"&&variant(s)==="E";
+      const documentEngine=!!original.semantic&&s.layoutEngine==="semantic"&&variant(s)==="E";
+      // Explicit document mode retains 5.1 automatic diagrams and prose.
+      // Reusing a licensed edit is independent of granting new chart rights.
+      const guarded=documentEngine&&s.semanticSelection!=="baseline";
       const editorial=guarded&&(s.semanticSelection==="combined"||s.semanticSelection==="rules");
       const paintedFocus=new WeakMap<Page,number>();
       // An approved interval can start *before* the list that supplies
@@ -515,21 +518,8 @@ export async function paginate(
       const blockId = (index: number) => "g" + namespace + "b" + index;
       const tracing=modern && s.layoutEngine!=="blocks" && s.layoutEngine!=="v2" &&
         !!s.semanticSelection && s.semanticSelection!=="baseline";
-      const savedProjections=new Set<string>();
-      const savedAssertions=new Map<string,string>();
-      if(guarded&&book.hasSavedEdits)for(const p of original.structure50?.charts??[]){
-        const l=p.license;
-        if(!l?.ok||!p.assertion||structured(original,p))continue;
-        for(const assertion of [p.assertion,p.previousAssertion]){
-          if(!assertion)continue;
-          const slot=await book.trial().add({family:"bar",labels:l.labels,values:l.values,assertion},
-            g.heading,JSON.stringify([l.metric,l.labels,l.values]),pages.length);
-          if(Object.keys(book.options(slot.key)).length){
-            savedProjections.add(l.sourceOccurrenceId);savedAssertions.set(p.assertion,assertion);
-            break;
-          }
-        }
-      }
+      const {sources:savedProjections,assertions:savedAssertions}=await book.savedClaims(
+        documentEngine?original.structure50?.charts??[]:[],g.heading,pages.length);
       const reader=tracing&&(s.semanticSelection==="rules"||s.semanticSelection==="combined")?readingPolicy(original,savedProjections):undefined;
       const traces=new Map<string,SelectionTrace>();
       const facetProofs=new Map<string,FacetWitness>();
@@ -2858,8 +2848,8 @@ export async function paginate(
       }
       // The source gate also covers the non-tracing modes and ledger cards.
       const outline=original.structure50;
-      const structure=guarded&&outline?{...outline,charts:outline.charts.filter(p=>
-        structured(original,p)||!!p.license?.ok&&savedProjections.has(p.license.sourceOccurrenceId))
+      const structure=documentEngine&&outline?{...outline,charts:outline.charts.filter(p=>
+        !guarded||structured(original,p)||!!p.license?.ok&&savedProjections.has(p.license.sourceOccurrenceId))
           .map(p=>p.assertion&&savedAssertions.has(p.assertion)?{...p,assertion:savedAssertions.get(p.assertion)}:p)}:outline;
       const locked51=(b:Block,i:number):Lease|undefined=>{
         const x=choices.get(g.blocks[i]);

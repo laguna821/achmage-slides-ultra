@@ -87,6 +87,24 @@ for(const [i,{key}] of old.entries()){
  const actual=await b.trial().add(slots[i],"Heading","source",2);
  assert.equal(actual.key,key,"a suppressed duplicate must not shift a saved key");
 }
+// Saved visibility belongs to the source even when it is normally chartable.
+for(const [kind,extra] of [["prose",{}],["list",{siblings:true}],["table",{card:{count:2}}]]){
+ const proof={ok:true,sourceOccurrenceId:"occ/"+kind,metric:"Distance",labels:["N","S"],values:["8","13"]};
+ const projection={license:proof,first:0,last:kind==="list"?1:0,reading:{kind},...extra,assertion:"now/"+kind,previousAssertion:"old/"+kind};
+ const create=(book,assertion)=>book.add({family:"bar",labels:proof.labels,values:proof.values,assertion},"Heading",JSON.stringify([proof.metric,proof.labels,proof.values]),0);
+ const oldKey=(await create(new api.FigureBook({}),projection.previousAssertion)).key;
+ const newKey=(await create(new api.FigureBook({}),projection.assertion)).key;
+ for(const alsoNew of [false,true]){
+  const book=new api.FigureBook({[oldKey]:{hidden:true},...(alsoNew?{[newKey]:{hidden:false}}:{})});
+  const found=await book.savedClaims([projection],"Heading",0);
+  assert.deepEqual([...found.sources],[proof.sourceOccurrenceId]);
+  const slot=await create(book,found.assertions.get(projection.assertion));
+  assert.equal(slot.key,alsoNew?newKey:oldKey);assert.equal(slot.hidden,!alsoNew);
+  const invalid={...projection,license:{...proof,ok:false}};
+  assert.equal((await book.savedClaims([invalid],"Heading",0)).sources.size,0);
+  assert.equal((await book.savedClaims([projection],"A different section",0)).assertions.size,0);
+ }
+}
 const normal=choice(0,1,0,"plain");
 const restored={...normal,shape:"saved",retained:1,cost:200};
 assert.equal(api.readPath([[normal,restored]],[])[0].shape,"saved");
