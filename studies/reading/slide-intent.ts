@@ -111,6 +111,7 @@ type TableTask={
 export type SourceSlice={block:number;from:number;to:number;columns?:number[]};
 export interface SlideIntent {
   hierarchy?:TaskTree;
+  readingGroups?:readonly import("./physical").ReadingGroup[];
   slices?:SourceSlice[];
   key:string;
   purpose:Purpose;

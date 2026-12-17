@@ -32,7 +32,7 @@ import { smallest } from "../../studies/document/ownership";
 import { inspectable, suggest } from "../v4/evidence";
 import { videoCss } from "../v5/videoLinks";
 import { calloutCss } from "../v5/callouts";
-import { presetFor } from "../settingsDefaults";
+import { externalImagePolicy, presetFor } from "../settingsDefaults";
 import { design } from "./presets";
 import { paginate, type Page } from "./layout";
 import { FigureBook } from "./edits";
@@ -64,9 +64,11 @@ export async function compose(
   options: RenderOptions = {},
 ): Promise<MeasuredDeck> {
   const host = options.host ?? activeDocument;
-  const s = { ...settings, headingDivider: [...settings.headingDivider] };
-  if(s.layoutEngine!=="v2"&&s.layoutEngine!=="blocks"&&
-    (s.semanticSelection==="combined"||s.semanticSelection==="rules"))s.externalImages=false;
+  const s = {
+    ...settings,
+    headingDivider: [...settings.headingDivider],
+    externalImages: externalImagePolicy(settings).allowed,
+  };
   const d = design(s, assets);
   const path = options.sourcePath ?? "";
   const prefs = s.groupPreferences?.[path] ?? {};
@@ -79,7 +81,7 @@ export async function compose(
   const snapshot=options.resolvedDocument;
   const isolated=!!(snapshot||options.onResolved);
   const parseKey=isolated?JSON.stringify([(s as {__section51?:boolean}).__section51,(s as {__cues51?:boolean}).__cues51,variant(s),meaningArm(s),controlReading(s),s.layoutEngine,s.semanticSelection,s.headingDivider,
-    s.externalImages!==false,path,options.title,options.titleOrigin]):"";
+    s.externalImages,path,options.title,options.titleOrigin]):"";
   if(snapshot&&!snapshot.matches(markdown,vault,parseKey))throw Error("Incompatible source snapshot");
   if (s.layoutEngine !== "v2") d.css += semanticCss + atlasCss;
   d.css += videoCss + calloutCss(presetFor(s.defaultTheme));if(variant(s)!=="A")d.css+=variant(s)==="B"?style50.slice(style50.indexOf(".sheet .doc-board{")):style50;d.css+=sectionCss+reading52+sourceGridCss+excerptCss+readingStyle+spreadStyle;
@@ -233,7 +235,7 @@ export async function compose(
     );
     options.signal?.throwIfAborted();
     attachDestinations(pages,groups);
-    media = mediaReport(assetsUsed, pages, s.externalImages !== false);
+    media = mediaReport(assetsUsed, pages, s.externalImages);
     if (!groups.some((g) => g.semantic?.provisional))
       await cache.save(pages, book.entries, options.signal, media);
     return pages;

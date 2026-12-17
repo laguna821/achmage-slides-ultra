@@ -60,7 +60,7 @@ export function choosePreset(s: AchmageSettings, theme: string, reset = false) {
   }
 }
 export const DEFAULT_SETTINGS: AchmageSettings = {
-  settingsVersion: 14,
+  settingsVersion: 15,
   layoutEngine: "semantic",
   semanticSelection: "combined",
   density: "adaptive",
@@ -91,6 +91,18 @@ export const DEFAULT_SETTINGS: AchmageSettings = {
   externalImages: true,
   cacheLayouts: true,
 };
+
+export function compositionMode(s: Partial<AchmageSettings>) {
+  if (s.layoutEngine === "blocks" || s.layoutEngine === "v2") return s.layoutEngine;
+  return s.semanticSelection ?? "baseline";
+}
+
+/** Offline composition overrides the stored preference without changing it. */
+export function externalImagePolicy(s: Partial<AchmageSettings> = DEFAULT_SETTINGS) {
+  const mode = compositionMode(s);
+  const localOnly = mode === "combined" || mode === "rules";
+  return { localOnly, allowed: !localOnly && s.externalImages !== false };
+}
 
 export function layoutTarget(s: AchmageSettings) {
   if (s.layoutEngine !== "v2") return "v2";
@@ -143,6 +155,21 @@ export function upgradeBackups(input: Partial<AchmageSettings>) {
 function backupFields([upgradeSnapshot, priorUpgradeSnapshot, ...older]: Partial<AchmageSettings>[]) {
   return { upgradeSnapshot, priorUpgradeSnapshot, olderUpgradeSnapshots: older.length ? older : undefined };
 }
+// The published 5.1 schema did not store a semanticSelection. Interpret its
+// absence at restore time only. The initial upgrade gets the new default, and
+// the backup itself keeps its original fields and schema.
+function savedComposition(saved: Partial<AchmageSettings>): Partial<AchmageSettings> {
+  if (saved.layoutEngine === "blocks" || saved.layoutEngine === "v2" || saved.semanticSelection)
+    return {};
+  switch (saved.settingsVersion) {
+    case 14: return { layoutEngine: "semantic", semanticSelection: "baseline" };
+    case 13:
+    case 12:
+    case 11: return { layoutEngine: "blocks", semanticSelection: "baseline" };
+    case 10: return { layoutEngine: "v2" };
+    default: return {};
+  }
+}
 export function swapSnapshot(input: AchmageSettings, earlier: boolean | number = false) {
   const backups = upgradeBackups(input);
   const index = Number(earlier);
@@ -151,6 +178,7 @@ export function swapSnapshot(input: AchmageSettings, earlier: boolean | number =
   backups[index] = snapshot(input);
   return migrate({
     ...snapshot(other),
+    ...savedComposition(other),
     ...backupFields(backups),
     settingsVersion: DEFAULT_SETTINGS.settingsVersion,
     externalImages: input.externalImages !== false,
@@ -187,6 +215,7 @@ export function migrate(
   const s = {
     ...DEFAULT_SETTINGS,
     ...old,
+    ...(restore && old ? savedComposition(old) : {}),
     externalImages:input?.externalImages!==false,
     previousSettings,
     ...backupFields(backups.map(snapshot)),
@@ -205,7 +234,9 @@ export function migrate(
           }
         : undefined),
   };
-  if (!restore && (old?.settingsVersion ?? 0)<13) s.layoutEngine="semantic";
+  if (s.layoutEngine !== "blocks" && s.layoutEngine !== "v2") s.layoutEngine = "semantic";
+  if (s.semanticSelection !== "baseline" && s.semanticSelection !== "forms" &&
+      s.semanticSelection !== "rules") s.semanticSelection = "combined";
   const upgrading = (old?.settingsVersion ?? 0) < 10 && !restore;
   if (upgrading)
     s.tier2Layouts = s.tier3BodyPolishing = s.tier3Backgrounds = true;

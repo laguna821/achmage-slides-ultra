@@ -34,7 +34,12 @@ export function selection(input:Choice[],rows?:Choice[][],semantic=false,limit=6
   const native=ranked.filter(c=>c.shape==="native-source").slice(0,2);
   const inPlace=semantic?ranked.filter(x=>x.shape.startsWith("editorial-")):[];
   const keyRanges=distinct([...inPlace,...native,...ranges],x=>x.end);
-  const prioritySeats=[...inPlace.slice(0,1),...native.slice(0,1),...keyRanges.slice(0,3),...inPlace.slice(1,3)];
+  // Give a whole, legible proof a trial before spending the budget on
+  // partial variants. The selector never grants itself a passing verdict.
+  const completeProof=ranked.filter(c=>c.intent?.readingGroups?.some(o=>o.start===c.start&&o.end===c.end)&&
+    (!c.extent||c.extent.em>=c.extent.floor));
+  const proofSeats=distinct(completeProof,c=>c.shape).slice(0,2);
+  const prioritySeats=[...inPlace.slice(0,1),...proofSeats,...native.slice(0,1),...keyRanges.slice(0,3),...inPlace.slice(1,3)];
   const bounded=[...new Set([...prioritySeats,...families,...rights,...protectedChoices,...ranges,...native,...whole,...purposes,...distinct(ranked,x=>x.end),...distinct(ranked,x=>x.shape),...ranked])].slice(0,limit).sort(priority);
   const bonded=semantic?distinct(bounded.filter(c=>c.shape.startsWith("s51-message")),c=>c.shape).slice(0,2):[];
   const representatives=[...prioritySeats,...families,...rights,...protectedChoices,...ranges.slice(0,3),...native.slice(0,1),...floors,...bonded];
@@ -84,9 +89,10 @@ export async function stageTask<T>(first:Edge,selected:Map<number,Edge>,keep:Rea
 export type SurfaceCost={states?:number;nativeTrials?:number;resumes?:number;unmeasured?:number;route?:RouteSummary;excluded?:Record<string,number>;generated:number;shortlist:number;probes:number;rejected:number;carry:number;final:number;committed:number};
 export type ReviewSearch=Pick<RoutePolicy,'obligations'|'fences'|'measuredOnly'>&{
   assess:(choice:Choice,area:HTMLElement)=>NonNullable<Edge["verdict"]>;
+  track?:(start:number,end:number,node:HTMLElement)=>string|undefined;
   keep:Set<number>;
   realize?:(runs:(Pick<Edge,"start"|"end"|"pageEnds"|"verdict"|"continuation">&{
-    focusLoss?:number;sheets?:{foot?:string;verdict:NonNullable<Edge["verdict"]>}[]
+    focusLoss?:number;sheets?:import("./physical").Sheet[]
   })[],prior:string[])=>Edge[];
   reject?:(failed:Edge,prior:string[],restart?:number)=>Edge[];
 };
@@ -117,7 +123,7 @@ export function allocate(rows:Choice[][],history:string[],probe:(html:string,sta
       const emphasis=density==="sparse"&&c.end-i>3?16*(c.end-i-3):0;
       const cost=139+live.cost+c.cost+boundary+voidCost+emphasis-Math.min(c.benefit,138);
       const aligned=c.shape.startsWith("record")||c.shape.startsWith("registry")||c.shape==="table";
-      options.push({...c,cost,measured:probes.length,considered,foot:footprint(area,!!review),aligned,
+      options.push({...c,cost,measured:probes.length,considered,foot:review?.track?.(c.start,c.end,area)??footprint(area,!!review),aligned,
         ...(review?{verdict,pageEnds:[c.end],focusLoss:c.intent?focusLoss(c.intent,area):0}:{})});
     }
     const tested=receipt.probes+(receipt.nativeTrials??0);
@@ -167,7 +173,7 @@ export function allocate(rows:Choice[][],history:string[],probe:(html:string,sta
         r.nativeTrials=(r.nativeTrials??0)+1;
         if(verdict.status==="violation"){r.rejected++;continue}
         const measured={start,end,shape:"native-measured",cost:139*pageEnds.length,
-          continuation:run.continuation,foot:run.sheets?.at(-1)?.foot,verdict,pageEnds,focusLoss:run.focusLoss??0};
+          continuation:run.continuation,foot:run.sheets?.at(-1)?.foot,sheets:run.sheets,verdict,pageEnds,focusLoss:run.focusLoss??0};
         graph[start].push(measured);
       }
       return route(prior);

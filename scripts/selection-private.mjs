@@ -55,9 +55,11 @@ async function run(){
  if(process.env.ASU_LOCAL_ONLY!=="1"||!process.env.ASU_LOCAL_VAULT||process.env.DEBUG||process.env.PWDEBUG)throw Error();
  const sources=process.env.ASU_BASELINES?JSON.parse(process.env.ASU_BASELINES):[];
  if(sources.length&&![1,2,3,4].includes(sources.length))throw Error();
- const editorial=process.argv.includes("--editorial");
+ const release=process.argv.includes("--release52");
+ const editorial=release||process.argv.includes("--editorial");
+ const reference=release?"P-060":"P-059";
  if(editorial&&sources.length!==2)throw Error();
- const editions=editorial?[{version:"5.1.0",src:resolve(sources[0],"src")},{version:"P-059",src:resolve(sources[1],"src")},{version:"P-060",src:resolve("src")}]:[...sources.map((root,i)=>({version:sources.length===1?"P-058":["5.1.0","P-056","P-057","P-058"][i],src:resolve(root,"src")})),{version:"P-059",src:resolve("src")}];
+ const editions=editorial?[{version:"5.1.0",src:resolve(sources[0],"src")},{version:reference,src:resolve(sources[1],"src")},{version:release?"5.2.0":"P-060",src:resolve("src")}]:[...sources.map((root,i)=>({version:sources.length===1?"P-058":["5.1.0","P-056","P-057","P-058"][i],src:resolve(root,"src")})),{version:"P-059",src:resolve("src")}];
  const library=localLibrary();
  const records=[...library.selected.dev,...library.selected.blind];
  if(records.length!==480){emit({incomplete:true,phase:"sampling",count:records.length});process.exitCode=1;return}
@@ -96,7 +98,7 @@ async function run(){
       const delta=output.pages-prior.pages;
       d.addedPages+=Math.max(0,delta);d.savedPages+=Math.max(0,-delta);d.netPages+=delta;
       const seen=d.eligibleCutsAfter+d.independentCutsAfter;
-      if(b.version===(editorial?"P-059":"P-058"))pairedWindows(prior.intervals,output.intervals,d);
+      if(b.version===(editorial?reference:"P-058"))pairedWindows(prior.intervals,output.intervals,d);
       // Count only positive changes supported in this same document.
       d.unknownAdded+=Math.max(0,delta-(d.eligibleCutsAfter+d.independentCutsAfter-seen));
       d[output.pages===prior.pages?"samePages":output.pages>prior.pages?"morePages":"fewerPages"]++;

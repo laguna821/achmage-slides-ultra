@@ -133,6 +133,20 @@ export function editorialChoices(scope:Scope,parts:readonly (string|undefined)[]
 
 // Evaluate the actual ink, not the proposed class or a template name.
 export function focusLoss(intent:SlideIntent,area:HTMLElement){
+  const shared=intent.readingGroups?.find(group=>group.sharedClosing);
+  if(shared){
+    const text=(s:string)=>s.normalize("NFKC").toLowerCase().replace(/\s+/gu,"").trim();
+    const nodes=Array.from(area.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6,p"))
+      .filter(el=>el.getBoundingClientRect().width&&!el.closest("figure,blockquote,li,td"));
+    const hits=nodes.filter(el=>text(el.textContent??"")===text(shared.words.at(-1)!));
+    if(hits.length!==1)return 2;
+    const closing=hits[0],box=closing.getBoundingClientRect();
+    const preceding=new Set(shared.words.slice(0,-1).map(text));
+    const peers=nodes.filter(el=>el!==closing&&preceding.has(text(el.textContent??"")));
+    const size=(el:HTMLElement)=>parseFloat(el.ownerDocument.defaultView!.getComputedStyle(el).fontSize);
+    return Number(peers.some(el=>el.getBoundingClientRect().bottom>box.top+1))+
+      Number(peers.some(el=>el.tagName==="P"&&size(el)>=size(closing)));
+  }
   if(intent.status!=="resolved"||intent.hierarchy||intent.primary.length!==1||
      !["claim","decision","question","definition"].includes(intent.purpose))return 0;
   const nodes=Array.from(area.querySelectorAll<HTMLElement>("p")).filter(n=>!n.closest("figure,blockquote,li,td")&&n.getBoundingClientRect().width);
