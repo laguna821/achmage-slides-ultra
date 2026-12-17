@@ -89,6 +89,10 @@ In **Presentation · 5.2**, use **Playback → External images and video posters
 
 When allowed, the plugin requests HTTP(S) image URLs in your note and YouTube thumbnails from `i.ytimg.com` through Obsidian. A host can see your IP address and the requested URL, including its query string. The plugin does not send the rest of the note to that host.
 
+In Presentation, each image stays in its authored position. Select the image or press Enter to zoom. A large image no longer adds a sequence of cropped slides. Repeating an image in the note still shows each occurrence. Document retains its enlarged detail slides.
+
+발표 조판에서는 큰 이미지도 원고에 등장한 자리에 한 번씩 표시합니다. 클릭하거나 Enter를 눌러 확대하세요. 자동으로 잘라서 뒤에 붙이던 확대 장표는 만들지 않습니다. 원고에서 같은 그림을 두 번 썼다면 두 번 모두 표시합니다. 문서 조판의 상세 장표는 유지합니다.
+
 Successfully decoded images and posters can be included in the local layout cache, standalone HTML and video output. Check the deck before sharing it. A missing image uses its alternative text or a placeholder. YouTube playback loads a player from `www.youtube-nocookie.com` and requires internet access. It is never downloaded for offline playback.
 
 **발표 · 5.2**에서도 **발표·저장 → 외부 이미지와 동영상 표지**를 켜면 본문과 인용문, 콜아웃의 링크 이미지가 표시됩니다. 5.1에서 저장한 허용 설정은 5.2.0의 업그레이드 백업을 거쳐도 이어집니다. 꺼 둔 설정은 그대로 유지합니다. 새로 설치했거나 5.1 허용 이력이 없는 5.2.0 설치본은 발표 모드에서 직접 켜야 합니다. **판단 기준 · 이전 설정**은 항상 차단합니다. **문서 · 5.1**과 **블록 · 5.0**은 기존 설정을 따르며 저장한 값이 없으면 켜져 있습니다. 허용하면 이미지 서버에 IP 주소와 요청 URL이 전달될 수 있습니다. 공유 전에 내보낸 파일의 이미지를 확인하세요. YouTube 영상은 재생을 선택할 때만 열립니다.

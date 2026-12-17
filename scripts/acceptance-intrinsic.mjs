@@ -128,7 +128,16 @@ try {
   assert.deepEqual(items, await inspect(nested));
   const portrait = await inspect("- Header\n  - ![Portrait](tall.svg)\n  - Preserved");
   assert.equal(photos(portrait).length, 1);
-  assert.ok(portrait.filter((r) => r.details).length >= 2);
+  assert.equal(portrait.filter((r) => r.details).length, 0);
+  assert.ok(portrait.some(r=>r.text.includes("Preserved")));
+  const documentPortrait=await inspect("- Header\n  - ![Portrait](tall.svg)\n  - Preserved", { semanticSelection:"baseline" });
+  assert.ok(documentPortrait.filter(r=>r.details).length >= 2);
+  for (const density of ["adaptive","dense","sparse"]) {
+    const repeated=await inspect("## First\n\n![First](tall.svg)\n\nCaption.\n\n---\n\n## Next\n\n> [!note] Another use\n> ![Again](tall.svg)", {density});
+    assert.deepEqual(photos(repeated).map(p=>p.alt),["First","Again"]);
+    assert.equal(repeated.reduce((n,r)=>n+r.details,0),0);
+    assert.ok(repeated.every(r=>!r.overflow));
+  }
   const panorama = await inspect("![P](long.svg)\n\nA short caption.");
   assert.ok(photos(panorama)[0].w > 1650);
   assert.equal(panorama[0].caption, "A short caption.");
@@ -165,7 +174,7 @@ try {
   assert.equal(offline.reduce((sum, r) => sum + r.missing, 0), 1);
   const text = await inspect("## Text\n\nRegular paragraph copied faithfully.");
   assert.ok(text.every((r) => r.occupancy.text > 0 && r.occupancy.media === 0));
-  for (const rows of [items, portrait, panorama, mixed, regular, fixed, text, table, siblings, multiple, offline]) {
+  for (const rows of [items, portrait, documentPortrait, panorama, mixed, regular, fixed, text, table, siblings, multiple, offline]) {
     for (const r of rows) {
       assert.equal(r.overflow, false);
       assert.ok(r.occupancy.occupied > 0 && r.occupancy.occupied <= 1);
@@ -178,7 +187,7 @@ try {
     }
   }
   assert.deepEqual(requests, []);
-  console.log("Intrinsic occupancy", Math.round(photos(items)[0].h), "px nested,", portrait.length - 1, "details");
+  console.log("Intrinsic occupancy", Math.round(photos(items)[0].h), "px nested,", portrait.filter(r=>r.details).length, "presentation details");
 } finally {
   await browser.close();
 }

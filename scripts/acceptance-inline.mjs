@@ -78,6 +78,13 @@ try {
  const detach=attachMediaEvents(testVault,undefined,async ()=>({status:200,headers:{"Content-Type":"image/png"},arrayBuffer:pngBig.buffer}));
  const large=await compose("## Large\n\n![](https://img.example/cover?signature=private_test_987)",testVault,{...defaults,...documentMode,cacheLayouts:false},{},{sourcePath:"Capture.md",captureVideoArtifact:true});
  if(large.html.includes("private_test_987")||JSON.stringify(large.videoArtifactDraft).includes("private_test_987")||!large.html.includes("v4-screen-crop"))throw Error("remote image query in a detail");
+ const clip="## Large\n\n![](https://img.example/cover?signature=private_test_987)";
+ const shown=await compose(clip,testVault,{...migrated,cacheLayouts:false},{},{sourcePath:"Capture.md",captureVideoArtifact:true});
+ const doc=new DOMParser().parseFromString(shown.html,"text/html");
+ if(doc.querySelectorAll("img.asu-media").length!==1||doc.querySelector(".v4-screen-crop")||
+    shown.slideCount!==1||shown.videoArtifactDraft?.frames.length!==1||shown.html.includes("private_test_987")||
+    JSON.stringify(shown.videoArtifactDraft).includes("private_test_987"))
+   throw Error("Presentation must keep one original and one export frame without address leakage");
  detach();
  off();const isolated=await read(documentMode);
  return {presentation,restored,on,disabled,isolated,requests}

@@ -1,3 +1,5 @@
+import { compositionMode } from "../settingsDefaults";
+import type { AchmageSettings } from "../settings";
 import type { Block } from "../v2/source";
 import { escape } from "../v2/source";
 import { containedSize, detailTiles, type Medium } from "./media";
@@ -113,7 +115,11 @@ export function fitMedia(
   return { html: markup("", false), paired: false, split: true, scales, media, sources };
 }
 
-export function* mediaDetails(fit: Fit, width: number, height: number) {
+export function* mediaDetails(fit: Fit, width: number, height: number, settings: Partial<AchmageSettings>) {
+  // The zoomable original is already in the authored position. A low
+  // display scale is not a request to advance through additional slides.
+  // Keep document-mode detail sheets and explicitly repeated originals.
+  if (compositionMode(settings) === "combined") return;
   for (const [i, m] of fit.media.entries()) {
     const tiles = detailTiles(m, width, height, fit.scales[i]);
     if (!tiles.length || (tiles.length === 1 && (m.width || m.height))) continue;

@@ -3266,7 +3266,7 @@ export async function paginate(
             else commit(fit.html, "overview");
             pending = "";
             firstBlock = i;
-            for (const crop of mediaDetails(fit, d.width, areaHeight)) {
+            for (const crop of mediaDetails(fit, d.width, areaHeight, s)) {
               if (trial(crop)) commit(crop, "detail", i);
             }
             if (fit.paired) i++;

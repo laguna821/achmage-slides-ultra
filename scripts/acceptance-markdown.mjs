@@ -204,7 +204,7 @@ try {
   assert.equal(summary.fig, 1);
   assert.equal(summary.media, 1);
   assert.equal(summary.cap, "A short caption.");
-  assert.ok(summary.tiles >= 2);
+  assert.equal(summary.tiles, 0, "interactive zoom must not generate additional Presentation slides");
   assert.equal(summary.zoom, true);
   assert.equal(summary.keyboard, true);
   assert.equal(summary.reads, 2);

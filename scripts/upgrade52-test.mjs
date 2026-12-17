@@ -10,7 +10,8 @@ const bundle = await build({
       export * from "./src/settingsDefaults";
       export { AchmageSettingTab } from "./src/settings";
       export { parseNote } from "./src/v2/source";
-      export { attachMediaEvents } from "./src/v4/media";`,
+      export { attachMediaEvents } from "./src/v4/media";
+      export { mediaDetails } from "./src/v4/fitMedia";`,
     resolveDir: process.cwd(),
   },
   bundle: true, write: false, platform: "node", format: "esm",
@@ -123,6 +124,15 @@ test("previous preferences restore their edition while retaining current edits a
 const allowed = settings => api.externalImagePolicy(settings).allowed;
 const v51 = { ...fixture(), externalImages: true };
 const v520 = { settingsVersion: 15, layoutEngine: "semantic", semanticSelection: "combined", externalImages: true };
+
+test("Presentation retains the full source without generating extra cropped slides", () => {
+  const screen = { actualWidth: 1819, actualHeight: 2048, label: "Page" };
+  const fit = { media: [screen], scales: [907 / 2048], sources: ["data:image/png;base64,AA=="] };
+  const details = settings => [...api.mediaDetails(fit, 1776, 908, settings)];
+  assert.equal(details({ ...v520, semanticSelection: "baseline" }).length, 3);
+  for (const settings of [api.DEFAULT_SETTINGS, migrate(v51), migrate(v520), { ...v520, externalImages: false }])
+    assert.deepEqual(details(settings), []);
+});
 
 test("Presentation restores a saved 5.1 choice directly and through a real 5.2.0 upgrade backup", () => {
   assert.equal(allowed(api.DEFAULT_SETTINGS), false);
