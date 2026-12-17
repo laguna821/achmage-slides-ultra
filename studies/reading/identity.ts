@@ -29,7 +29,7 @@ export async function identify(groups:DocumentGroup[],raw:string,previous=false)
         context.push(owner(next.from));
         parent=next;
       }
-      const owners=group.blocks.slice(p.first,p.last+1).map((_,i)=>owner(p.first+i));
+      const owners=group.blocks.slice(p.first,p.last+(p.tableBound&&!previous?2:1)).map((_,i)=>owner(p.first+i));
       if(owners.some(n=>!n))continue;
       // Bind evidence by row and role. Opaque proof IDs include absolute
       // source offsets, so derive the same witnesses relative to this owner.
