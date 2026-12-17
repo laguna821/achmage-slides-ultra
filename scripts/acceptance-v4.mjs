@@ -336,12 +336,18 @@ try {
     const frame = document.body.appendChild(document.createElement("iframe"));
     frame.style.cssText =
       "width:1920px;height:1080px;position:absolute;top:0;left:-5000px";
+    const presentationPages = new Map();
     async function analyze(title, md, tweaks = {}) {
+      const current = await inspectPage(title, md, tweaks);
+      const baseline = await inspectPage(title, md, {...tweaks,semanticSelection:"baseline"});
+      presentationPages.set(baseline, current);
+      return baseline;
+    }
+    async function inspectPage(title, md, tweaks) {
       const deck = await compose(
         md,
         {},
-        // This suite asserts the v4 poster, grid and automatic tree grammar.
-        { ...defaults, layoutEngine:"blocks", density: "dense", cacheLayouts: false, ...tweaks },
+        { ...defaults, density: "dense", cacheLayouts: false, ...tweaks },
         {},
         { title, editable: true },
       );
@@ -803,6 +809,11 @@ try {
       }),
     };
     frame.remove();
+    for(const [name,baseline] of Object.entries(out)){
+      if(!Array.isArray(baseline.text))continue;
+      const current = presentationPages.get(baseline);
+      if(!current || current.overflow || current.table!==baseline.table || !current.text.join("").trim()) throw Error("Presentation text, table or fit regression at "+name);
+    }
     return out;
   });
   console.log(
