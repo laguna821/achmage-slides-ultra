@@ -152,7 +152,10 @@ export function agrees(planned:readonly Sheet[],actual:readonly Sheet[]){
 // A measured transition is not an authored break. Recheck the entire
 // resulting page (and only its actual witnesses) before accepting the join.
 export function openTail(planned:readonly Sheet[],printed:readonly Sheet[],first:number,
-  next:Edge|undefined,fences:ReadonlySet<number>){
+  next:Edge|undefined,fences:ReadonlySet<number>,nextWindowEnd?:number){
+  // Never consume the start of a separate recovery journal. A later
+  // native mismatch needs the counters, source ledger and pages saved there.
+  if(nextWindowEnd!==undefined&&next&&nextWindowEnd>next.end)return;
   const tail=planned.at(-1);
   if(!tail||!next?.html||!next.verdict||next.shape==="editorial-turn"||next.retained||
      fences.has(next.start)||tail.verdict.first!==first||tail.verdict.end!==next.start||

@@ -126,12 +126,12 @@ export function readPath<T extends Profile>(lines:T[][],prior:string[],start=0,p
      const affected:string[]=[];
      if(uncertainty||policy.requireReceipt||review?.satisfied){
        // A protected gap is a cut constraint, not a proof. Lack of a
-       // global purpose must not be multiplied by the number of headings.
-       for(const [id,v] of byId)if(!(generic&&id.startsWith("gap/"))&&v.end>i&&v.start<e.end&&
+       // evidence for any reason must not be multiplied by heading count.
+       for(const [id,v] of byId)if(!id.startsWith("gap/")&&v.end>i&&v.start<e.end&&
            (uncertainty&&!(observed?observed.proved(id,v.start,v.end):
               review?.reasons.length===1&&review.reasons[0]==="incomplete-reading-group"&&review.satisfied?.includes(id))&&
               (!e.sheets||e.sheets.some(({verdict:s})=>s.status==="unknown"&&(s.first??i)<v.end&&(s.end??e.end)>v.start))||
-            !id.startsWith("gap/")&&v.start>=i&&v.end<=e.end&&
+            v.start>=i&&v.end<=e.end&&
             !(observed?observed.proved(id,v.start,v.end):ends.length===1&&review?.satisfied?.includes(id))))affected.push(id);
      }
      const tracks=e.sheets?.map(s=>s.foot??"")??[e.foot??""];

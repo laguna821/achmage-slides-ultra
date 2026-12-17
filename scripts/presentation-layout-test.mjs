@@ -3,6 +3,7 @@ import {build} from "esbuild";
 
 
 const source = await build({stdin:{resolveDir:process.cwd(),contents:[
+  'export {antecedentGuard} from "./studies/reading/comparisons"',
   'export {crosscheckColumn} from "./studies/document/projection"',
   'export {FigureBook} from "./src/v2/edits"',
   'export {slideVerdict} from "./studies/reading/slide-verdict"',
@@ -32,7 +33,17 @@ const api=await import("data:text/javascript;base64,"+Buffer.from(source.outputF
  assert.equal(api.crosscheckColumn(sample,"Volume",["W1","W1"],["120","120"]),undefined);
  assert.equal(api.crosscheckColumn({...sample,rows:[...sample.rows,sample.rows[0]]},"Volume",labels,values),undefined);
  assert.equal(api.crosscheckColumn({...sample,head:["Week","Volume","Volume"]},"Volume",labels,values),undefined);
+ const units={head:["Site","Distance","Unit"],rows:[["N","8","m"],["S","13","m"]]};
+ assert.equal(api.crosscheckColumn(units,"Distance",["N","S"],["8km","13km"]),undefined);
+ assert.deepEqual(api.crosscheckColumn(units,"Distance",["N","S"],["8m","13m"]),{column:1,rows:[0,1]});
  const rate={head:["Batch","Retention rate"],rows:[["N","82%"],["S","97%"],["All","89%"]]};
+ for(const prior of ["Do not compare these figures.","These values are wrong.","The figures were withdrawn.","These figures are hypothetical.","서로 다른 분모를 적용했습니다.","서로 다른 단위로 표시합니다."]){
+   assert.equal(api.antecedentGuard(prior,true),"qualified-antecedent");
+ }
+ assert.equal(api.antecedentGuard("두 팀은 서로 다른 작업실에서 근무했다.",true),"detached-contrast");
+ assert.equal(api.antecedentGuard("두 팀은 서로 다른 작업실에서 근무했다.",false),"qualified-antecedent");
+ assert.equal(api.crosscheckColumn({...rate,head:["Batch","Corporate"]},"Rate",["N","S"],["82%","97%"]),undefined);
+ assert.equal(api.crosscheckColumn({head:["Site","Rate","Failure rate"],rows:[["North","18%","82%"],["South","3%","97%"]]},"Rate",["North","South"],["82%","97%"]),undefined);
  assert.deepEqual(api.crosscheckColumn(rate,"Rate",["N","S"],["82%","97%"]),{column:1,rows:[0,1]});
  assert.equal(api.crosscheckColumn(rate,"Failure rate",["N","S"],["82%","97%"]),undefined);
  assert.equal(api.crosscheckColumn(rate,"Rate",["N","S"],["82","97"]),undefined);
@@ -129,6 +140,9 @@ const right={start:2,end:3,shape:"source",cost:1,html:"body",verdict:pass("b")};
 const left=sheet(1,2,["a"]),earlier=sheet(0,1,["other"]);
 const seam=(prev,next=right,fences=[])=>api.openTail([earlier,prev],[earlier],1,next,new Set(fences));
 assert.equal(seam(left),left);
+  const follow=api.replayComponents([{start:1,end:2},right,{start:3,end:4}],new Set([3]),new Set());
+  assert.equal(api.openTail([earlier,left],[earlier],1,right,new Set(),follow.get(2)),undefined);
+  assert.equal(api.openTail([earlier,left],[earlier],1,right,new Set(),3),left);
 assert.equal(seam(left,right,[2]),undefined);
 assert.equal(seam(left,{...right,shape:"editorial-turn"}),undefined);
 assert.equal(seam(left,{...right,retained:1}),undefined);
@@ -148,6 +162,13 @@ const options=[[wholeRun,fragment(0,2)],[],[fragment(2,4)],[],[fragment(4,6)],[]
 const keep={measuredOnly:true,compact:true,keep:new Set([1,3])};
 assert.deepEqual(api.readPath(options,[],0,keep),[wholeRun]);
 assert.equal(api.readPath(options,[],0,{...keep,fences:new Set([2])}).length,3);
+{
+ const unresolved={status:"unknown",reasons:["incomplete-reading-group"],risk:11,satisfied:[]};
+ const edges=options.map(row=>row.map(edge=>edge.verdict===unknown?{...edge,verdict:unresolved}:edge));
+ let stats;
+ const chosen=api.readPath(edges,[],0,{...keep,obligations:[{id:"reading/4/6",start:4,end:6,required:[4,5]}],summary:r=>{stats=r}});
+ assert.deepEqual([chosen.length,stats.unresolved,stats.split],[1,1,0]);
+}
 const pairA=choice(0,1,1,"pair"),pairB=choice(0,1,3,"matrix");
 assert.equal(api.readPath([[pairA,pairB]],["pair"],0,{documentRhythm:true})[0],pairB);
 assert.equal(api.readPath([[pairA,pairB]],["pair"],0,{measuredOnly:true})[0],pairA);

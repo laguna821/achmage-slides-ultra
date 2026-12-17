@@ -317,6 +317,19 @@ export function discourseVetoes(raw:string,doc:MaterialReport,traces:ResolutionT
   }
   return veto;
 }
+// A closed contrast in another paragraph is not itself a qualification
+// of the next statement. A refusal or incompatible basis still follows
+// the data, including over a blank line.
+export function antecedentGuard(text:string,detached:boolean){
+  if(retracts(text))return "qualified-antecedent";
+  const source=text.replace(/[?？]\s*$/u,"");
+  if(!uncertainSource(source))return;
+  const rest=source.replace(/(?:각기|서로)\s*다른/gu," ");
+  if(detached&&rest!==source&&!uncertainSource(rest)&&/[.。]\s*$/u.test(text)&&
+    !/(?:비교|측정|분모|분자|대상|모집단|표본|집계|산정|기준|단위|기간|시점|수치|데이터|통계|정의|척도|조건|범위|방식|비율|지표|결과|자료|신뢰|오류|철회|잘못)/u.test(rest))
+    return "detached-contrast";
+  return "qualified-antecedent";
+}
 export function relationGuard(raw:string,doc:MaterialReport,t:ResolutionTrace,heldOwners:ReadonlySet<number>,veto?:ReadonlyMap<number,string>){
   if(!["prose","list"].includes(t.kind)||t.scope!=="body")return;
   const withdrawn=t.rows.map(r=>veto?.get(r.value.start)).find(Boolean);
@@ -343,8 +356,10 @@ export function relationGuard(raw:string,doc:MaterialReport,t:ResolutionTrace,he
     const prior=opened.passages![at-1]??doc.blocks[first.owner-(doc.blocks[first.owner-1]?.kind==="space"?2:1)]?.passages?.at(-1);
     // Preserve a separately written forecast or attribution, including a
     // caption immediately before a list, for *every* reader of the track.
-    if(prior&&(!raw.slice(prior.end,opened.passages![at].start).trim()||t.kind==="list")&&
-       (retracts(prior.value)||uncertainSource(prior.value.replace(/[?？]\s*$/u,""))))return "qualified-antecedent";
+    if(prior&&(!raw.slice(prior.end,opened.passages![at].start).trim()||t.kind==="list")){
+      const guard=antecedentGuard(prior.value,at===0&&t.kind==="prose");
+      if(guard==="qualified-antecedent")return guard;
+    }
   }
   const last=t.rows.at(-1)?.value.owner;
   if(last===undefined)return;
