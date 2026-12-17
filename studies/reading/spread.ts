@@ -126,8 +126,9 @@ export function readPath<T extends Profile>(lines:T[][],prior:string[],start=0,p
      const affected:string[]=[];
      if(uncertainty||policy.requireReceipt||review?.satisfied){
        for(const [id,v] of byId)if(v.end>i&&v.start<e.end&&
-           (uncertainty&&(!e.sheets||e.sheets.some(({verdict:s})=>s.status==="unknown"&&
-              (s.first??i)<v.end&&(s.end??e.end)>v.start))||
+           (uncertainty&&!(observed?observed.proved(id,v.start,v.end):
+              review?.reasons.length===1&&review.reasons[0]==="incomplete-reading-group"&&review.satisfied?.includes(id))&&
+              (!e.sheets||e.sheets.some(({verdict:s})=>s.status==="unknown"&&(s.first??i)<v.end&&(s.end??e.end)>v.start))||
             !id.startsWith("gap/")&&v.start>=i&&v.end<=e.end&&
             !(observed?observed.proved(id,v.start,v.end):ends.length===1&&review?.satisfied?.includes(id))))affected.push(id);
      }

@@ -203,12 +203,17 @@ export function slideVerdict(intent:SlideIntent,visible:VisibleStructure):SlideV
   }
   let witnessed:string[]=[];
   function result():SlideVerdict {
-    const risk=issues.size+Math.min(9,metrics.supportRisk)+(status==="violation"?100:status==="unknown"?10:0);
     const obligations=intent.hierarchy?.scope?.obligations;
     const groups=intent.readingGroups;
-    if(status==="pass"&&groups?.length)witnessed.push(...provedGroups(groups,visible.items));
+    const sound=status==="pass";
+    if(sound&&groups?.length){
+      const observed=provedGroups(groups,visible.items);
+      witnessed=[...witnessed,...observed];
+      if(observed.length!==groups.length)flag("incomplete-reading-group","placement");
+    }
+    const risk=issues.size+Math.min(9,metrics.supportRisk)+(status==="violation"?100:status==="unknown"?10:0);
     return {status,reasons:Array.from(issues),risk,repair,metrics,
-      ...(obligations?.length||groups?.length?{satisfied:status==="pass"?witnessed:[]}:{})};
+      ...(obligations?.length||groups?.length?{satisfied:sound?witnessed:[]}:{})};
   }
   if(intent.status!=="resolved"){
     if(intent.status==="protected")flag("protected-source","preserve","protected");
