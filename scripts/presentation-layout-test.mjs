@@ -5,7 +5,7 @@ import {build} from "esbuild";
 const source = await build({stdin:{resolveDir:process.cwd(),contents:[
   'export {FigureBook} from "./src/v2/edits"',
   'export {slideVerdict} from "./studies/reading/slide-verdict"',
-  'export {agrees,provedGroups,replayComponents,physicalEvidence} from "./studies/reading/physical"',
+  'export {openTail,preservesJoin,agrees,provedGroups,replayComponents,physicalEvidence} from "./studies/reading/physical"',
   'export {structured} from "./studies/reading/editorial"',
   'export {readingPolicy} from "./src/v3/readingPolicy"',
   'export {selection,allocate,stageTask,reopenWindows} from "./studies/reading/search"',
@@ -105,6 +105,20 @@ for(const [kind,extra] of [["prose",{}],["list",{siblings:true}],["table",{card:
   assert.equal((await book.savedClaims([projection],"A different section",0)).assertions.size,0);
  }
 }
+const right={start:2,end:3,shape:"source",cost:1,html:"body",verdict:pass("b")};
+const left=sheet(1,2,["a"]),earlier=sheet(0,1,["other"]);
+const seam=(prev,next=right,fences=[])=>api.openTail([earlier,prev],[earlier],1,next,new Set(fences));
+assert.equal(seam(left),left);
+assert.equal(seam(left,right,[2]),undefined);
+assert.equal(seam(left,{...right,shape:"editorial-turn"}),undefined);
+assert.equal(seam(left,{...right,retained:1}),undefined);
+assert.equal(seam({...left,foot:"columns:[1,[12,200]]"}),undefined);
+assert.equal(seam(sheet(1,2,[],[{block:1,from:0,to:1}])),undefined);
+assert.equal(api.openTail([earlier,left],[],1,right,new Set()),undefined);
+assert.equal(api.preservesJoin(left,right.verdict,pass("a","b")),true);
+assert.equal(api.preservesJoin(left,right.verdict,pass("b")),false);
+assert.equal(api.preservesJoin(left,right.verdict,{...pass("a","b"),status:"unknown"}),false);
+assert.equal(api.preservesJoin(left,right.verdict,{...pass("a","b"),risk:1}),false);
 const normal=choice(0,1,0,"plain");
 const restored={...normal,shape:"saved",retained:1,cost:200};
 assert.equal(api.readPath([[normal,restored]],[])[0].shape,"saved");
