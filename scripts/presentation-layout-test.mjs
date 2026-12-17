@@ -51,6 +51,33 @@ const api=await import("data:text/javascript;base64,"+Buffer.from(source.outputF
 }
 
 const pass=(...satisfied)=>({status:"pass",reasons:[],risk:0,satisfied});
+// A page transition already has a price. A resolved slide must not win
+// solely because it crams the entire interval onto one sheet.
+{
+ const edge=(start,end,cost,shape,foot)=>({start,end,cost,shape,foot,verdict:pass(),pageEnds:[end]});
+ const flat=edge(0,2,177,"native-source","stream"),left=edge(0,1,38,"s51-split","pair"),right=edge(1,2,35,"s51-siblings","matrix");
+ const routeFor=(cost,extra={})=>api.readPath([[{...flat,cost},left],[right]],[],0,{measuredOnly:true,compact:true,...extra});
+ assert.deepEqual(routeFor(177),[left,right]);
+ assert.equal(routeFor(73).length,1);
+ assert.equal(routeFor(177,{keep:new Set([1])}).length,1);
+ assert.equal(routeFor(177,{fences:new Set([1])}).length,2);
+ const unresolved={...edge(0,1,139,"plain","stream"),verdict:{status:"unknown",reasons:["unresolved-intent"],risk:11}};
+ const move=e=>({...e,start:e.start+1,end:e.end+1,pageEnds:[e.end+1]});
+ const choices=[[unresolved],[move(flat),move(left)],[move(right)]];
+ assert.deepEqual(api.readPath(choices,[],0,{measuredOnly:true,compact:true,fences:new Set([1])}),
+   [unresolved,move(left),move(right)]);
+}
+// Different boundaries for one treatment must not crowd every neutral
+// geometry out of the seven trials ahead of the native paginator.
+{
+ const proposal=(shape,end,retained=0)=>({start:0,end,html:shape+end,shape,retained,cost:10,benefit:20});
+ const rows=[proposal("saved",2,1),proposal("saved",3,1),proposal("native-source",8),
+  ...[8,7,6,5,4].map(n=>proposal("editorial-proof",n)),proposal("s51-even",3)];
+ const shortlist=list=>api.selection(list,undefined,true,63).probes.slice(0,7).map(x=>x.shape);
+ const first=shortlist(rows);
+ assert.deepEqual(first,shortlist([...rows].reverse()));
+ for(const name of ["saved","native-source","editorial-proof","s51-even"])assert.ok(first.includes(name),name);
+}
 const task={id:"t",start:0,end:2,required:[0,1]};
 const sheet=(first,end,ids=[],slices)=>({verdict:{first,end,slices,...pass(...ids)}});
 function route(sheets,duty=task){

@@ -95,7 +95,7 @@ function card(group:SetOfPieces){
 }
 
 export function combine(map:Choice[][],g:Indexed,base:number,density:string,id:Policy["id"],locked:(b:Block,i:number)=>Lease|undefined,tables=new Map<number,TableSlot>(),baseline:Edge[]=[],reader?:{
-  together:number[];intent:(start:number,end:number)=>import("../reading/slide-intent").SlideIntent
+  together:number[];columnTies?:ReadonlySet<number>;intent:(start:number,end:number)=>import("../reading/slide-intent").SlideIntent
 }){
   const index=g.sectionIndex;
   if(!index||!g.structure50)return map;
@@ -168,7 +168,7 @@ export function combine(map:Choice[][],g:Indexed,base:number,density:string,id:P
     return {...item,figure,kind:"evidence",html:item.html+figure.markup,weight:item.weight+8};
   });
   const ceiling=bodyMinimum(base);
-  const attached=new Set([...captions,...reader?.together??[]]);
+  const attached=new Set([...captions,...reader?.columnTies??reader?.together??[]]);
   const windows=dense?pieces.map((_,i)=>reserveWindow(pieces,i,captions)):[];
   function add(rows:SetOfPieces[],shape:string,cols:number,emphasis:number,benefit:number,structured?:string){
     const flat=rows.flatMap(r=>r.items),start=flat[0].i,end=flat.at(-1)!.i+1;
@@ -301,8 +301,33 @@ export function combine(map:Choice[][],g:Indexed,base:number,density:string,id:P
       if(cells.length<2||p.kind==="heading")continue;
       const heading=first.kind==="heading";
       const kinds=new Set(cells.map(x=>x.kind));
-      if(kinds.size===1&&!kinds.has('evidence')||!["table","code","list","callout","quote","image","evidence"].some(x=>kinds.has(x))&&!heading)continue;
       if(captions.has(i)||captions.has(j+1))continue;
+      // Equal-width frames keep each speaker, callout title and inline mark
+      // in its own block. Text length does not establish a leading voice.
+      if(reader&&cells.every(x=>x.kind==="quote"||x.kind==="callout")){
+        if(cells.length<=(sparse?2:dense?6:4)&&cells.length!==5&&
+           !cells.slice(1).some(x=>attached.has(x.i)))
+          add(cells.map(x=>wrap([x])),"s51-even",cells.length===3||cells.length===6?3:2,50,86+cells.length*12);
+        continue;
+      }
+      // Long, continuous author prose may flow down two columns. Require
+      // more than one paragraph on each side, keep the reading order and
+      // do not manufacture a pair, a dominant speaker or a comparison.
+      if(reader&&!sparse&&kinds.size===1&&kinds.has("text")&&cells.length>=4&&sum(cells)>=16){
+        const mass=sum(cells);
+        let at=-1,delta=Infinity;
+        for(let k=2;k<=cells.length-2;k++){
+          if(attached.has(cells[k].i))continue;
+          const gap=Math.abs(mass-2*sum(cells.slice(0,k)));
+          if(gap<delta){at=k;delta=gap}
+        }
+        if(at>=0&&delta<=mass*.36){
+          const left=wrap(cells.slice(0,at)),right=wrap(cells.slice(at));
+          add([left,right],"s51-split",2,50,Math.min(94,42+cells.length*7));
+        }
+        continue;
+      }
+      if(kinds.size===1&&!kinds.has('evidence')||!["table","code","list","callout","quote","image","evidence"].some(x=>kinds.has(x))&&!heading)continue;
       const mass=sum(cells);
       const min=heading?2:1;
       let at=-1,score=Infinity;

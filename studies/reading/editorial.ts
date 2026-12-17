@@ -1,7 +1,26 @@
 import type {DocumentGroup,Projection} from "../document/ownership";
 import type {Choice} from "../document/planner";
 import type {SlideIntent} from "./slide-intent";
-import {ask,conclusion,plain,symmetry,withdrawnGoals} from "./task-tree";
+import {ask,conclusion,plain,sourceFlags,symmetry,withdrawnGoals} from "./task-tree";
+
+// A one-page overview is the list itself. Extracting the labels into an
+// introductory page would repeat them and separate each term from its entry.
+export function listOverview(b:Extract<DocumentGroup["blocks"][number],{kind:"list"}>){
+  if(b.start!==null||b.branches||b.restricted||b.superseded||b.media?.length||b.clips?.length||
+      b.items.length<2||b.items.length>12||!["comparison","definition"].includes(b.node?.role??"")||
+      b.items.some(item=>!plain(item)||/<(?:ol|ul|img|figure|table|pre|svg|math)\b/iu.test(item)))return;
+  return '<div class="schema-map" data-grammar="overview" role="list">'+
+    b.items.map(item=>'<div role="listitem" tabindex="0" style="color:inherit">'+item+'</div>').join("")+'</div>';
+}
+
+// The original grid has already cleared source coverage, caption and lock
+// checks. Reuse that interval only, with no extra page or figure rights.
+export function listChoice(b:DocumentGroup["blocks"][number],row:readonly Choice[]):Choice|undefined{
+  if(b.kind!=="list")return;
+  const grid=row.find(c=>c.shape==="ordered-grid"&&c.end===c.start+1&&!c.figure&&!c.claims?.length);
+  const html=grid&&listOverview(b);
+  if(grid&&html)return {start:grid.start,end:grid.end,shape:"editorial-list",html,benefit:74,cost:0};
+}
 
 // Permission is a property of the original occurrence. A parser's flattened
 // paragraph, an automatic suggestion, or a sibling heading cannot grant it.
@@ -24,7 +43,8 @@ export function editorialScope(g:DocumentGroup,whole:SlideIntent){
   const turns=new Set(whole.boundaries),joins=new Set(whole.keep);
   const spans=whole.spans.filter(s=>s.block>=0);
   const withdrawn=withdrawnGoals(g);
-  const primary=new Set<number>(),marked=new Set<number>();
+  const primary=new Set<number>(),marked=new Set<number>(),inline=new Set<number>();
+  const standalone=new Set<number>();
   const protectedAt=(i:number)=>{
     const b=g.blocks[i];
     return !b||b.restricted||b.superseded||b.clips?.length||b.kind==="code"||
@@ -40,8 +60,14 @@ export function editorialScope(g:DocumentGroup,whole:SlideIntent){
   for(const {block:i,role} of spans){
     if(protectedAt(i)||role==="heading"){question=-1;continue}
     const b=g.blocks[i];
-    if(b.kind==="flow"&&/^<p[^>]*>\s*<(strong|em)\b[^>]*>[^<>]+<\/\1>\s*<\/p>$/iu.test(b.html))marked.add(i);
     if(withdrawn.has(i))continue;
+    if(b.kind==="flow"&&!sourceFlags(b).fixed&&!b.media?.length&&!b.semantics?.graph?.callout&&
+        /^<p>[\s\S]*<\/p>$/iu.test(b.html)&&!/<(?:code|img|math|svg|s|del)\b/iu.test(b.html)){
+      const text=plain(b.html);
+      if(text&&text.length<=172&&!/<br\b/iu.test(b.html))standalone.add(i);
+      if(/^<p>\s*<(strong|em|mark)>[^<>]+<\/\1>\s*<\/p>$/iu.test(b.html))marked.add(i);
+      else if(/<(?:strong|em|mark)>/iu.test(b.html))inline.add(i);
+    }
     if(role==="question"){
       if(question>=0&&i>question+1&&!parallel&&same(question,i)&&same(i,i+1)&&
           spans[i+1].role!=="question"&&spans[i+1].role!=="heading"&&!joins.has(i)&&!g.blocks[i-1].readWithNext)turns.add(i);
@@ -75,10 +101,21 @@ export function editorialScope(g:DocumentGroup,whole:SlideIntent){
       return at+1<limit&&spans.slice(at+1,limit).some(s=>s.role!=="qualifier");
     });
   if(series)together(0,last);
-  return {primary,marked,turns,joins,spans,headings,series};
+  return {primary,marked,inline,standalone,turns,joins,spans,headings,series};
 }
 
 type Scope=ReturnType<typeof editorialScope>;
+
+// The input is the already-rendered Markdown paragraph. Keep tag nesting,
+// links and source text intact, enlarging only the outermost marked range.
+function accentWords(html:string){
+  let depth=0;
+  return html.replace(/<(\/?)(?:strong|em|mark)>/giu,(tag,close)=>{
+    if(close){depth--;return tag}
+    if(depth++>0)return tag;
+    return tag.slice(0,-1)+' class="asu-focus" style="font-size:1.24em;font-weight:760;color:var(--key)">';
+  });
+}
 
 // Each source part is inserted once, at its own address. Nothing is lifted
 // from the end of a proof to make an extra title or a second takeaway.
@@ -110,21 +147,26 @@ export function editorialChoices(scope:Scope,parts:readonly (string|undefined)[]
       const accents=ids.filter(i=>scope.marked.has(i));
       const asked=ids.filter(i=>scope.spans[i]?.role==="question");
       const focus=goals.length?goals:accents.length?accents:asked;
-      if(focus.length!==1||!closed||ids.some(i=>scope.spans[i]?.role==="heading")||
+      const inline=ids.some(i=>scope.inline.has(i));
+      const neutral=!focus.length&&!inline&&single&&scope.standalone.has(start);
+      if(focus.length>1||(!focus.length&&!inline&&!neutral)||!closed||ids.some(i=>scope.spans[i]?.role==="heading")||
           (ids.length===1&&!single))continue;
-      const target=focus[0];
-      if(!/^<p\b/i.test(parts[target]!))continue;
+      const target=focus[0]??(neutral?start:-1);
+      if(target>=0&&!/^<p\b/i.test(parts[target]!))continue;
       // A subordinate slice must not become a new message by losing its peers.
       if(!whole&&scope.joins.has(target)&&!ids.includes(target-1))continue;
-      for(const scale of single?[5.2,3.4,2.15]:[2.14,1.48]){
+      for(const scale of single?(neutral||inline?[3.4,2.15,1.48]:[5.2,3.4,2.15]):[2.14,1.48]){
         const body=ids.map(i=>{
-          const raw=parts[i]!;
+          const raw=scope.inline.has(i)?accentWords(parts[i]!):parts[i]!;
+          if(target===-1||neutral)return raw.replace(/^<p\b/i,'<p class="asu-editorial'+(neutral?' asu-focus':'')+
+            '" style="'+(single?'text-align:center;':'')+'font-size:'+Math.round(base*(single?scale:scale>2?1.34:1))+'px;line-height:1.4;word-break:keep-all;margin-block:.26em"');
           if(i===target)return raw.replace(/^<p\b/i,'<p class="asu-focus" style="font-size:'+Math.round(base*scale)+'px;line-height:1.21;font-weight:780;color:var(--key);word-break:keep-all;text-wrap:balance;margin-block:.36em"');
           return raw.replace(/^<p\b/i,'<p style="font-size:'+Math.round(base*(scale>2?1.34:1))+'px;line-height:1.4;margin-block:.22em"');
         }).join("");
         const shape=single?"editorial-turn":"editorial-proof";
         result.push({start,end,shape,cost:0,benefit:Math.min(138,100+Math.round(scale*(single?7:17))),
-          html:'<article class="asu-editorial" style="max-width:100%;text-align:'+(single?'center':'start')+';font-size:'+base+'px;line-height:1.38">'+body+'</article>'});
+          // Newly styled native paragraphs retain their original edit units.
+          html:neutral||target===-1?body:'<article class="asu-editorial" style="max-width:100%;text-align:'+(single?'center':'start')+';font-size:'+base+'px;line-height:1.38">'+body+'</article>'});
       }
     }
     return result;

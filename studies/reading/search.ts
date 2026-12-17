@@ -1,6 +1,6 @@
 import {focusLoss} from "./editorial";
 import {preferLedger} from "./sourcegrid";
-import {reserveProbes} from "./reserve";
+import {reserveProbes,proseCost} from "./reserve";
 import {footprint,readPath,type RoutePolicy,type RouteSummary} from "./spread";
 import { type Choice, type Edge } from "../document/planner";
 import { geometry } from "../section/measure";
@@ -40,7 +40,10 @@ export function selection(input:Choice[],rows?:Choice[][],semantic=false,limit=6
     (!c.extent||c.extent.em>=c.extent.floor));
   const proofSeats=distinct(completeProof,c=>c.shape).slice(0,2);
   const saved=ranked.filter(c=>c.retained).slice(0,2);
-  const prioritySeats=[...saved,...inPlace.slice(0,1),...proofSeats,...native.slice(0,1),...keyRanges.slice(0,3),...inPlace.slice(1,3)];
+  // Give one distinct, source-preserving composition a real fit test.
+  // Keep the remaining slots for other ends, sizes and licensed marks.
+  const neutral=semantic?ranked.find(c=>!c.figure&&/^s51-(even|siblings|first|last|split|preface|pair|mix|board|stack)$/.test(c.shape)):undefined;
+  const prioritySeats=[...saved,...inPlace.slice(0,1),...proofSeats,...native.slice(0,1),...(neutral?[neutral]:[]),...keyRanges.slice(0,3),...inPlace.slice(1,3)];
   const bounded=[...new Set([...prioritySeats,...families,...rights,...protectedChoices,...ranges,...native,...whole,...purposes,...distinct(ranked,x=>x.end),...distinct(ranked,x=>x.shape),...ranked])].slice(0,limit).sort(priority);
   const bonded=semantic?distinct(bounded.filter(c=>c.shape.startsWith("s51-message")),c=>c.shape).slice(0,2):[];
   const representatives=[...prioritySeats,...families,...rights,...protectedChoices,...ranges.slice(0,3),...native.slice(0,1),...floors,...bonded];
@@ -93,7 +96,7 @@ export type ReviewSearch=Pick<RoutePolicy,'obligations'|'fences'|'measuredOnly'>
   track?:(start:number,end:number,node:HTMLElement)=>string|undefined;
   keep:Set<number>;
   realize?:(runs:(Pick<Edge,"start"|"end"|"pageEnds"|"verdict"|"continuation">&{
-    focusLoss?:number;sheets?:import("./physical").Sheet[]
+    focusLoss?:number;proseCost?:number;sheets?:import("./physical").Sheet[]
   })[],prior:string[])=>Edge[];
   reject?:(failed:Edge,prior:string[],restart?:number)=>Edge[];
 };
@@ -122,7 +125,8 @@ export function allocate(rows:Choice[][],history:string[],probe:(html:string,sta
       const voidCost=c.shape==="editorial-turn"?0:Math.round(145*Math.max(0,desired-fill));
       const boundary=(coupled.includes(c.end)?86:0)-(breaks.includes(c.end)?8:0);
       const emphasis=density==="sparse"&&c.end-i>3?16*(c.end-i-3):0;
-      const cost=139+live.cost+c.cost+boundary+voidCost+emphasis-Math.min(c.benefit,138);
+      const reading=review?.measuredOnly?proseCost(area):0;
+      const cost=139+live.cost+c.cost+boundary+voidCost+emphasis+reading-Math.min(c.benefit,138);
       const aligned=c.shape.startsWith("record")||c.shape.startsWith("registry")||c.shape==="table";
       options.push({...c,cost,measured:probes.length,considered,foot:review?.track?.(c.start,c.end,area)??footprint(area,!!review),aligned,
         ...(review?{verdict,pageEnds:[c.end],focusLoss:c.intent?focusLoss(c.intent,area):0}:{})});
@@ -173,7 +177,7 @@ export function allocate(rows:Choice[][],history:string[],probe:(html:string,sta
         r.shortlist++;
         r.nativeTrials=(r.nativeTrials??0)+1;
         if(verdict.status==="violation"){r.rejected++;continue}
-        const measured={start,end,shape:"native-measured",cost:139*pageEnds.length,
+        const measured={start,end,shape:"native-measured",cost:139*pageEnds.length+(run.proseCost??0),
           continuation:run.continuation,foot:run.sheets?.at(-1)?.foot,sheets:run.sheets,verdict,pageEnds,focusLoss:run.focusLoss??0};
         graph[start].push(measured);
       }

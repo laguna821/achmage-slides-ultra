@@ -11,7 +11,7 @@ import {authorize,gridReceipt,permit,receipt} from "../../studies/reading/rights
 import {measuredDecisions} from "../v3/decision";
 import {assessSlide,finalReview,type PageReview} from "../../studies/reading/review";
 import {chartQuestion,slideIntent} from "../../studies/reading/slide-intent";
-import {nativeSurfaces,prefixSurfaces} from "../../studies/reading/reserve";
+import {nativeSurfaces,prefixSurfaces,proseCost} from "../../studies/reading/reserve";
 import {taskGaps} from "../../studies/reading/task-tree";
 import {allocate as search,stageTask,reopenWindows,type ReviewSearch} from "../../studies/reading/search";
 import {allocate,geometry} from "../../studies/section/measure";
@@ -104,7 +104,7 @@ import {
 } from "../v3/representation";
 import { measure, settle, type Sequence, type Surface } from "../v3/fit";
 import { portfolio, registers, balanceStrip, periodMap } from "../v3/folio";
-import {focusLoss,structured} from "../../studies/reading/editorial";
+import {focusLoss,listChoice,listOverview,structured} from "../../studies/reading/editorial";
 import { readingPolicy } from "../v3/readingPolicy";
 import { facetReceipt, traceOf, type SelectionTrace, type FacetWitness } from "../v3/selectionProof";
 import { prepareCharts, panelHtml } from "../v3/panels";
@@ -374,6 +374,7 @@ export async function paginate(
       const guarded=documentEngine&&s.semanticSelection!=="baseline";
       const editorial=guarded&&(s.semanticSelection==="combined"||s.semanticSelection==="rules");
       const paintedFocus=new WeakMap<Page,number>();
+      const paintedProse=new WeakMap<Page,number>();
       // An approved interval can start *before* the list that supplies
       // its operands. Keep the whole interval addressable in the same mode.
       const listMembers=new Set<number>();
@@ -521,6 +522,10 @@ export async function paginate(
       const {sources:savedProjections,assertions:savedAssertions}=await book.savedClaims(
         documentEngine?original.structure50?.charts??[]:[],g.heading,pages.length);
       const reader=tracing&&(s.semanticSelection==="rules"||s.semanticSelection==="combined")?readingPolicy(original,savedProjections):undefined;
+      // A native lookahead can temporarily shorten g.blocks. Only the real
+      // source group can establish a standalone paragraph in presentation mode.
+      const allowPoster=!editorial||original.blocks.length===1&&reader?.standalone.has(0)&&
+        !policy.pref.hideAuto&&!g.semantic?.provisional;
       const traces=new Map<string,SelectionTrace>();
       const facetProofs=new Map<string,FacetWitness>();
       const pairedSources=new Map<string,import("../../studies/reading/claim").License[]>();
@@ -609,7 +614,7 @@ export async function paginate(
         const only = firstBlock === last ? g.blocks[firstBlock] : undefined;
         if (
           kind === "body" &&
-          canSize && !editorial &&
+          canSize && allowPoster &&
           !recovery && !typePlan && !decision.measured &&
           s.tier3BodyPolishing &&
           !g.semantic?.provisional &&
@@ -890,7 +895,10 @@ export async function paginate(
         }
         for(const index of listSlices.keys())if(index<=last)listSlices.delete(index);
         copies?.commit(area,pages.length);
-        if(editorial&&review)paintedFocus.set(page,focusLoss(pageIntent(review.first,review.end),area));
+        if(editorial&&review){
+          paintedFocus.set(page,focusLoss(pageIntent(review.first,review.end),area));
+          paintedProse.set(page,proseCost(area));
+        }
         pages.push(page);
         firstBlock = Math.max(0, activeBlock);
         if (sheet.className !== trialFrame.classes)
@@ -1435,6 +1443,16 @@ export async function paginate(
             }
             return;
           }
+          if(editorial&&canSize&&!policy.pref.hideAuto&&!g.semantic?.provisional&&density!=="sparse"){
+            const whole=listOverview(b);
+            if(whole&&trial(held+pending+whole)){
+              decision.rule="목록 전체 · 원문 순서와 항목별 설명 유지";
+              decision.considered=decision.measured=1;
+              held+=pending+whole;
+              pending="";
+              return;
+            }
+          }
           if (
             !editorial && !branches &&
             b.items.length > max &&
@@ -1525,7 +1543,7 @@ export async function paginate(
           );
           held +=
             pending +
-            (!reader && !recovery && content !== feature && trial(held + pending + feature)
+            (!recovery && (!reader||canSize&&!policy.pref.hideAuto) && content !== feature && trial(held + pending + feature)
               ? feature
               : content);
           pending = "";
@@ -2913,6 +2931,8 @@ export async function paginate(
           const combinations=prefixSurfaces(rows,portions,forced);
           const treatments=reader.editorial(portions,forced,d.base);
           return reader.rank(rows.map((row,i)=>{
+            const list=s.tier2Layouts&&listChoice(original.blocks[i],row);
+            if(list)treatments[i].push(list);
             const plain=runs[i].filter(x=>!rows.slice(i,x.end).some(xs=>xs.some(c=>c.figure||c.claims?.length)));
             return [...treatments[i],...plain,...row,...combinations[i]];
           }));
@@ -3035,6 +3055,7 @@ export async function paginate(
             runs.push({start:lo,end,sheets,pageEnds:sheets.map(x=>x.verdict.end),
               continuation:JSON.stringify(sheets.map(s=>[s.verdict.first,s.verdict.end,s.foot,s.verdict.slices])),
               focusLoss:pieces.reduce((n,p)=>n+(paintedFocus.get(p)??0),0),
+              proseCost:pieces.reduce((n,p)=>n+(paintedProse.get(p)??0),0),
               verdict:{status:locked?"protected":invalid?"violation":uncertain?"unknown":"pass",
                 risk:sheets.reduce((n,x)=>n+x.verdict.risk,0),
                 reasons:[...new Set(sheets.flatMap(x=>x.verdict.reasons))],
@@ -3628,7 +3649,7 @@ export async function paginate(
         }
         if (paragraph(b)) {
           if (
-            canSize && !editorial && !b.superseded &&
+            canSize && allowPoster && !b.superseded &&
             g.blocks.length === 1 &&
             s.tier3BodyPolishing &&
             !infer(b) &&

@@ -136,6 +136,11 @@ export function readingPolicy(g:DocumentGroup,saved:ReadonlySet<string>=new Set(
       categories:new Set(l.labels).size,observations:l.values.length,numericComparison:true});
     reviews.set(id,review);
   }
+  // A question may face its supporting list on the same page. Only exact
+  // source links, heading bodies, observations and their conditions must
+  // remain on the same track. Page obligations still cover every join.
+  const columnTies=new Set(links.keys());
+  for(const s of scope.spans)if(s.role==="qualifier"&&s.block>0)columnTies.add(s.block);
   for(const gap of scope.joins)link(gap,"meaning-group");
   const together=[...links.keys()].sort((a,b)=>a-b);
   const boundaries=[...scope.turns].sort((a,b)=>a-b).filter(k=>k>0&&k<blocks.length&&!links.has(k)&&
@@ -219,5 +224,5 @@ export function readingPolicy(g:DocumentGroup,saved:ReadonlySet<string>=new Set(
     }
     return output;
   }
-  return {rank,report,ledger,editorial,bind,together,breaks,admit,boundaries,intent,obligations};
+  return {rank,report,ledger,editorial,bind,together,columnTies,standalone:scope.standalone,breaks,admit,boundaries,intent,obligations};
 }

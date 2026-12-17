@@ -221,7 +221,7 @@ check("actual sheet count, forced gaps and distinct source obligations match ful
     walk(0,[]);
     const score=path=>[
       obligations.filter(o=>path.some(e=>e.end>o.start&&e.end<o.end)).length,
-      path.reduce((x,e)=>x+e.verdict.risk,0),path.length,path.reduce((x,e)=>x+e.cost,0)
+      path.reduce((x,e)=>x+e.verdict.risk,0),path.reduce((x,e)=>x+e.cost,0),path.length
     ];
     const expected=all.map(score).sort(compare)[0];
     for(const graph of [rows,rows.map(r=>r.slice().reverse())]){
@@ -232,8 +232,9 @@ check("actual sheet count, forced gaps and distinct source obligations match ful
   }
 });
 check("measured native runs compete by actual sheets and preserve interior source duties",()=>{
-  const measured={start:0,end:4,shape:"native-source",cost:0,pageEnds:[1,3,4],verdict:{status:"pass",risk:0}};
-  const split=[{...measured,end:2,pageEnds:[2],cost:120},{...measured,start:2,pageEnds:[4],cost:120}];
+  // Every actual sheet pays the same transition in allocate.realize.
+  const measured={start:0,end:4,shape:"native-measured",cost:3*139,pageEnds:[1,3,4],verdict:{status:"pass",risk:0}};
+  const split=[{...measured,end:2,pageEnds:[2],cost:139},{...measured,start:2,pageEnds:[4],cost:139}];
   const policy={compact:true,obligations:[]};
   assert.deepEqual(api.readPath([[measured,split[0]],[],[split[1]],[]],[],0,policy),split);
   policy.obligations=[{id:"bond",start:1,end:3,required:[1,2]}];
