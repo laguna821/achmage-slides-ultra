@@ -12,6 +12,7 @@ import {measuredDecisions} from "../v3/decision";
 import {assessSlide,finalReview,type PageReview} from "../../studies/reading/review";
 import {chartQuestion,slideIntent} from "../../studies/reading/slide-intent";
 import {nativeSurfaces,prefixSurfaces,proseCost} from "../../studies/reading/reserve";
+import {paragraphPages,fitParagraphs} from "../../studies/reading/paragraphs";
 import {taskGaps} from "../../studies/reading/task-tree";
 import {allocate as search,stageTask,reopenWindows,type ReviewSearch} from "../../studies/reading/search";
 import {allocate,geometry} from "../../studies/section/measure";
@@ -2895,7 +2896,11 @@ export async function paginate(
         }
       }
       const options51=structure&&canSize&&s.tier3BodyPolishing&&s.proseLayout!==false?candidates50({...original,structure50:structure},s,d.base,density,blockId,b=>hasApproval(b)||!!(pref?.hideAuto&&structure.charts.length)||!!b.node?.proposals?.some(p=>!!pref?.approved?.includes(p.view.key)),reader?.admit):undefined;
+      const passages=editorial&&reader&&canSize&&s.tier3BodyPolishing&&s.proseLayout!==false&&
+          !g.semantic?.provisional&&!policy.pref.hideAuto?
+        paragraphPages(original,reader,density,d.base,width,j=>locked51(original.blocks[j],j)?.length??0):undefined;
       const forced=new Set(reader&&canSize?reader.boundaries:[]);
+      for(const k of passages?.fences??[])forced.add(k);
       const assessment:ReviewSearch|undefined=reader&&canSize?{
         keep:new Set(reader.together),obligations:reader.obligations,fences:forced,measuredOnly:editorial,
         track:editorial?(start,end,node)=>tableTrack(original,start,end,node):undefined,
@@ -2933,7 +2938,13 @@ export async function paginate(
             const list=s.tier2Layouts&&listChoice(original.blocks[i],row);
             if(list)treatments[i].push(list);
             const plain=runs[i].filter(x=>!rows.slice(i,x.end).some(xs=>xs.some(c=>c.figure||c.claims?.length)));
-            return [...treatments[i],...plain,...row,...combinations[i]];
+            // A measured paragraph page owns the source interval through
+            // selection, replay and native fallback. Do not let another
+            // proposal collect the same paragraphs into a text wall.
+            return [...treatments[i],...plain,...row,...combinations[i]].filter(c=>{
+              if(passages?.owned.size)for(let k=c.start;k<c.end;k++)if(passages.owned.has(k))return false;
+              return true;
+            });
           }));
         };
         if(!original.sectionIndex||variant(s)!=="E")
@@ -3237,6 +3248,29 @@ export async function paginate(
           }
           const next=bounds50[boundary50+1];
           if(next<full50.blocks.length){section=undefined;g={...full50,blocks:full50.blocks.slice(0,next)}}
+        }
+        const passage=passages?.pages.get(i);
+        if(passage&&!held&&passage.end<=g.blocks.length){
+          // The same physical trial and commit as the rest of the deck.
+          // A grid that fails at reading size yields to individual paragraphs.
+          const measure=(html:string)=>trial(pending+html);
+          const page=fitParagraphs(passage,d.base,d.width,areaHeight,measure);
+          if(page){
+            through=passage.end-1;
+            commit(pending+page);
+            pending="";i=through;continue;
+          }
+          if(passage.parts.length>1){
+            const singles=passage.parts.map((p,j)=>fitParagraphs({end:i+j+1,parts:[p]},
+              d.base,d.width,areaHeight,j?trial:measure));
+            if(singles.every((v):v is string=>!!v)){
+              for(const [index,html] of singles.entries()){
+                firstBlock=activeBlock=through=i+index;
+                commit(pending+html);pending="";
+              }
+              i=through;continue;
+            }
+          }
         }
         if(b.clips&&b.onlyClip){
           carryHeading();

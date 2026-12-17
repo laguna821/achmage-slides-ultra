@@ -160,6 +160,8 @@
 | R-153 | `presentation-rhythm-before-pagination` | 발표자가 가리킬 관계와 실제 조판 경계의 결정 시점 | complete | 2026-12-17 | 2027-03-17 | [open](reports/R-153.md) |
 | R-154 | `presentation-pagination-release-contract` | 발표 조판의 실측 단위와 기존 설정을 보존하는 출시 조건 | complete | 2026-12-17 | 2027-03-17 | [open](reports/R-154.md) |
 | R-155 | `presentation-layout-and-media-regression` | 발표 조판의 단순 문단 편중과 외부 이미지 권한 회귀 | complete | 2026-12-17 | 2027-01-17 | [open](reports/R-155.md) |
+| R-156 | `author-paragraph-presentation-boundaries` | 제목 없는 산문에서 문단 경계와 화면 위계 보존 | complete | 2026-12-17 | 2027-03-17 | [open](reports/R-156.md) |
+| R-157 | `mermaid-live-entry-rendering` | Mermaid 첫 화면과 재진입의 경로별 시간 차이 | complete | 2026-12-17 | 2027-03-17 | [open](reports/R-157.md) |
 <!-- research-register:end -->
 
 자동 생성 구간은 직접 수정하지 않는다. 보고서 frontmatter를 수정한 뒤 `npm run research:sync`를 실행한다.

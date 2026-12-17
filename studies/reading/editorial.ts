@@ -155,7 +155,9 @@ export function editorialChoices(scope:Scope,parts:readonly (string|undefined)[]
       const goals=ids.filter(i=>scope.primary.has(i));
       const accents=ids.filter(i=>scope.marked.has(i));
       const asked=ids.filter(i=>scope.spans[i]?.role==="question");
-      const focus=goals.length?goals:accents.length?accents:asked;
+      // Being a question or being entirely bold does not turn a passage
+      // into a headline. Preserve author emphasis at body size.
+      const focus=(goals.length?goals:accents.length?accents:asked).filter(i=>scope.standalone.has(i));
       const inline=ids.some(i=>scope.inline.has(i));
       const neutral=!focus.length&&!inline&&single&&scope.standalone.has(start);
       if(focus.length>1||(!focus.length&&!inline&&!neutral)||!closed||ids.some(i=>scope.spans[i]?.role==="heading")||
@@ -207,7 +209,7 @@ export function focusLoss(intent:SlideIntent,area:HTMLElement){
   if(nodes.length<2)return 0;
   const norm=(s:string)=>s.normalize("NFKC").replace(/\s+/gu," ").trim();
   const hits=nodes.filter(n=>norm(n.textContent||"").startsWith(norm(intent.primary[0])));
-  if(hits.length!==1)return 0;
+  if(hits.length!==1||!isolatedLine(norm(hits[0].textContent??"")))return 0;
   const size=(n:HTMLElement)=>parseFloat(n.ownerDocument.defaultView!.getComputedStyle(n).fontSize);
   const point=size(hits[0]),others=nodes.filter(n=>n!==hits[0]).map(size);
   return point>Math.max(...others)*1.08?0:1;

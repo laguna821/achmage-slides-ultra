@@ -57,7 +57,7 @@ type Paint = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 export function motionEngine() {
   const clamp = (n: number) => Math.min(1, Math.max(0, n));
   const round = (n: number) => Math.round(n * 100) / 100;
-  function measure(sheet: HTMLElement) {
+  function measure(sheet: HTMLElement, deferredPaths?: Map<HTMLElement, () => void>) {
     const win = sheet.ownerDocument.defaultView!;
     const page = sheet.getBoundingClientRect(),
       scale = 1920 / page.width;
@@ -402,39 +402,45 @@ export function motionEngine() {
             d.lineTimes = [];
             d.span = 0.12 + 0.68 / depth;
           }
-          for (const node of nodes) {
-            const [x, y, w, h] = box(node);
-            d.parts.push([
-              round(x - r[0] - 2),
-              round(y - r[1] - 2),
-              w + 4,
-              h + 4,
-            ]);
-          }
-          for (const path of edges) {
-            const tx = path.getScreenCTM(),
-              len = path.getTotalLength();
-            if (!tx || !len) continue;
-            const pts: number[] = [];
-            for (let i = 0; i <= 12; i++) {
-              const p = path
-                .getPointAtLength((len * i) / 12)
-                .matrixTransform(tx);
-              pts.push(
-                round((p.x - page.x) * scale - r[0]),
-                round((p.y - page.y) * scale - r[1]),
-              );
+          // Video always needs the canvas geometry. The player only needs it
+          // when the original SVG cannot animate, including a partial failure.
+          const trace = () => {
+            for (const node of nodes) {
+              const [x, y, w, h] = box(node);
+              d.parts.push([
+                round(x - r[0] - 2),
+                round(y - r[1] - 2),
+                w + 4,
+                h + 4,
+              ]);
             }
-            d.lineTimes?.push(
-              0.07 +
-                (0.68 *
-                  Number(
-                    path.closest(".pele-edge")?.getAttribute("data-level"),
-                  )) /
-                  depth,
-            );
-            d.lines.push(pts);
-          }
+            for (const path of edges) {
+              const tx = path.getScreenCTM(),
+                len = path.getTotalLength();
+              if (!tx || !len) continue;
+              const pts: number[] = [];
+              for (let i = 0; i <= 12; i++) {
+                const p = path
+                  .getPointAtLength((len * i) / 12)
+                  .matrixTransform(tx);
+                pts.push(
+                  round((p.x - page.x) * scale - r[0]),
+                  round((p.y - page.y) * scale - r[1]),
+                );
+              }
+              d.lineTimes?.push(
+                0.07 +
+                  (0.68 *
+                    Number(
+                      path.closest(".pele-edge")?.getAttribute("data-level"),
+                    )) /
+                    depth,
+              );
+              d.lines.push(pts);
+            }
+          };
+          if (deferredPaths && depth > 0) deferredPaths.set(e, trace);
+          else trace();
         }
       }
       add(e, "diagram", intro, 939, r, { diagram: d });
@@ -861,26 +867,69 @@ export function stageMotion(
     if(!svg||!svg.animate)return false;
     const type=host.dataset.variant??host.dataset.viz?.split(":")[1]??"diagram";
     const marks=Array.from(svg.querySelectorAll<SVGElement>("[data-vm]"));
-    const steps=Array.from(svg.querySelectorAll<SVGPathElement>("path[data-trace-start]"));
-    const nodes=Array.from(svg.querySelectorAll<SVGElement>(".pele-node,.pele-period")).filter(x=>!x.closest("[data-vm]"));
-    const edges=Array.from(svg.querySelectorAll<SVGPathElement>(".pele-edge>path:not(.pele-marker),path.pele-edge")).filter(x=>!x.closest("[data-vm]"));
-    // Preserve the original route clip for dense and opaque graphics.
-    const count=marks.length+steps.length+nodes.length+edges.length;
-    if(!count||count>190)return false;
     const begin=owned.length;
     function play(el:SVGElement,frames:Keyframe[],at:number,span:number,kind:string,ease="cubic-bezier(.24,.7,.25,1)"){
       const a=el.animate(frames,{delay:delay+at*duration,duration:Math.max(1,span*duration),easing:ease,fill:"backwards"});
       a.id="asu-"+type+"-"+kind;
       owned.push(a);
     }
-    function stroke(line:SVGPathElement,at:number,span:number){
-      const n=line.getTotalLength();
+    function stroke(line:SVGPathElement,at:number,span:number,n=line.getTotalLength(),opacity="1"){
       if(!(Number.isFinite(n)&&n>0))return false;
       const dash=n+" "+n;
-      play(line,[{strokeDasharray:dash,strokeDashoffset:n,opacity:0},{strokeDasharray:dash,strokeDashoffset:n*.97,opacity:1,offset:.03},
-        {strokeDasharray:dash,strokeDashoffset:0,opacity:1}],at,span,"draw","linear");
+      play(line,[{strokeDasharray:dash,strokeDashoffset:n,opacity:0},{strokeDasharray:dash,strokeDashoffset:n*.97,opacity,offset:.03},
+        {strokeDasharray:dash,strokeDashoffset:0,opacity}],at,span,"draw","linear");
       return true;
     }
+    // bindRoutes assigns layers only to directed acyclic graphs. SVG paint
+    // order puts edges first, so the generic mark sequence is wrong here.
+    const depth = Number(svg.dataset.depth);
+    if (svg.hasAttribute("data-network") && Number.isInteger(depth) && depth > 0 && marks.length <= 190) {
+      const vertices = marks.filter(m => m.matches(".pele-node"));
+      const links = marks.filter(m => m.matches(".pele-edge"));
+      const labels = new Map(marks.filter(m => m.matches(".pele-edge-label")).map(m => [m.dataset.id, m]));
+      if (vertices.length && vertices.length <= 32 && links.length && links.length <= 48 &&
+          vertices.length + links.length + labels.size === marks.length) {
+        const levels = new Map(vertices.map(n => [n.dataset.id, Number(n.dataset.level)]));
+        // Keep the last arrival within 60% of the clip. The node fade
+        // then finishes before the former generic mark sequence.
+        const step = Math.min(.26, .60 / depth);
+        const routes = [];
+        // Read lengths before starting animations. All siblings launch together,
+        // and a longer edge into a merge travels until its actual target layer.
+        for (const link of links) {
+          const from = levels.get(link.dataset.from), to = levels.get(link.dataset.to);
+          const line = link.querySelector<SVGPathElement>("path:not(.pele-marker)");
+          if (!line || from == null || to == null || !(from >= 0 && from < to && to <= depth)) return false;
+          const style = win.getComputedStyle(line);
+          const length = style.strokeDasharray === "none" && style.markerEnd === "none"
+            ? Number(line.getAttribute("pathLength")) || line.getTotalLength() : 0;
+          const start = from * step + Math.min(.08, .30 * step);
+          const end = to * step;
+          const label = labels.get(link.dataset.id);
+          labels.delete(link.dataset.id);
+          routes.push({line, length, opacity:style.opacity, start, end, label,
+            markers:Array.from(link.querySelectorAll<SVGElement>(".pele-marker"))});
+        }
+        if (labels.size) return false;
+        // Fade to the authored opacity, without moving nodes off their anchors
+        // or replacing an existing dash pattern with a solid drawing stroke.
+        const fade = (el: SVGElement, at: number, span: number, kind: string) =>
+          play(el, [{opacity:0}, {}], at, span, kind);
+        for (const node of vertices) fade(node, Number(node.dataset.level) * step, .17, "node");
+        for (const {line, length, opacity, start, end, label, markers} of routes) {
+          if (!stroke(line, start, end - start, length, opacity)) fade(line, start, end - start, "edge");
+          if (label) fade(label, (start + end) / 2, .12, "label");
+          for (const marker of markers) fade(marker, end, .06, "marker");
+        }
+        return true;
+      }
+    }
+    const steps=Array.from(svg.querySelectorAll<SVGPathElement>("path[data-trace-start]"));
+    const nodes=Array.from(svg.querySelectorAll<SVGElement>(".pele-node,.pele-period")).filter(x=>!x.closest("[data-vm]"));
+    const edges=Array.from(svg.querySelectorAll<SVGPathElement>(".pele-edge>path:not(.pele-marker),path.pele-edge")).filter(x=>!x.closest("[data-vm]"));
+    // Preserve the original route clip for dense and opaque graphics.
+    const count=marks.length+steps.length+nodes.length+edges.length;
+    if(!count||count>190)return false;
     // All panels run on the actual shared calendar, including irregular gaps.
     for(const line of steps){
       const start=Number(line.dataset.traceStart),end=Number(line.dataset.traceEnd);
@@ -929,7 +978,8 @@ export function stageMotion(
         !sheet.getBoundingClientRect().width
       )
         return;
-      const { plan, targets } = engine.measure(sheet);
+      const deferredPaths = new Map<HTMLElement, () => void>();
+      const { plan, targets } = engine.measure(sheet, deferredPaths);
       if (!plan.duration) return;
       const canvas = createNode(doc, "canvas");
       canvas.width = 1920;
@@ -948,6 +998,7 @@ export function stageMotion(
         const before=owned.length;
         try{if(enterDiagram(targets[i],part.start,part.ms,owned))animated.add(i)}
         catch{for(const a of owned.splice(before))a.cancel()}
+        if(!animated.has(i))deferredPaths.get(targets[i])?.();
       }
       const begin = win.performance.now();
       let raf = 0;

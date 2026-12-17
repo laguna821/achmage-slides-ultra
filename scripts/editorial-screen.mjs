@@ -8,7 +8,26 @@ const render=process.argv.includes("--screens");
 mkdirSync(out,{recursive:true});
 const rows=["서울","부산","대전","제주"].flatMap((city,i)=>["01","02","03"].map((m,j)=>"| "+city+" | 2026-"+m+" | "+[[84,105,133],[121,104,89],[70,102,94],[65,81,115]][i][j]+" |")).join("\n");
 const data="| 지역 | 월 | 신청(명) |\n| --- | --- | ---: |\n"+rows;
+// Real blank lines separate these paragraphs. The soft wrap within the first
+// paragraph does not. Compare the painted text and rectangles, not a layout ID.
+const passages=[
+ "새벽 여섯 시에 작업실 문을 열었다.\n창가에 놓인 상자마다 어제 말린 종이가 한 장씩 들어 있었다. 볕이 들기 전에 창문을 닫고 먼지가 가라앉기를 기다렸다. 손에 닿는 감촉은 종이마다 조금씩 달랐다.",
+ "**복도에 걸린 시계가 일곱 번 울렸다. 어젯밤부터 자리를 지키던 기술자가 새로 온 사람에게 책상 위에 놓인 장부를 건넸다. 다섯 군데에 남은 흔적을 먼저 찾아야 했다. 한 장씩 뒤집어 보면 가장자리에 번져 있는 색이 저마다 다르다는 사실을 알 수 있었다. 오래 걸려도 종이를 포개서 확인하는 일은 없었다.**",
+ "계단 아래에서는 물을 데우고 있었다. ‘한 장만 부탁해요.’ 아침마다 작업실에 찾아오는 단골은 두꺼운 봉투에서 작은 사진 한 장을 꺼냈다. 오래된 자국이 남아 있는 뒷면에는 강 이름과 다리 이름이 나란히 적혀 있었다.",
+ "사람들이 말하는 ‘처음’은 언제였을까? 처음 이곳을 찾은 날을 말해야 할까? 교대할 시간이 다 되어 작업을 넘겼던 일을 들려줄까? 여러 사람의 손을 거친 작은 종이가 본래의 빛을 되찾은 날의 이야기는 어떨까?",
+ "한낮이 지나자 마당의 그림자가 짧아졌다. 누군가 “이제 됐네”라고 말했다. 돌아오는 길에 다른 가게에 들러 남은 종이를 모두 맡겼다. 다음 사람이 쉽게 찾도록 가장 가까운 선반에 종이 묶음을 올려놓았다.",
+];
+const essay=[
+  "문 앞에 도착한 순서대로 젖은 외투를 입구에 걸었다. 지하에 보관하던 원고를 옮기다가 오래된 연필 자국이 남아 있는 공책 한 권을 발견했다.",
+  "주인은 ‘연습장’이라는 이름을 붙였지만 처음 몇 쪽을 지나자 빼곡한 글자 사이로 손으로 그린 그림이 나왔다.",
+  "첫 장에는 우체국에서 바닷가까지 가는 길이 그려져 있었다. 다음 장에는 낯선 마을의 식당에서 만난 사람들의 뒷모습이 나란히 그려져 있었다.",
+  "다시 앞장을 펼쳐 보았다. 건너편으로 향하던 배가 돌아오는 시각을 알려 주는 짧은 글이 길 아래 적혀 있었다.",
+  "연필 자국을 따라서 종이 위에 손가락을 대자 창밖의 길과 정확히 겹치는 곳이 있었다. 처음 보는 길을 잘 아는 것 같은 이상한 기분이 들었다.",
+  "마지막 장을 덮고 입구로 나왔다. 비가 그쳤고 사람들은 자기 외투를 찾아 하나둘 골목으로 사라졌다.",
+].join(" ");
 const cases=[
+ ["columns",essay+"\n\n"+passages[4]],
+ ["passages",passages.join("\n\n")],
  ["accent","## Near the river\n\nA **short** line with ==two== marks."],
  ["voices","## Accounts\n\n> [!note] North\n> First report.\n\n> [!tip] South\n> Second report."],
  ["inventory","## Definitions\n\n- Delta: One\n- Foxtrot: Two\n- Golf: Three"],
@@ -45,21 +64,39 @@ try {
  const expected=await page.evaluate(()=>defaults.settingsVersion>=15?"0,1,1,1,1,1":"0,1,1,1,1,0");
  if(titles.join(",")!==expected)errorsSeen.push(["semantic","title","file, explicit, authored, blocks, document, restored",titles]);
  for(const density of ["adaptive","dense","sparse"])for(const [id,md] of cases){
-  const deck=await page.evaluate(async({md,density})=>{
+  const deck=await page.evaluate(async({md,density,id})=>{
    const s={...defaults,layoutEngine:"semantic",semanticSelection:"combined",externalImages:false,density,motion:"reduce",cacheLayouts:false};
+   if(id==="passages")s.baseFontSize=18;
    const r=await compose(md,{},s,{},{editable:true,livePreview:true,sourcePath:"public.md"});
    return {css:r.preview.css,pages:r.preview.pages.map(p=>p.html),tracks:r.preview.pages.map(p=>p.direction52)};
-  },{md,density});
+  },{md,density,id});
   const record={id,density,pages:[]};results.push(record);
   for(const [k,html] of deck.pages.entries()){
    await screen.setContent("<!doctype html><html lang='ko'><head><style>"+deck.css+"</style></head><body style='margin:0'>"+html+"</body></html>");
    await screen.evaluate(()=>document.fonts.ready);
    const name=id+"-"+density+"-"+k+".png";
    if(render)await screen.locator(".sheet").first().screenshot({path:join(out,name),animations:"disabled"});
-   const v=await screen.evaluate(()=>{
+   const v=await screen.evaluate(inspectColumns=>{
     const area=document.querySelector(".area");
     const range=document.createRange(), el=[...area.querySelectorAll("p,h1,h2,h3,h4,h5,h6,li,th,td")].filter(x=>x.getBoundingClientRect().width>0);
     const lines=el.map(x=>{const r=x.getBoundingClientRect(),s=getComputedStyle(x);return {text:x.innerText.trim(),x:r.x,y:r.y,w:r.width,h:r.height,size:parseFloat(s.fontSize),weight:s.fontWeight}});
+    const tracks=[];
+    if(inspectColumns)for(const p of area.querySelectorAll("p")){
+      const walker=document.createTreeWalker(p,NodeFilter.SHOW_TEXT);
+      let node,top=-Infinity,offset=0;
+      const cuts=[];
+      while((node=walker.nextNode())){
+        if(node.length)for(let k=0;k<node.length;k++){
+          if(!node.data[k].trim())continue;
+          range.setStart(node,k);range.setEnd(node,k+1);
+          const box=range.getBoundingClientRect();
+          if(box.top+box.height*2<top)cuts.push(offset+k);
+          top=box.top;
+        }
+        offset+=node.length;
+      }
+      if(cuts.length)tracks.push({text:p.textContent,cuts});
+    }
     const originalText=area.innerText;
     const broken=el.some(node=>Array.from(node.childNodes).some(t=>t.nodeType===3&&Array.from(t.textContent.matchAll(/Workshop/g)).some(m=>{range.setStart(t,m.index);range.setEnd(t,m.index+8);return new Set(Array.from(range.getClientRects(),r=>Math.round(r.top))).size>1})));
     const frame=area.getBoundingClientRect(),head=area.querySelector("table")?.rows[0];
@@ -69,8 +106,8 @@ try {
       return {text:e.innerText.trim(),x:r.x,y:r.y,w:r.width,h:r.height,size:parseFloat(s.fontSize),weight:s.fontWeight};
     }).filter(x=>x.w>0&&x.h>0);
     const accents=rects("strong,mark"),voices=rects("[data-callout]"),items=rects('[role="listitem"],li');
-    return {lines,columns,broken,accents,voices,items,branchCount:originalText.split("첫째 묶음").length-1,figures:area.querySelectorAll("figure").length,svg:area.querySelectorAll("svg").length};
-   });
+    return {lines,columns,broken,tracks,accents,voices,items,branchCount:originalText.split("첫째 묶음").length-1,figures:area.querySelectorAll("figure").length,svg:area.querySelectorAll("svg").length};
+   },id==="columns");
    if(id==="owners"){
     // Independently specified ground truth. Use the nearest preceding heading
     // on the same vertical track. Mutate painted strings, never selector IDs.
@@ -99,6 +136,29 @@ try {
   }
   const all=record.pages.flatMap(p=>p.lines),texts=all.map(x=>x.text);
   const check=(ok,msg)=>{if(!ok)errorsSeen.push([density,id,msg])};
+  if(id==="columns"){
+    const columns=record.pages.flatMap(p=>p.tracks).filter(t=>t.text===essay);
+    const breaks=Array.from(new Intl.Segmenter("ko",{granularity:"sentence"}).segment(essay),s=>s.index);
+    check(texts.filter(t=>t.replace(/\s/gu,"")===essay.replace(/\s/gu,"")).length===1,
+      "the entire essay must remain one source paragraph");
+    check(columns.length===1&&columns[0].cuts.length===1&&breaks.includes(columns[0].cuts[0]),
+      "the next column must start on a complete sentence");
+  }
+  if(id==="passages"){
+    const norm=x=>x.replace(/\s|\*/gu,"");
+    const source=passages.map(norm);
+    check(texts.map(norm).join("|")===source.join("|"),"keep each whole paragraph once, in source order");
+    for(const p of record.pages){
+      const a=p.lines;
+      check(a.length<=3,"independent prose piled on one page");
+      if(a.length>1)check(a.every((x,i)=>a.every((y,j)=>i===j||x.x+x.w<=y.x-12||y.x+y.w<=x.x-12)),
+        "paragraphs sharing a slide need separate reading columns");
+      check(a.every(x=>x.size>=26&&x.x>=0&&x.x+x.w<=1921&&x.y>=0&&x.y+x.h<=1081),"tiny or clipped body");
+      check(a.every(x=>x.weight<700||x.h<3.6*x.size),"multi-sentence paragraph enlarged as a headline");
+    }
+    check(record.pages.flatMap(p=>p.accents).map(x=>norm(x.text)).join("")===source[1],"author emphasis lost");
+    if(density!=="sparse")check(record.pages.some(p=>p.lines.length>=2),"medium paragraphs never get their own columns");
+  }
   if(id==="accent"){
     const marks=record.pages.flatMap(p=>p.accents),body=all.find(x=>x.text.includes("line with"));
     check(marks.map(x=>x.text).join(" ")==="short two"&&body&&marks.every(x=>x.size>body.size),"only authored words gain size");
