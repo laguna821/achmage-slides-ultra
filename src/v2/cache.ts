@@ -53,7 +53,7 @@ const SCHEMA = {
   document: 2,
   lex: LEX_VERSION,
   relations: 30,
-  reading: 11,
+  reading: 12,
   representation: 7,
   measurement: 53,
   grammar: 42,
@@ -227,7 +227,7 @@ export class LayoutCache {
       );
       this.engine = await digest(
         JSON.stringify([
-          SCHEMA,settings.semanticSelection && settings.semanticSelection!=="baseline" ? ["reading-contract-59-1",settings.semanticSelection,staticOutput,await fontMetrics(host,designSpec),bodyWashOpacity,sceneOpacity,sceneLevels,tier3WashOpacity,tier3BgOverrides,assets] : "reading-52-guarded-reserve-10",
+          SCHEMA,settings.semanticSelection && settings.semanticSelection!=="baseline" ? ["reading-contract-52-pages-1",settings.semanticSelection,staticOutput,await fontMetrics(host,designSpec),bodyWashOpacity,sceneOpacity,sceneLevels,tier3WashOpacity,tier3BgOverrides,assets] : "reading-52-guarded-reserve-10",
           styleEngineVersion(),
           style,
           sceneArt(settings,assets).artStyle,
@@ -338,7 +338,7 @@ export class LayoutCache {
     if (prev < 0 || (prev !== group && old.parts.lastIndexOf(part) !== prev))
       return false;
     const prior = old.pages.filter((p) => p.group === prev);
-    const history=(xs:Page[])=>JSON.stringify(xs.slice(-3).map(p=>[p.plan?.decision.grammar,p.direction52]));
+    const history=(xs:Page[])=>JSON.stringify(xs.slice(-3).map(p=>[p.plan?.decision.grammar,p.direction52,p.slideReview?.key,p.slideReview?.slices]));
     // Only a measured section candidate competes on the previous three
     // slide shapes. Plain native blocks have no such dependency. Their
     // own geometry and edit guards are evaluated below.

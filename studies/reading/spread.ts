@@ -1,3 +1,4 @@
+import {physicalEvidence} from "./physical";
 import type {Edge} from "../document/planner";
 
 // Track the principal reading direction of actual ink-bearing siblings.
@@ -43,10 +44,17 @@ export function footprint(area:HTMLElement,semantic=false){
 
 // An index, repeated register or continuation of the same table needs
 // alignment. The transition is a bounded soft cost and never licenses a mark.
-export function matchCost(_prior:string[],_current:string,_aligned:boolean){
- // Repeated shapes are neutral. Source-aligned continuations are evaluated
- // with their actual geometry, never by a history of template names.
- return 0;
+export function matchCost(prior:string[],current:string,aligned:boolean){
+ const last=prior.at(-1);
+ if(!aligned||!current.startsWith("columns:")||!last?.startsWith("columns:"))return 0;
+ try{
+   const [owner,a]=JSON.parse(last.slice(8)) as [string|number,number[]];
+   const [other,b]=JSON.parse(current.slice(8)) as [string|number,number[]];
+   if(owner!==other||!Array.isArray(a)||!Array.isArray(b)||!a.length||a.length!==b.length||
+     !a.every(Number.isFinite)||!b.every(Number.isFinite))return 0;
+   const shift=Math.max(...a.map((x,i)=>Math.abs(x-b[i])));
+   return Math.min(36,Math.round(Math.max(0,shift-5)/4));
+ }catch{return 0}
 }
 type Profile=Edge & {foot?:string;aligned?:boolean;focusLoss?:number};
 export type SourceDuty={id:string;start:number;end:number;required:readonly number[]};
@@ -109,6 +117,8 @@ export function readPath<T extends Profile>(lines:T[][],prior:string[],start=0,p
    for(const e of ordered){
      const ends=e.pageEnds??[e.end];
      if(ends.at(-1)!==e.end||ends.some((k,j)=>!Number.isInteger(k)||k<=i||j>0&&k<ends[j-1]))continue;
+     const observed=e.sheets&&physicalEvidence(e.sheets,i,e.end,ends);
+     if(e.sheets&&!observed)continue;
      const review=e.verdict;
      const uncertainty=review?.status==="unknown";
      const pending=uncertainty&&review.reasons?.[0]==="native-pending";
@@ -116,9 +126,13 @@ export function readPath<T extends Profile>(lines:T[][],prior:string[],start=0,p
      const affected:string[]=[];
      if(uncertainty||policy.requireReceipt||review?.satisfied){
        for(const [id,v] of byId)if(v.end>i&&v.start<e.end&&
-           (uncertainty||!id.startsWith("gap/")&&v.start>=i&&v.end<=e.end&&!review?.satisfied?.includes(id)))affected.push(id);
+           (uncertainty&&(!e.sheets||e.sheets.some(({verdict:s})=>s.status==="unknown"&&
+              (s.first??i)<v.end&&(s.end??e.end)>v.start))||
+            !id.startsWith("gap/")&&v.start>=i&&v.end<=e.end&&
+            !(observed?observed.proved(id,v.start,v.end):ends.length===1&&review?.satisfied?.includes(id))))affected.push(id);
      }
-     const f=e.foot??"";
+     const tracks=e.sheets?.map(s=>s.foot??"")??[e.foot??""];
+     const partialIds=observed?[...byId].filter(([,v])=>[...observed.partial].some(k=>k>=v.start&&k<v.end)).map(([id])=>id):[];
      for(const p of paths[i].values()){
        transitions++;
        // Adjacent reservations consume a single *lower bound*. They never
@@ -131,13 +145,18 @@ export function readPath<T extends Profile>(lines:T[][],prior:string[],start=0,p
        const anonymous=(pending||generic)&&!affected.length&&(!continuing||p.anonymous);
        const replaceAnonymous=continuing&&p.anonymous&&!!affected.length;
        const history=policy.resume?.at===i?policy.resume.prior.slice(-2):p.last;
-       const last=joined?history:[...history,f].slice(-2);
+       let last=history,shift=0;
+       if(!joined)for(const f of tracks){
+         if(!policy.fences?.has(i)||last!==history)shift+=matchCost(last,f,!!policy.measuredOnly);
+         last=[...last,f].slice(-2);
+       }
        const split=new Set(p.split),doubt=new Set(p.doubt);
        if(p.edge&&!joined)for(const id of gaps[i])split.add(id);
        for(const [j,at] of ends.slice(0,-1).entries()){
          for(const id of gaps[at])split.add(id);
          if(at===ends[j+1])for(const [id,v] of byId)if(v.start<at&&v.end>=at)split.add(id);
        }
+       for(const id of partialIds)split.add(id);
        for(const id of affected)doubt.add(id);
        const opened=split.size-p.split.length,missing=doubt.size-p.doubt.length;
        // At the end of a run only unfinished dependencies affect a suffix.
@@ -152,7 +171,7 @@ export function readPath<T extends Profile>(lines:T[][],prior:string[],start=0,p
          pages:p.pages+ends.length-Number(joined),
          risk:p.risk+(pending?0:mergeGeneric?
            Math.max(0,(review?.risk??0)-p.genericRisk):review?.risk??0),
-         cost:p.cost+e.cost
+         cost:p.cost+e.cost+shift
        };
        const key=JSON.stringify([last,e.intent?.purpose,e.intent?.key,candidate.split,candidate.doubt,
          pending,anonymous,generic,candidate.genericRisk,e.continuation]);

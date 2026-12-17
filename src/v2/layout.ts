@@ -1,5 +1,7 @@
 import {arm as variant, type DocumentGroup} from "../../studies/document/ownership";
 import {options as candidates50} from "../../studies/document/projection";
+import {agrees,replayComponents,tableTrack} from "../../studies/reading/physical";
+import type {Edge as ReadingEdge} from "../../studies/document/planner";
 import {footprint} from "../../studies/reading/spread";
 import {pace} from "../../studies/reading/pace";
 import {onScale,type Scale} from "../../studies/reading/band";
@@ -319,6 +321,7 @@ export async function paginate(
     ]);
     await doc.fonts.ready;
     const pages: Page[] = [];
+    const bindings=new Map<number,ReturnType<typeof readingPolicy>["bind"]>();
     const proofsByGroup=new Map<number,Map<string,FacetWitness>>();
     let links = joinAnalysis ? [[]] : cache?.references ?? documentEvidence(groups);
     let chapter = 0;
@@ -520,7 +523,10 @@ export async function paginate(
       const traces=new Map<string,SelectionTrace>();
       const facetProofs=new Map<string,FacetWitness>();
       const pairedSources=new Map<string,import("../../studies/reading/claim").License[]>();
-      if(reader)proofsByGroup.set(group,facetProofs);
+      if(reader){
+        proofsByGroup.set(group,facetProofs);
+        bindings.set(group,reader.bind);
+      }
       const manualFigure=(node:HTMLElement)=>Array.from(node.querySelectorAll<HTMLElement>("figure[data-figure],table[data-figure]"))
         .some(f=>!!Object.keys(book.options(f.dataset.figure!)).length||traces.get(f.dataset.figure!)?.evidence==="user");
       const gridProofs=new Map<string,{key:string;proofs:import("../../studies/reading/claim").License[]}>();
@@ -582,7 +588,7 @@ export async function paginate(
       const listSlices=new Map<number,import("../../studies/reading/slide-intent").SourceSlice>();
       function pageIntent(first:number,end:number){
         const slices=Array.from(listSlices.values()).filter(s=>s.block>=first&&s.block<end);
-        return slices.length?slideIntent(original,first,end,slices):reader!.intent(first,end);
+        return slices.length?reader!.bind(slideIntent(original,first,end,slices)):reader!.intent(first,end);
       }
       function listRange(from:number,n:number,columns?:number[]){
         const b=original.blocks[activeBlock];
@@ -863,7 +869,8 @@ export async function paginate(
           ...(trace.length?{selectionTrace:trace}:{}),
           ...(review?{slideReview:review}:{}),
           allocation52:pages.length===startPage?ledger52:undefined,
-          direction52:variant(s)==="E"&&kind==="body"?footprint(sheet.querySelector<HTMLElement>(".area")!,!!reader):undefined,
+          direction52:variant(s)==="E"&&kind==="body"?
+            (editorial&&review?tableTrack(original,review.first,review.end,area):undefined)??footprint(area,!!reader):undefined,
           plan,
           key: "",
           chapter,
@@ -2872,6 +2879,7 @@ export async function paginate(
       const forced=new Set(reader&&canSize?reader.boundaries:[]);
       const assessment:ReviewSearch|undefined=reader&&canSize?{
         keep:new Set(reader.together),obligations:reader.obligations,fences:forced,measuredOnly:editorial,
+        track:editorial?(start,end,node)=>tableTrack(original,start,end,node):undefined,
         assess:(choice,node)=>assessSlide(choice.intent??reader.intent(choice.start,choice.end),node,facetProofs,staticOutput),
       }:undefined;
       const paths50=(()=>{
@@ -2960,9 +2968,30 @@ export async function paginate(
         }};
       }
       let checkpoint:ReturnType<typeof journal>|undefined;
-      const stops=()=>[...new Set([...selected50.keys(),...forced,full50.blocks.length])].sort((a,b)=>a-b);
+      const replay=new Map<number,ReadingEdge>();
+      let observedAt=0;
+      function installReplay(path:ReadingEdge[],from:number){
+        for(const at of replay.keys())if(at>=from)replay.delete(at);
+        if(assessment?.measuredOnly){
+          for(const edge of path)if(edge.sheets)replay.set(edge.start,edge);
+          windows=replayComponents(path,recoveryGaps,rollbackFences);
+        }else windows=reopenWindows(path,recoveryGaps,rollbackFences);
+      }
+      const stops=()=>[...new Set([...selected50.keys(),...replay.keys(),...forced,full50.blocks.length])].sort((a,b)=>a-b);
       let bounds50=stops();
       let boundary50=0;
+      // If replay diverges, keep the unaffected prefix and suffix. Never
+      // loop on a failed geometry or carry its claim into an unmeasured page.
+      function restoreComponent(){
+        if(!checkpoint)return;
+        const {start,end}=checkpoint;
+        checkpoint.undo();checkpoint=undefined;
+        for(let k=start;k<end;k++){replay.delete(k);selected50.delete(k);windows.delete(k)}
+        bounds50=stops();boundary50=0;
+        if(ledger52[0]?.route)ledger52[0].route.exact=false;
+        return start;
+      }
+      let observing:ReadingEdge|undefined;
       // The first realization is a transaction, never a duplicate render
       // request. It uses native list/table splitting, real headers, bitmap
       // sizes and the actual FigureBook. A protected region is not reopened.
@@ -2998,7 +3027,7 @@ export async function paginate(
             const invalid=sheets.some(x=>x.verdict.status==="violation");
             const uncertain=sheets.some(x=>x.verdict.status==="unknown");
             runs.push({start:lo,end,sheets,pageEnds:sheets.map(x=>x.verdict.end),
-              continuation:JSON.stringify([end,sheets.at(-1)?.foot,sheets.at(-1)?.verdict.slices]),
+              continuation:JSON.stringify(sheets.map(s=>[s.verdict.first,s.verdict.end,s.foot,s.verdict.slices])),
               focusLoss:pieces.reduce((n,p)=>n+(paintedFocus.get(p)??0),0),
               verdict:{status:locked?"protected":invalid?"violation":uncertain?"unknown":"pass",
                 risk:sheets.reduce((n,x)=>n+x.verdict.risk,0),
@@ -3034,12 +3063,23 @@ export async function paginate(
         if(chosen.length===consumed.length&&chosen.every((e,k)=>e===consumed[k]))return;
         nativeTrial.undo();checkpoint=undefined;selected50.clear();
         for(const edge of chosen)selected50.set(edge.start,edge);
-        windows=reopenWindows(refined,recoveryGaps,rollbackFences);
+        installReplay(refined,0);
         bounds50=stops();boundary50=0;
         ledger52[0].resumes=(ledger52[0].resumes??0)+1;
         return true;
       };
       for (let i = 0; i <= full50.blocks.length; i++) {
+        if(observing&&i===observing.end){
+          flush(true);
+          if(pending){commit(pending);pending=""}
+          const actual=pages.slice(observedAt).map(p=>({foot:p.direction52,verdict:p.slideReview!}));
+          const same=actual.every(s=>s.verdict)&&agrees(observing.sheets!,actual);
+          observing=undefined;
+          if(!same){
+            const retry=restoreComponent();
+            if(retry!==undefined){i=retry-1;continue}
+          }
+        }
         if(i===full50.blocks.length){
           g=full50;flush(true);
           if(pending)commit(pending);
@@ -3049,6 +3089,7 @@ export async function paginate(
         if(checkpoint&&(i>=checkpoint.end||rollbackFences.has(i)))checkpoint=undefined;
         const until=windows.get(i);
         if(until!==undefined)checkpoint=journal(i,until);
+        if(replay.has(i)){observedAt=pages.length;observing=replay.get(i)}
         while(bounds50[boundary50]<i)boundary50++;
         const limit=bounds50[boundary50]===i&&!selected50.has(i)?bounds50[boundary50+1]:bounds50[boundary50];
         // Native lookahead may consume the run of skipped blocks, but cannot
@@ -3136,13 +3177,17 @@ export async function paginate(
             i=through;continue;
           }
           const restart=checkpoint?.start??i;
-          const suffix=assessment?.reject?.(batch.failed,checkpoint?.prior??pages.slice(-3).map(p=>p.direction52??""),restart);
+          const suffix=assessment?.reject?.(batch.failed, checkpoint?.prior??pages.slice(-3).map(p=>p.direction52??""),restart);
           if(suffix?.length){
             checkpoint?.undo();checkpoint=undefined;
             for(const at of selected50.keys())if(at>=restart)selected50.delete(at);
             for(const edge of suffix)if(edge.html)selected50.set(edge.start,edge);
-            windows=reopenWindows(suffix,recoveryGaps,rollbackFences);
+            installReplay(suffix,restart);
             bounds50=stops();boundary50=0;i=restart-1;continue;
+          }
+          if(assessment?.measuredOnly&&checkpoint){
+            const retry=restoreComponent();
+            if(retry!==undefined){i=retry-1;continue}
           }
           const next=bounds50[boundary50+1];
           if(next<full50.blocks.length){section=undefined;g={...full50,blocks:full50.blocks.slice(0,next)}}
@@ -3789,9 +3834,12 @@ export async function paginate(
       if (!inBounds(content) || typeof measure(content, frame) === "string") return false;
       if(p.slideReview){
         const prior=p.slideReview;
-        const updated=finalReview(slideIntent(groups[p.group],prior.first,prior.end,prior.slices),content,proofsByGroup.get(p.group),prior.status==="protected",staticOutput);
+        const current=slideIntent(groups[p.group],prior.first,prior.end,prior.slices);
+        const updated=finalReview(bindings.get(p.group)?.(current)??current,content,proofsByGroup.get(p.group),prior.status==="protected",staticOutput);
         if(updated.status==="violation"||prior.status==="pass"&&updated.status!=="pass")return false;
+        if(prior.satisfied?.some(id=>!updated.satisfied?.includes(id)))return false;
         p.slideReview=updated;
+        if(p.direction52?.startsWith("columns:"))p.direction52=tableTrack(groups[p.group],updated.first,updated.end,content);
       }
       if (p.plan?.resolved) {
         const { boxes, height } = pageGeometry(content);
