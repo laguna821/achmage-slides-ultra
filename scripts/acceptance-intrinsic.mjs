@@ -64,7 +64,7 @@ try {
     return page.evaluate(async ({ md, settings }) => {
       const files = [
         ["wide.svg", 1600, 900], ["tall.svg", 1024, 3240],
-        ["long.svg", 3000, 800], ["small.svg", 180, 90],
+        ["page.svg", 1819, 2048], ["long.svg", 3000, 800], ["small.svg", 180, 90],
       ].map(([name, width, height]) => ({
         name, path: name, width, height, stat: { size: 1, mtime: 1 },
       }));
@@ -131,7 +131,18 @@ try {
   assert.equal(portrait.filter((r) => r.details).length, 0);
   assert.ok(portrait.some(r=>r.text.includes("Preserved")));
   const documentPortrait=await inspect("- Header\n  - ![Portrait](tall.svg)\n  - Preserved", { semanticSelection:"baseline" });
-  assert.ok(documentPortrait.filter(r=>r.details).length >= 2);
+  assert.equal(photos(documentPortrait).length,1);
+  assert.equal(documentPortrait.filter(r=>r.details).length,0);
+  for (const semanticSelection of ["baseline","blocks","rules","combined"]) {
+    for (const density of ["adaptive","dense","sparse"]) {
+      const single=await inspect("![Page](page.svg)", {semanticSelection,density});
+      assert.equal(single.length,1,semanticSelection+" "+density);
+      assert.deepEqual(photos(single).map(p=>p.alt),["Page"]);
+      assert.equal(single[0].details,0);
+      assert.equal(single[0].overflow,false);
+      assert.equal(photos(single)[0].fit,"contain");
+    }
+  }
   for (const density of ["adaptive","dense","sparse"]) {
     const repeated=await inspect("## First\n\n![First](tall.svg)\n\nCaption.\n\n---\n\n## Next\n\n> [!note] Another use\n> ![Again](tall.svg)", {density});
     assert.deepEqual(photos(repeated).map(p=>p.alt),["First","Again"]);

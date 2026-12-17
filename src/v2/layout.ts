@@ -79,7 +79,7 @@ import type { AchmageSettings } from "../settings";
 import type { Design, FrameKind } from "./presets";
 import { type Block, type Group, plain, escape } from "./source";
 import { measureOccupancy, measurementSession } from "../v4/measurement";
-import { fitMedia, mediaDetails } from "../v4/fitMedia";
+import { fitMedia } from "../v4/fitMedia";
 
 // Keep ownership in the source graph. Only a single-level list with an
 // asserted relation is eligible for this alternate reading surface.
@@ -1740,7 +1740,7 @@ export async function paginate(
                       875,
                       figs.length ? 423 : 780,
                     );
-                if (pics.length === 1)
+                if (pics[0]?.readable)
                   diagram = pics[0].html.replace(
                     "<figure ",
                     '<figure data-figure="' + next.key + '" ',
@@ -2272,7 +2272,6 @@ export async function paginate(
         book.accept(draft);
         commit(candidate, "overview");
         pending = "";
-        for (const detail of pics.slice(1)) commit(detail.html, "detail");
         return true;
       }
       // Inspect the entire local run before consuming it. Candidate rendering
@@ -2515,7 +2514,7 @@ export async function paginate(
             } catch {
               pics = [];
             }
-            if (pics.length === 1) {
+            if (pics[0]?.readable) {
               const pic = pics[0].html.replace(
                 "<figure ",
                 '<figure data-figure="' +
@@ -2669,7 +2668,7 @@ export async function paginate(
                 Math.floor(d.width * dims[0]) - 34,
                 Math.floor(dims[1]),
               );
-              if (pics.length !== 1) {
+              if (!pics[0]?.readable) {
                 why.push(name + " · 도식 확대 필요");
                 continue;
               }
@@ -2762,7 +2761,7 @@ export async function paginate(
             } catch {
               break;
             }
-            if (pics.length !== 1) break;
+            if (!pics[0]?.readable) break;
             const pic = pics[0].html.replace(
               "<figure ",
               '<figure data-figure="' + entry.key + '" data-auto="flowchart" ',
@@ -3180,7 +3179,7 @@ export async function paginate(
               if(entry.custom&&!entry.hidden){
                 try{
                   const pictures=diagrams(entry.source,fields.id,d.font,d.base,Math.floor(d.width*.4),340);
-                  pic=pictures.length===1?pictures[0].html:"";
+                  pic=pictures[0]?.readable?pictures[0].html:"";
                 }catch{pic=""}
               }
               if(!pic&&!entry.hidden)markup="";
@@ -3265,10 +3264,6 @@ export async function paginate(
             if (fit.split) split(fit.html);
             else commit(fit.html, "overview");
             pending = "";
-            firstBlock = i;
-            for (const crop of mediaDetails(fit, d.width, areaHeight, s)) {
-              if (trial(crop)) commit(crop, "detail", i);
-            }
             if (fit.paired) i++;
             continue;
           }
@@ -3557,21 +3552,16 @@ export async function paginate(
             } catch {
               pics = [];
             }
-            if (
-              pics.length &&
-              pics.every((p) => trial((p.detail ? "" : pending) + p.html))
-            ) {
-              for (const pic of pics) {
-                commit(
-                  pending +
-                    pic.html.replace(
-                      "<figure ",
-                      '<figure data-figure="' + entry.key + '" ',
-                    ),
-                  pic.detail ? "detail" : "overview",
-                );
-                pending = "";
-              }
+            const pic = pics[0];
+            if (pic && trial(pending + pic.html)) {
+              commit(
+                pending + pic.html.replace(
+                  "<figure ",
+                  '<figure data-figure="' + entry.key + '" ',
+                ),
+                "overview",
+              );
+              pending = "";
               continue;
             }
           }

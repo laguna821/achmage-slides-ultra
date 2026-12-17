@@ -119,8 +119,6 @@ export function measureSurface(area: HTMLElement, readSources = false) {
     const left = box.left + insetX + (innerW - width) / 2, top = box.top + insetY + (innerH - height) / 2;
     include(media, { left, top, right: left + width, bottom: top + height });
   }
-  for (const tile of Array.from(area.querySelectorAll(".v4-screen-crop")))
-    if (visible(tile)) include(media, tile.getBoundingClientRect());
   // An SVG viewport can be almost empty. Measure the bounded marks, never
   // the viewport, definitions, connector boxes or full-bleed background.
   // Report graphic footprint separately so the image-area metric stays stable.

@@ -78,7 +78,7 @@ In **Dense**, nearby paragraphs, lists and tables can share a single page. For s
 - Headings start sections. A long passage is split at paragraph and sentence boundaries with its wording and inline markup preserved. Short subheadings stay with the following passage when they fit.
 - Ordinary bullets and numbered lists are enough for the grid. Content is measured at the selected 16–40 px base size and heading ratio. Very long rows and wide tables continue across pages, with repeated headers or identifying columns.
 - Explicit relationships can add a flowchart, timeline, category tree or part-to-whole diagram. Inspect optional suggestions and their evidence in the preview. Pending suggestions are left out of exports. Check labels and numbers in complex sentences before presenting. Disabling illustration leaves the original paragraphs intact. Compatible tables can receive charts while retaining the original data.
-- The local Pele engine reads supported `pele` and `mermaid` fences. Very small labels can trigger enlarged detail pages. Unsupported syntax falls back to the source code. Large diagrams retain an overview and zoom even if the detail budget is reached.
+- The local Pele engine reads supported `pele` and `mermaid` fences. Open the full diagram on the current slide to inspect small labels. Unsupported syntax falls back to the source code.
 - Inline math uses KaTeX MathML. The plugin does not execute embedded Markdown scripts or invoke an AI service.
 - Obsidian callouts such as `> [!important] Check the light` retain their formatted title and content. A symbol and a theme-specific treatment distinguish the kind. Folded callouts are expanded for presentation. Standard quotations remain quotations.
 - A YouTube watch, short, live, embed or youtu.be link receives a dedicated slide. An inline link keeps its surrounding text. Playback begins only when you press play. If YouTube restricts embedding, use **YouTube ↗** to open the original link. Video exports use a still poster when available.
@@ -89,9 +89,9 @@ In **Presentation · 5.2**, use **Playback → External images and video posters
 
 When allowed, the plugin requests HTTP(S) image URLs in your note and YouTube thumbnails from `i.ytimg.com` through Obsidian. A host can see your IP address and the requested URL, including its query string. The plugin does not send the rest of the note to that host.
 
-In Presentation, each image stays in its authored position. Select the image or press Enter to zoom. A large image no longer adds a sequence of cropped slides. Repeating an image in the note still shows each occurrence. Document retains its enlarged detail slides.
+Every layout keeps each original image or diagram in place. Click or press Enter to zoom and Esc to return to the same slide. Zoom never adds slides. Repeating an image in the note still shows each occurrence.
 
-발표 조판에서는 큰 이미지도 원고에 등장한 자리에 한 번씩 표시합니다. 클릭하거나 Enter를 눌러 확대하세요. 자동으로 잘라서 뒤에 붙이던 확대 장표는 만들지 않습니다. 원고에서 같은 그림을 두 번 썼다면 두 번 모두 표시합니다. 문서 조판의 상세 장표는 유지합니다.
+모든 조판에서 그림과 도식은 원고에 넣은 자리에 한 번씩 표시합니다. 클릭하거나 Enter를 누르면 확대되고 Esc를 누르면 같은 장으로 돌아옵니다. 확대용 장표가 자동으로 추가되지 않습니다. 같은 그림을 원고에 두 번 넣었다면 두 번 모두 표시합니다.
 
 Successfully decoded images and posters can be included in the local layout cache, standalone HTML and video output. Check the deck before sharing it. A missing image uses its alternative text or a placeholder. YouTube playback loads a player from `www.youtube-nocookie.com` and requires internet access. It is never downloaded for offline playback.
 
