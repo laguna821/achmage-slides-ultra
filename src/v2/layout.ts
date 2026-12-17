@@ -516,12 +516,19 @@ export async function paginate(
       const tracing=modern && s.layoutEngine!=="blocks" && s.layoutEngine!=="v2" &&
         !!s.semanticSelection && s.semanticSelection!=="baseline";
       const savedProjections=new Set<string>();
+      const savedAssertions=new Map<string,string>();
       if(guarded&&book.hasSavedEdits)for(const p of original.structure50?.charts??[]){
         const l=p.license;
         if(!l?.ok||!p.assertion||structured(original,p))continue;
-        const slot=await book.trial().add({family:"bar",labels:l.labels,values:l.values,assertion:p.assertion},
-          g.heading,JSON.stringify([l.metric,l.labels,l.values]),pages.length);
-        if(Object.keys(book.options(slot.key)).length)savedProjections.add(l.sourceOccurrenceId);
+        for(const assertion of [p.assertion,p.previousAssertion]){
+          if(!assertion)continue;
+          const slot=await book.trial().add({family:"bar",labels:l.labels,values:l.values,assertion},
+            g.heading,JSON.stringify([l.metric,l.labels,l.values]),pages.length);
+          if(Object.keys(book.options(slot.key)).length){
+            savedProjections.add(l.sourceOccurrenceId);savedAssertions.set(p.assertion,assertion);
+            break;
+          }
+        }
       }
       const reader=tracing&&(s.semanticSelection==="rules"||s.semanticSelection==="combined")?readingPolicy(original,savedProjections):undefined;
       const traces=new Map<string,SelectionTrace>();
@@ -2852,7 +2859,8 @@ export async function paginate(
       // The source gate also covers the non-tracing modes and ledger cards.
       const outline=original.structure50;
       const structure=guarded&&outline?{...outline,charts:outline.charts.filter(p=>
-        structured(original,p)||!!p.license?.ok&&savedProjections.has(p.license.sourceOccurrenceId))}:outline;
+        structured(original,p)||!!p.license?.ok&&savedProjections.has(p.license.sourceOccurrenceId))
+          .map(p=>p.assertion&&savedAssertions.has(p.assertion)?{...p,assertion:savedAssertions.get(p.assertion)}:p)}:outline;
       const locked51=(b:Block,i:number):Lease|undefined=>{
         const x=choices.get(g.blocks[i]);
         const approvals=b.node?.proposals?.filter(p=>!!pref?.approved?.includes(p.view.key))??[];

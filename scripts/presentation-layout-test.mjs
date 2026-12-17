@@ -87,4 +87,8 @@ for(const [i,{key}] of old.entries()){
  const actual=await b.trial().add(slots[i],"Heading","source",2);
  assert.equal(actual.key,key,"a suppressed duplicate must not shift a saved key");
 }
+const normal=choice(0,1,0,"plain");
+const restored={...normal,shape:"saved",retained:1,cost:200};
+assert.equal(api.readPath([[normal,restored]],[])[0].shape,"saved");
+assert.equal(api.readPath([[normal,{...restored,verdict:{status:"violation",risk:99,reasons:["wrong-owner"]}}]],[])[0].shape,"table");
 console.log("PASS physical page receipts, fragments, evidence ownership and compatible column tracks");

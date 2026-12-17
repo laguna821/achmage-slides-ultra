@@ -174,6 +174,7 @@ export async function prepare(groups:DocumentGroup[],raw:string,s:AchmageSetting
   if(v==="E")attachLedgers(groups,raw,material,traces);
   if(v==="E")attachSiblings(groups,raw,material,certificates);
   await identify(groups,raw);
+  if(s.figureEdits&&Object.keys(s.figureEdits).length)await identify(groups,raw,true);
   for(const row of audit.values())if(row.authorization==="pending")settle(row,undefined,"scope-or-protection");
 }
 function chart(t:ResolutionTrace,id:string,proof:License,domain?:[number,number]){

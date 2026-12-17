@@ -102,6 +102,9 @@ const render = (md, opts = {}, title = "Demo", editable = false) =>
         {},
         {
           ...window.defaults,
+          // The original block renderer owns the prose/pagination and
+          // automatic diagram editing contracts exercised by this harness.
+          layoutEngine: "blocks",
           autoHideControls: false,
           bodyWashOpacity:
             window.sceneDefaults[opts.defaultTheme ?? "signature"].body,
@@ -602,6 +605,15 @@ try {
       await page.frames().at(-1).locator("#next").click();
       await page.screenshot({ path: "build/v2/essay.png" });
     }
+  }
+  // Presentation mode may pack the same essay into fewer pages. Compare
+  // every visible occurrence without assuming a minimum page count.
+  for(const baseFontSize of [16,28,40]){
+    await render(essay,{layoutEngine:"semantic",semanticSelection:"combined",baseFontSize,defaultTheme:"hallym"},"");
+    const actual=await inspect(()=>Array.from(document.querySelectorAll(".area"),a=>a.textContent).join(""));
+    const letters=s=>s.normalize("NFC").replace(/\s+/gu,"");
+    assert.equal(letters(actual),letters(prose.join("").replaceAll("**","")));
+    assert.equal(await inspect(()=>document.querySelectorAll(".area strong").length),1);
   }
   const examples = [
     "접수한 뒤 검토하고, 승인되면 게시한다.",

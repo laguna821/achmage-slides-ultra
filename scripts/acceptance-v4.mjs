@@ -340,7 +340,8 @@ try {
       const deck = await compose(
         md,
         {},
-        { ...defaults, density: "dense", cacheLayouts: false, ...tweaks },
+        // This suite asserts the v4 poster, grid and automatic tree grammar.
+        { ...defaults, layoutEngine:"blocks", density: "dense", cacheLayouts: false, ...tweaks },
         {},
         { title, editable: true },
       );

@@ -14,6 +14,7 @@ const cases=[
  ["ending","## What did both teams find?\n\nThe first site saved 42 hours.\n\nThe second site saved 31 hours.\n\nTherefore we must approve the expansion.\n\nOnly if the trial is renewed."],
  ["questions","## Field report\n\nWhat changed?\n\nVolume rose 12%.\n\nWho was affected?\n\nThe sample included 76 people."],
  ["dense","## 어디에 시간을 써야 할까?\n\n### 접수\n\n신청서 접수에는 하루가 걸렸다.\n\n### 검토\n\n자료 검토에는 일주일이 걸렸다.\n\n단, 긴급 신청은 이 절차에서 제외한다.\n\n### 통보\n\n결과를 전달하기까지 이틀이 걸렸다.\n\n결론은 검토 시간을 단축해야 한다는 것이다."],
+ ["structure","## 조직 설명\n\n기록실 아래에 표본반과 인쇄반이 있고 인쇄반에는 복제조와 검수조가 있다."],
  ["prose","## 비용\n\n동관의 예산은 30억 원이고 서관의 예산은 20억 원이다.\n\n단, 공사비는 제외한다."],
  ["repeat","## Workshop Workshop Workshop\n\n**Again.**\n\n**Again.**"],
  ["long","## 점검 원장\n\n| 참조 | 열람 건수 |\n|---|---:|\n"+Array.from({length:50},(_,i)=>"| REF"+(100+i)+" | "+(300+i)+" |").join("\n")],
@@ -113,6 +114,10 @@ try {
     return [owner];
    });
    check(tracks.length>1&&new Set(tracks).size===1,"unrelated continuation or a missing table");
+  }
+  if(id==="structure"){
+    check(texts.filter(t=>t.includes("복제조와 검수조")).length===1,"missing hierarchy text");
+    check(!record.pages.some(p=>p.figures||p.svg),"unapproved hierarchy inference");
   }
   if(id==="prose")check(!record.pages.some(p=>p.figures||p.svg),"unrequested visual");
   if(id==="repeat"){check(!record.pages.some(p=>p.broken),"Workshop split");check(texts.filter(t=>t==="Again.").length===2,"literal repetition")}

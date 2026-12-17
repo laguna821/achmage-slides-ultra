@@ -2,6 +2,8 @@ import {preferLedger} from "../reading/sourcegrid";
 export interface Edge{
   intent?:import("../reading/slide-intent").SlideIntent;
   verdict?:Pick<import("../reading/slide-verdict").SlideVerdict,"status"|"risk"|"reasons">&{satisfied?:readonly string[]};
+  /** Eligible saved figures in this surface, before edit replay. */
+  retained?:number;
   breaksObligation?:boolean;
   /** Actual half-open sheet boundaries for a measured (possibly multi-page) interval. */
   pageEnds?:readonly number[];

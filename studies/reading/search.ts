@@ -5,7 +5,7 @@ import {footprint,readPath,type RoutePolicy,type RouteSummary} from "./spread";
 import { type Choice, type Edge } from "../document/planner";
 import { geometry } from "../section/measure";
 import {feedback,opportunities} from "./opportunity";
-const priority=(a:Choice,b:Choice)=>Number(!!b.figure)-Number(!!a.figure)||b.end-a.end||b.benefit-a.benefit||a.cost-b.cost||
+const priority=(a:Choice,b:Choice)=>(b.retained??0)-(a.retained??0)||Number(!!b.figure)-Number(!!a.figure)||b.end-a.end||b.benefit-a.benefit||a.cost-b.cost||
   (a.shape<b.shape?-1:a.shape>b.shape?1:0)||compare(a.intent?.key??"",b.intent?.key??"")||compare(a.html,b.html);
 const compare=(a:string,b:string)=>a===b?0:a<b?-1:1;
 const distinct=(a:Choice[],key:(x:Choice)=>string|number)=>{
@@ -39,7 +39,8 @@ export function selection(input:Choice[],rows?:Choice[][],semantic=false,limit=6
   const completeProof=ranked.filter(c=>c.intent?.readingGroups?.some(o=>o.start===c.start&&o.end===c.end)&&
     (!c.extent||c.extent.em>=c.extent.floor));
   const proofSeats=distinct(completeProof,c=>c.shape).slice(0,2);
-  const prioritySeats=[...inPlace.slice(0,1),...proofSeats,...native.slice(0,1),...keyRanges.slice(0,3),...inPlace.slice(1,3)];
+  const saved=ranked.filter(c=>c.retained).slice(0,2);
+  const prioritySeats=[...saved,...inPlace.slice(0,1),...proofSeats,...native.slice(0,1),...keyRanges.slice(0,3),...inPlace.slice(1,3)];
   const bounded=[...new Set([...prioritySeats,...families,...rights,...protectedChoices,...ranges,...native,...whole,...purposes,...distinct(ranked,x=>x.end),...distinct(ranked,x=>x.shape),...ranked])].slice(0,limit).sort(priority);
   const bonded=semantic?distinct(bounded.filter(c=>c.shape.startsWith("s51-message")),c=>c.shape).slice(0,2):[];
   const representatives=[...prioritySeats,...families,...rights,...protectedChoices,...ranges.slice(0,3),...native.slice(0,1),...floors,...bonded];
