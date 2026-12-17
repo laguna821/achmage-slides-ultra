@@ -89,6 +89,7 @@ export const DEFAULT_SETTINGS: AchmageSettings = {
   autoDiagrams: true,
   proseLayout: true,
   externalImages: true,
+  presentationExternalImages: false,
   cacheLayouts: true,
 };
 
@@ -97,11 +98,14 @@ export function compositionMode(s: Partial<AchmageSettings>) {
   return s.semanticSelection ?? "baseline";
 }
 
-/** Offline composition overrides the stored preference without changing it. */
+/** Rules is offline. Presentation needs a verified 5.1 preference or an opt-in. */
 export function externalImagePolicy(s: Partial<AchmageSettings> = DEFAULT_SETTINGS) {
   const mode = compositionMode(s);
-  const localOnly = mode === "combined" || mode === "rules";
-  return { localOnly, allowed: !localOnly && s.externalImages !== false };
+  const localOnly = mode === "rules";
+  const allowed = mode === "combined"
+    ? s.externalImages === true && s.presentationExternalImages === true
+    : !localOnly && s.externalImages !== false;
+  return { localOnly, allowed };
 }
 
 export function layoutTarget(s: AchmageSettings) {
@@ -114,6 +118,7 @@ export function swapLayout(s: AchmageSettings) {
   const {
     legacyLayout,
     externalImages,
+    presentationExternalImages,
     olderUpgradeSnapshots,
     priorUpgradeSnapshot,
     upgradeSnapshot,
@@ -127,6 +132,7 @@ export function swapLayout(s: AchmageSettings) {
   Object.assign(s, {
     legacyLayout: saved,
     externalImages,
+    presentationExternalImages,
     olderUpgradeSnapshots,
     priorUpgradeSnapshot,
     upgradeSnapshot,
@@ -152,6 +158,21 @@ export function upgradeBackups(input: Partial<AchmageSettings>) {
   return [input.upgradeSnapshot, input.priorUpgradeSnapshot, ...(input.olderUpgradeSnapshots ?? [])]
     .filter((item): item is Partial<AchmageSettings> => !!item);
 }
+
+// 5.2.0 wrote the same externalImages=true for fresh installs and upgrades.
+// Only a 5.1 setting in the upgrade history distinguishes the latter. Resolve
+// it before swapping backups, then always carry forward the current choice.
+function presentationPermission(input: Partial<AchmageSettings> | null) {
+  if (input?.externalImages !== true) return false;
+  if (input.settingsVersion !== 14 && input.settingsVersion !== 15) return false;
+  // A downgrade to 5.1 may write schema 14 while preserving newer fields.
+  if (input.presentationExternalImages !== undefined) return input.presentationExternalImages === true;
+  if (input.settingsVersion === 14) return true;
+  const saved = upgradeBackups(input).find(item => item.settingsVersion === 14);
+  return saved?.externalImages === true &&
+    (saved.presentationExternalImages === undefined || saved.presentationExternalImages === true);
+}
+
 function backupFields([upgradeSnapshot, priorUpgradeSnapshot, ...older]: Partial<AchmageSettings>[]) {
   return { upgradeSnapshot, priorUpgradeSnapshot, olderUpgradeSnapshots: older.length ? older : undefined };
 }
@@ -182,6 +203,7 @@ export function swapSnapshot(input: AchmageSettings, earlier: boolean | number =
     ...backupFields(backups),
     settingsVersion: DEFAULT_SETTINGS.settingsVersion,
     externalImages: input.externalImages !== false,
+    presentationExternalImages: presentationPermission(input),
   });
 }
 // Experiment flags are render-local even if an old settings file or
@@ -216,7 +238,8 @@ export function migrate(
     ...DEFAULT_SETTINGS,
     ...old,
     ...(restore && old ? savedComposition(old) : {}),
-    externalImages:input?.externalImages!==false,
+    externalImages: input?.externalImages !== false,
+    presentationExternalImages: presentationPermission(input),
     previousSettings,
     ...backupFields(backups.map(snapshot)),
     settingsVersion: DEFAULT_SETTINGS.settingsVersion,

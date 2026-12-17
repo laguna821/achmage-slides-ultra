@@ -88,6 +88,8 @@ export interface AchmageSettings {
   hallymMark?: string;
   motion?: "auto" | "reduce";
   externalImages?: boolean;
+  /** 5.2.0 saved externalImages=true even for new, offline Presentation installs. */
+  presentationExternalImages?: boolean;
   cacheLayouts?: boolean;
   autoHideControls?: boolean;
   sceneOpacity?: number;
@@ -468,7 +470,7 @@ export class AchmageSettingTab extends PluginSettingTab {
     if (saved.some(item => item?.semanticSelection === "forms"))
       modes.forms = kr ? "소형 추이 · 이전 설정" : "Small multiples · Saved setting";
     const policy = externalImagePolicy(s);
-    const permissionNote = policy.localOnly && s.externalImages !== false
+    const permissionNote = !policy.allowed && s.externalImages !== false
       ? kr ? " 문서나 블록으로 전환하면 저장된 설정에 따라 외부 이미지를 불러옵니다."
            : " Switching to Document or Blocks allows external images under your saved preference."
       : "";
@@ -571,7 +573,8 @@ export class AchmageSettingTab extends PluginSettingTab {
         : "Fetch linked images and YouTube thumbnails for preview and export. Turn off for local images only.")
         .addToggle(d => d.setValue(policy.allowed).onChange(async value => {
           s.externalImages = value;
-          await save();
+          s.presentationExternalImages = value;
+          await save(true);
         }));
     }
     enabled("autoPaginate", "Page numbers");

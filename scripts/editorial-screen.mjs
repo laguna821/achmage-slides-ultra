@@ -9,6 +9,9 @@ mkdirSync(out,{recursive:true});
 const rows=["서울","부산","대전","제주"].flatMap((city,i)=>["01","02","03"].map((m,j)=>"| "+city+" | 2026-"+m+" | "+[[84,105,133],[121,104,89],[70,102,94],[65,81,115]][i][j]+" |")).join("\n");
 const data="| 지역 | 월 | 신청(명) |\n| --- | --- | ---: |\n"+rows;
 const cases=[
+ ["accent","## Near the river\n\nA **short** line with ==two== marks."],
+ ["voices","## Accounts\n\n> [!note] North\n> First report.\n\n> [!tip] South\n> Second report."],
+ ["inventory","## Definitions\n\n- Delta: One\n- Foxtrot: Two\n- Golf: Three"],
  ["sequence","## 숫자 뒤에 있는 것\n\n세 달 동안 같은 지역을 관찰했습니다.\n\n## 두 구간 모두 감소한 지역은 어디인가?\n\n"+data+"\n\n## 마지막 달에 감소한 지역은 어디인가?\n\n"+data+"\n\n## 질문을 바꾸면\n\n**같은 자료도 다르게 읽힌다.**"],
  ["turn","## 시간이 어디로 갔을까?\n\n과제를 내기까지는 사흘이 걸렸다.\n\n제출하기까지는 삼 초가 걸렸다.\n\n---\n\n**딸깍.**\n\n---\n\n## 그다음에는 무엇을 물어야 할까?\n\n정답을 제출한 사람이 자신의 선택을 설명할 수 있는가?"],
  ["ending","## What did both teams find?\n\nThe first site saved 42 hours.\n\nThe second site saved 31 hours.\n\nTherefore we must approve the expansion.\n\nOnly if the trial is renewed."],
@@ -61,7 +64,12 @@ try {
     const broken=el.some(node=>Array.from(node.childNodes).some(t=>t.nodeType===3&&Array.from(t.textContent.matchAll(/Workshop/g)).some(m=>{range.setStart(t,m.index);range.setEnd(t,m.index+8);return new Set(Array.from(range.getClientRects(),r=>Math.round(r.top))).size>1})));
     const frame=area.getBoundingClientRect(),head=area.querySelector("table")?.rows[0];
     const columns=head?Array.from(head.cells,c=>Math.round((c.getBoundingClientRect().left-frame.left)*1000/frame.width)):[];
-    return {lines,columns,broken,branchCount:originalText.split("첫째 묶음").length-1,figures:area.querySelectorAll("figure").length,svg:area.querySelectorAll("svg").length};
+    const rects=(sel)=>[...area.querySelectorAll(sel)].map(e=>{
+      const r=e.getBoundingClientRect(),s=getComputedStyle(e);
+      return {text:e.innerText.trim(),x:r.x,y:r.y,w:r.width,h:r.height,size:parseFloat(s.fontSize),weight:s.fontWeight};
+    }).filter(x=>x.w>0&&x.h>0);
+    const accents=rects("strong,mark"),voices=rects("[data-callout]"),items=rects('[role="listitem"],li');
+    return {lines,columns,broken,accents,voices,items,branchCount:originalText.split("첫째 묶음").length-1,figures:area.querySelectorAll("figure").length,svg:area.querySelectorAll("svg").length};
    });
    if(id==="owners"){
     // Independently specified ground truth. Use the nearest preceding heading
@@ -91,6 +99,20 @@ try {
   }
   const all=record.pages.flatMap(p=>p.lines),texts=all.map(x=>x.text);
   const check=(ok,msg)=>{if(!ok)errorsSeen.push([density,id,msg])};
+  if(id==="accent"){
+    const marks=record.pages.flatMap(p=>p.accents),body=all.find(x=>x.text.includes("line with"));
+    check(marks.map(x=>x.text).join(" ")==="short two"&&body&&marks.every(x=>x.size>body.size),"only authored words gain size");
+  }
+  if(id==="voices"){
+    const voices=record.pages.flatMap(p=>p.voices),[a,b]=voices;
+    check(voices.length===2&&a.text.includes("First report.")&&b.text.includes("Second report.")&&
+      record.pages.some(p=>p.voices.length===2)&&Math.abs(a.y-b.y)<3&&Math.abs(a.w-b.w)<3&&a.x+a.w<=b.x+1,
+      "parallel accounts must share a row without merging the speakers");
+  }
+  if(id==="inventory"){
+    const items=record.pages.flatMap(p=>p.items);
+    check(items.map(x=>x.text).join("|")==="Delta: One|Foxtrot: Two|Golf: Three","each whole list item once, in order");
+  }
   if(id==="owners")check(record.pages.some(({controls:c})=>c?.original&&c.labelsOnly&&!c.swapped&&!c.exceptions),"ownership controls");
   if(id==="dense"&&density!=="sparse"){
     const closing=all.find(x=>x.text.startsWith("결론은")),labels=all.filter(x=>["접수","검토","통보"].includes(x.text));

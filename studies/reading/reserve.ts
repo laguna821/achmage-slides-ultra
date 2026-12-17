@@ -4,6 +4,25 @@ type Part = { i: number; owner: number; kind: string; weight: number };
 export type Window = { end: number; cuts: number[] };
 const width = 8;
 
+// Price sustained full-measure body copy on the painted page. A single
+// statement, narrow columns, figures and authored emphasis are not a wall
+// of prose. Cap the charge below one transition so it cannot force a cut.
+export function proseCost(area:HTMLElement){
+  const blocks=Array.from(area.children).filter((el):el is HTMLParagraphElement=>
+    el.tagName==="P"&&!el.querySelector("img,svg,video,strong,mark,em"));
+  if(blocks.length<2)return 0;
+  const width=area.getBoundingClientRect().width;
+  let count=0,lines=0;
+  for(const block of blocks){
+    const r=block.getBoundingClientRect();
+    if(r.width<width*.78||!r.height)continue;
+    const style=getComputedStyle(block),line=parseFloat(style.lineHeight)||1.45*parseFloat(style.fontSize);
+    if(!line)continue;
+    count++;lines+=Math.max(1,Math.round(r.height/line));
+  }
+  return count<2?0:Math.min(116,Math.max(0,lines-5)*9);
+}
+
 // Keep the normal prefix proposals. Beyond them only consider a whole
 // eligible run, bounded by two ordinary windows and two columns of mass.
 // Missing pieces include reserved claims, locked edits and native renderers.

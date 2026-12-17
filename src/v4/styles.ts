@@ -43,8 +43,6 @@ export function typeCss(s: AchmageSettings) {
 #stage.reading .sheet .area .v4-screen{flex-direction:column;gap:14px}
 #stage.reading .sheet .area .v4-screen>*{width:100%;flex:none}
 }
-.sheet .area .v4-screen-crop{margin:auto;max-width:100%;background-repeat:no-repeat}
-.sheet .area .v4-screen-crop+small{display:block;text-align:center;font-size:max(16px,.7em);line-height:1.5}
 .sheet{--body-min:${minimum}px;text-rendering:geometricPrecision}
 .sheet .area :is(code,pre){font-size:max(16px,.9em)}
 .sheet .area pre code{font-size:1em;white-space:break-spaces}

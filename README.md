@@ -1,14 +1,18 @@
 # Achmage Slides Ultra 1920
 
-**5.2.0** · [Install or update](#install-or-update) · [Release notes · 한국어 안내](docs/release/5.2.0.md) · [Earlier releases](docs/release) · [Research](docs/research/REGISTER.md)
+**5.2.1** · [Install or update](#install-or-update) · [Release notes · 한국어 안내](docs/release/5.2.1.md) · [Earlier releases](docs/release) · [Research](docs/research/REGISTER.md)
 
 Open a Markdown note in Obsidian and run **Open slide preview**. The new default, **Presentation · 5.2**, can give a short line between two `---` breaks a page of its own. When two figures support one conclusion, it tries to keep both figures and any qualifying sentence on the same slide. It measures each slide separately and leaves the note untouched.
 
 **발표 · 5.2**가 새 기본값입니다. 노트에서 **Open slide preview**를 실행해 보세요. 두 구분선(`---`) 사이에 따로 쓴 한마디는 한 장에 크게 보여 줄 수 있습니다. 두 수치가 하나의 결론을 뒷받침한다면 ‘단, 시범 운영 기간에 한함’ 같은 조건까지 한 장에 담을 수 있는지 장마다 따로 실측합니다. 원본 마크다운은 그대로 둡니다.
 
-Choose **Layout → Composition** to switch to **Document · 5.1** or **Blocks · 5.0**. Set density separately with **Adaptive**, **Dense** or **Sparse**. Presentation works offline and blocks automatic [external image and video poster requests](#images-and-network-access). Check the saved network setting before using an older layout.
+Version 5.2.1 restores emphasis within a sentence, side-by-side accounts and list layouts. A shorter deck no longer wins every tie in reading quality. The layout can change without changing the source text.
 
-**슬라이드 구성 → 조판 방식**에서 **문서 · 5.1**이나 **블록 · 5.0**을 선택할 수 있습니다. 밀도는 **혼합형**, **고밀도형**, **저밀도형** 중에서 따로 고릅니다. 발표 조판에서는 외부 이미지와 동영상 표지를 자동으로 불러오지 않습니다. 이전 조판으로 바꾸면 저장해 둔 외부 이미지 설정을 확인하세요.
+5.2.1에서는 문장 안의 강조, 여러 인용문의 나란한 배치와 목록 구성을 복구했습니다. 같은 근거를 담은 배치끼리는 본문이 한 줄 폭으로 길게 이어지는지도 비교합니다. 원문을 줄이지 않고도 장수가 달라질 수 있습니다.
+
+Choose **Layout → Composition** to switch to **Document · 5.1** or **Blocks · 5.0**. Set density separately with **Adaptive**, **Dense** or **Sparse**. Presentation uses your [external image and video poster setting](#images-and-network-access). A fresh installation starts with remote media off in Presentation.
+
+**슬라이드 구성 → 조판 방식**에서 **문서 · 5.1**이나 **블록 · 5.0**을 선택할 수 있습니다. 밀도는 **혼합형**, **고밀도형**, **저밀도형** 중에서 따로 고릅니다. 발표 조판에서도 [외부 이미지와 동영상 표지](#images-and-network-access) 설정이 적용됩니다. 새로 설치하면 발표 모드에서는 꺼져 있습니다.
 
 | Short transition · 짧은 전환 | Parallel evidence and conclusion · 병렬 근거와 결론 |
 | --- | --- |
@@ -74,20 +78,24 @@ In **Dense**, nearby paragraphs, lists and tables can share a single page. For s
 - Headings start sections. A long passage is split at paragraph and sentence boundaries with its wording and inline markup preserved. Short subheadings stay with the following passage when they fit.
 - Ordinary bullets and numbered lists are enough for the grid. Content is measured at the selected 16–40 px base size and heading ratio. Very long rows and wide tables continue across pages, with repeated headers or identifying columns.
 - Explicit relationships can add a flowchart, timeline, category tree or part-to-whole diagram. Inspect optional suggestions and their evidence in the preview. Pending suggestions are left out of exports. Check labels and numbers in complex sentences before presenting. Disabling illustration leaves the original paragraphs intact. Compatible tables can receive charts while retaining the original data.
-- The local Pele engine reads supported `pele` and `mermaid` fences. Very small labels can trigger enlarged detail pages. Unsupported syntax falls back to the source code. Large diagrams retain an overview and zoom even if the detail budget is reached.
+- The local Pele engine reads supported `pele` and `mermaid` fences. Open the full diagram on the current slide to inspect small labels. Unsupported syntax falls back to the source code.
 - Inline math uses KaTeX MathML. The plugin does not execute embedded Markdown scripts or invoke an AI service.
 - Obsidian callouts such as `> [!important] Check the light` retain their formatted title and content. A symbol and a theme-specific treatment distinguish the kind. Folded callouts are expanded for presentation. Standard quotations remain quotations.
 - A YouTube watch, short, live, embed or youtu.be link receives a dedicated slide. An inline link keeps its surrounding text. Playback begins only when you press play. If YouTube restricts embedding, use **YouTube ↗** to open the original link. Video exports use a still poster when available.
 
 ### Images and network access
 
-**Presentation · 5.2** and **Rules · Saved setting** block external image and YouTube thumbnail requests in previews and exports. Local vault images still work. In compatible layouts, including **Document · 5.1** and **Blocks · 5.0**, **Playback → External images and video posters** uses your saved preference. It defaults to on if you have no saved preference. Turn it off before opening untrusted notes in those layouts.
+In **Presentation · 5.2**, use **Playback → External images and video posters** to load linked images, including images in quotes and callouts. An upgrade carries forward a saved 5.1 permission, including a 5.1 backup made by 5.2.0. A saved off setting stays off. Fresh installs and 5.2.0 installs without that history start with requests off in Presentation. **Rules · Saved setting** stays offline. **Document · 5.1** and **Blocks · 5.0** still use the saved preference, which defaults to on. Check it before opening an untrusted note. Local vault images work offline.
 
 When allowed, the plugin requests HTTP(S) image URLs in your note and YouTube thumbnails from `i.ytimg.com` through Obsidian. A host can see your IP address and the requested URL, including its query string. The plugin does not send the rest of the note to that host.
 
+Every layout keeps each original image or diagram in place. Click or press Enter to zoom and Esc to return to the same slide. Zoom never adds slides. Repeating an image in the note still shows each occurrence.
+
+모든 조판에서 그림과 도식은 원고에 넣은 자리에 한 번씩 표시합니다. 클릭하거나 Enter를 누르면 확대되고 Esc를 누르면 같은 장으로 돌아옵니다. 확대용 장표가 자동으로 추가되지 않습니다. 같은 그림을 원고에 두 번 넣었다면 두 번 모두 표시합니다.
+
 Successfully decoded images and posters can be included in the local layout cache, standalone HTML and video output. Check the deck before sharing it. A missing image uses its alternative text or a placeholder. YouTube playback loads a player from `www.youtube-nocookie.com` and requires internet access. It is never downloaded for offline playback.
 
-**발표 · 5.2**와 **판단 기준 · 이전 설정**은 미리보기와 내보내기에서 외부 이미지와 YouTube 표지 요청을 차단합니다. 보관함 안의 이미지는 계속 표시합니다. **문서 · 5.1**과 **블록 · 5.0** 등에서는 **발표·저장 → 외부 이미지와 동영상 표지**에 저장한 값을 따릅니다. 저장한 값이 없으면 켜져 있으므로 신뢰하지 않는 노트를 열기 전에 꺼 주세요. 허용하면 이미지 서버에 IP 주소와 요청 URL이 전달될 수 있습니다. 공유 전에는 캐시와 내보낸 파일에 포함된 이미지를 확인하세요. YouTube 영상은 재생을 선택할 때만 열립니다.
+**발표 · 5.2**에서도 **발표·저장 → 외부 이미지와 동영상 표지**를 켜면 본문과 인용문, 콜아웃의 링크 이미지가 표시됩니다. 5.1에서 저장한 허용 설정은 5.2.0의 업그레이드 백업을 거쳐도 이어집니다. 꺼 둔 설정은 그대로 유지합니다. 새로 설치했거나 5.1 허용 이력이 없는 5.2.0 설치본은 발표 모드에서 직접 켜야 합니다. **판단 기준 · 이전 설정**은 항상 차단합니다. **문서 · 5.1**과 **블록 · 5.0**은 기존 설정을 따르며 저장한 값이 없으면 켜져 있습니다. 허용하면 이미지 서버에 IP 주소와 요청 URL이 전달될 수 있습니다. 공유 전에 내보낸 파일의 이미지를 확인하세요. YouTube 영상은 재생을 선택할 때만 열립니다.
 
 ## Visual styles
 
@@ -130,9 +138,9 @@ npm run scorecard:preflight
 npm run review:stage
 ```
 
-The full suite includes `npm run acceptance:52`. To run that check on its own, run `npm run build` first. It exercises pagination, settings upgrades and the rendered slides at all three densities with synthetic examples. `npm run review:stage` rebuilds the plugin and verifies the three files in `build/v5/review` against the exact sizes and SHA-256 hashes in the [release notes](docs/release/5.2.0.md).
+The full suite includes `npm run acceptance:52`. To run that check on its own, run `npm run build` first. It exercises pagination, settings upgrades and the rendered slides at all three densities with synthetic examples. `npm run review:stage` rebuilds the plugin and verifies the three files in `build/v5/review` against the exact sizes and SHA-256 hashes in the [release notes](docs/release/5.2.1.md).
 
-Follow the [contribution and release checklist](CONTRIBUTING.md) and run `npm run governance:check -- --base <merge-base>` with the actual comparison commit. The repository owner must author the release PR or approve its current head when it changes `package.json`. After Governance succeeds on the reviewed `main` commit, the annotated `5.2.0` tag must point directly to that commit. The workflow creates a draft. Before publishing, the owner rechecks the tag and `main` head, clean build, downloaded files, hashes, attestations, bilingual notes, quality checks and candidate Community Scorecard.
+Follow the [contribution and release checklist](CONTRIBUTING.md) and run `npm run governance:check -- --base <merge-base>` with the actual comparison commit. The repository owner must author the release PR or approve its current head when it changes `package.json`. After Governance succeeds on the reviewed `main` commit, the annotated `5.2.1` tag must point directly to that commit. The workflow creates a draft. Before publishing, the owner rechecks the tag and `main` head, clean build, downloaded files, hashes, attestations, bilingual notes, quality checks and candidate Community Scorecard.
 
 The deployed files are `main.js`, `manifest.json` and `styles.css`. Preserve `THIRD_PARTY_NOTICES.md` and `licenses/MPL-2.0.txt` with redistributed builds. The repository keeps the 1.x engine as a regression fixture. See [presentation composition](studies/reading), [document composition](studies/section) and [chart selection](src/v3/panels.ts) for the layout and evidence checks.
 

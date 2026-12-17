@@ -4,7 +4,7 @@ import {taskObligations} from "../../studies/reading/task-tree";
 import {slideIntent} from "../../studies/reading/slide-intent";
 import {attachBundle} from "../v4/liveFonts";
 import type {design} from "./presets";
-import { sceneArt } from "../settingsDefaults";
+import { externalImagePolicy, sceneArt } from "../settingsDefaults";
 import {clearMedia, filesFor, revision} from "../v4/media";
 import {forgetWords} from "../v4/graph";
 import {LEX_VERSION} from "../v4/language";
@@ -55,7 +55,7 @@ const SCHEMA = {
   relations: 30,
   reading: 12,
   representation: 7,
-  measurement: 53,
+  measurement: 54,
   grammar: 42,
   typography: 8,
   atlas: 6,
@@ -227,7 +227,7 @@ export class LayoutCache {
       );
       this.engine = await digest(
         JSON.stringify([
-          SCHEMA,settings.semanticSelection && settings.semanticSelection!=="baseline" ? ["reading-contract-52-pages-1",settings.semanticSelection,staticOutput,await fontMetrics(host,designSpec),bodyWashOpacity,sceneOpacity,sceneLevels,tier3WashOpacity,tier3BgOverrides,assets] : "reading-52-guarded-reserve-10",
+          SCHEMA,settings.semanticSelection && settings.semanticSelection!=="baseline" ? ["reading-contract-521-pages-4",externalImagePolicy(settings).allowed,settings.semanticSelection,staticOutput,await fontMetrics(host,designSpec),bodyWashOpacity,sceneOpacity,sceneLevels,tier3WashOpacity,tier3BgOverrides,assets] : "reading-52-guarded-reserve-11",
           styleEngineVersion(),
           style,
           sceneArt(settings,assets).artStyle,

@@ -65,14 +65,17 @@ export type RoutePolicy={
   documentRhythm?:boolean; measuredOnly?:boolean; compact?:boolean; requireReceipt?:boolean; summary?:(result:RouteSummary)=>void;
 };
 type Path<T>={
-  cost:number;retained:number;focusLoss:number;broken:number;unresolved:number;pages:number;risk:number;last:string[];
+  cost:number;retained:number;focusLoss:number;broken:number;unresolved:number;uncertainCuts:number;pages:number;risk:number;last:string[];
   split:string[];doubt:string[];anonymous:boolean;pending:boolean;deferred:number;generic:boolean;genericRisk:number;
   from?:Path<T>;edge?:T;
 };
 const cmp=(a:string,b:string)=>a===b?0:a<b?-1:1;
 function order<T>(a:Path<T>,b:Path<T>,compact?:boolean){
   return b.retained-a.retained||a.broken-b.broken||a.unresolved-b.unresolved||a.deferred-b.deferred||
-    a.risk-b.risk||a.focusLoss-b.focusLoss||((compact??a.unresolved>0)?a.pages-b.pages:0)||a.cost-b.cost;
+    a.risk-b.risk||a.focusLoss-b.focusLoss||
+    // Protect uncertain runs locally. A distant unresolved page must not
+    // turn off the price of readability for every subsequent decision.
+    (compact!==false?a.uncertainCuts-b.uncertainCuts:0)||a.cost-b.cost||(compact?a.pages-b.pages:0);
 }
 
 // An obligation is specified by source occurrences. A projection can contain
@@ -103,7 +106,7 @@ export function readPath<T extends Profile>(lines:T[][],prior:string[],start=0,p
  const {gaps,byId,nextFence}=indexDuties(lines.length,policy);
  const compact=policy.compact;
  const paths=Array.from({length:lines.length+1},()=>new Map<string,Path<T>>());
- paths[start].set("",{cost:0,retained:0,focusLoss:0,broken:0,unresolved:0,pages:0,risk:0,last:prior.slice(-2),
+ paths[start].set("",{cost:0,retained:0,focusLoss:0,broken:0,unresolved:0,uncertainCuts:0,pages:0,risk:0,last:prior.slice(-2),
    split:[],doubt:[],anonymous:false,pending:false,deferred:0,generic:false,genericRisk:0});
  let states=1,transitions=0;
  for(let i=start;i<lines.length;i++){
@@ -152,7 +155,11 @@ export function readPath<T extends Profile>(lines:T[][],prior:string[],start=0,p
        if(!joined)for(const f of tracks){
          if(policy.documentRhythm){
            if(!e.aligned&&f&&last.at(-1)===f)shift+=last.at(-2)===f?35:24;
-         }else if(!policy.fences?.has(i)||last!==history)shift+=matchCost(last,f,!!policy.measuredOnly);
+         }else if(!policy.fences?.has(i)||last!==history){
+           shift+=matchCost(last,f,!!policy.measuredOnly);
+           if(policy.measuredOnly&&!e.aligned&&f==="stream"&&last.at(-1)===f&&
+              e.end-i>1&&ends.length===1&&e.shape.startsWith("native-"))shift+=last.at(-2)===f?24:12;
+         }
          last=[...last,f].slice(-2);
        }
        const split=new Set(p.split),doubt=new Set(p.doubt);
@@ -172,6 +179,8 @@ export function readPath<T extends Profile>(lines:T[][],prior:string[],start=0,p
          genericRisk:generic?Math.max(mergeGeneric?p.genericRisk:0,review?.risk??0):0,
          broken:p.broken+opened+Number(!!e.breaksObligation&&!policy.keep),
          unresolved:p.unresolved+missing-Number(replaceAnonymous)+Number(uncertainty&&!affected.length&&!joined&&!mergeGeneric),
+         uncertainCuts:p.uncertainCuts+(uncertainty?ends.length-1:0)+
+           Number(!!p.edge&&!joined&&!policy.fences?.has(i)&&(uncertainty||p.edge.verdict?.status==="unknown")),
          deferred:p.deferred+Number(pending&&!joined),
          pages:p.pages+ends.length-Number(joined),
          risk:p.risk+(pending?0:mergeGeneric?
@@ -179,7 +188,7 @@ export function readPath<T extends Profile>(lines:T[][],prior:string[],start=0,p
          cost:p.cost+e.cost+shift
        };
        const key=JSON.stringify([last,e.intent?.purpose,e.intent?.key,candidate.split,candidate.doubt,
-         pending,anonymous,generic,candidate.genericRisk,e.continuation]);
+         pending,anonymous,generic,uncertainty,candidate.genericRisk,e.continuation]);
        const dest=paths[e.end],current=dest.get(key);
        if(!current||order(candidate,current,compact)<0)dest.set(key,candidate);
      }
@@ -234,7 +243,7 @@ export const spreadStyle=`
 .sheet .asu-series section p{font-size:1em;line-height:1.42;word-break:keep-all;margin:0 0 .44em}
 .sheet .asu-series>.asu-focus{border-top:1px solid var(--border);padding-top:.81em;margin-top:.35em}
 .sheet .asu-series>.asu-focus p{font-weight:780;font-size:1.52em;color:var(--key);letter-spacing:-.03em;line-height:1.23;word-break:keep-all;margin:0}
-@media(max-width:840px){#stage.reading .sheet .asu-series>div:first-child{grid-template-columns:1fr}#stage.reading .sheet :is(.asu-series,.asu-editorial) p{font-size:1em!important}}
+@media(max-width:840px){#stage.reading .sheet .asu-series>div:first-child{grid-template-columns:1fr}#stage.reading .sheet :is(.asu-series,.asu-editorial) p,#stage.reading .sheet p.asu-editorial{font-size:1em!important}}
 
 .sheet :is(.s52-primary,.s52-support) .s51-card{justify-content:flex-start;padding:1em 1.03em;gap:.63em}
 .sheet :is(.s52-primary,.s52-support) .s51-card>div:only-child{margin-block:auto}

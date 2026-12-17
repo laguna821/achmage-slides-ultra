@@ -7,7 +7,8 @@ import { escape, plain } from "./source";
 
 export interface Picture {
   html: string;
-  detail: boolean;
+  /** Can this figure share a smaller surface without undersizing its labels? */
+  readable: boolean;
   /** View box scaled to a readable 16px at the least legible label. */
   minimum: {width:number; height:number};
 }
@@ -72,61 +73,15 @@ export function diagrams(
     .map((t) => Number.parseFloat(t.getAttribute("font-size") ?? ""))
     .filter((n) => n > 0);
   const minSize = Math.min(px, ...sizes);
-  const tileW = (width * minSize) / target,
-    tileH = (height * minSize) / target;
-  const columns = Math.max(1, Math.ceil((w - tileW) / (0.88 * tileW)) + 1);
-  const rows = Math.max(1, Math.ceil((h - tileH) / (0.88 * tileH)) + 1);
-  const out: Picture[] = [];
-  function add(box: number[]) {
-    const index = out.length;
-    root.setAttribute("viewBox", box.join(" "));
-    const copy = root.cloneNode(true) as SVGSVGElement;
-    if (index) {
-      for (const el of Array.from(copy.querySelectorAll("[id]"))) {
-        const old = el.id;
-        el.id = old + "-t" + index;
-        for (const target of Array.from(copy.querySelectorAll("*"))) {
-          for (const a of Array.from(target.attributes)) {
-            if (a.value.includes("#" + old))
-              target.setAttribute(
-                a.name,
-                a.value.replaceAll("#" + old, "#" + el.id),
-              );
-          }
-        }
-      }
-    }
-    const svg = new XMLSerializer().serializeToString(copy);
-    out.push({
-      html:
-        '<figure class="diagram" tabindex="0" role="button" aria-label="Zoom diagram" data-detail="' +
-        index +
-        '" style="height:' +
-        height +
-        'px">' +
-        svg +
-        "</figure>",
-      detail: index > 0,
-      minimum:{width:16*box[2]/minSize,height:16*box[3]/minSize},
-    });
-  }
-  add([x, y, w, h]);
-  if (
-    scale * minSize < target &&
-    rows * columns <= 96 &&
-    rows * columns * result.svg.length <= 24000000
-  ) {
-    for (let j = 0; j < rows; j++)
-      for (let i = 0; i < columns; i++) {
-        add([
-          x + (Math.max(0, w - tileW) * i) / Math.max(columns - 1, 1),
-          y + (Math.max(0, h - tileH) * j) / Math.max(1, rows - 1),
-          Math.min(w, tileW),
-          Math.min(h, tileH),
-        ]);
-      }
-  }
-  return out;
+  // Small labels can disqualify a compact placement, never add pages.
+  // data-detail="0" identifies the intact figure for routes and animation.
+  return [{
+    html:
+      '<figure class="diagram" tabindex="0" role="button" aria-label="Zoom diagram" data-detail="0" style="height:' +
+      height + 'px">' + new XMLSerializer().serializeToString(root) + "</figure>",
+    readable: scale * minSize >= target,
+    minimum: { width: 16 * w / minSize, height: 16 * h / minSize },
+  }];
 }
 
 export interface ChartSource {

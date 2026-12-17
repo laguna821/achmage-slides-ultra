@@ -86,7 +86,7 @@ export async function besideDiagram(w:Window,book:FigureBook,page:number,id:stri
   let pictures:ReturnType<typeof diagrams>;
   try{pictures=diagrams(entry.source,id,d.font,d.base,d.width,height)}
   catch{return}
-  if(pictures.length!==1||pictures[0].detail)return;
+  if(!pictures[0]?.readable)return;
   const pic=pictures[0];
   const target=Math.max(18,d.base*.72);
   // The diagram renderer reports its intrinsic viewBox at a 16px label.

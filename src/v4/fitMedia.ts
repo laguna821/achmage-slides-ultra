@@ -1,6 +1,5 @@
 import type { Block } from "../v2/source";
-import { escape } from "../v2/source";
-import { containedSize, detailTiles, type Medium } from "./media";
+import { containedSize } from "./media";
 
 type Illustrated = Extract<Block, { kind: "flow" | "list" }>;
 type Trial = (markup: string) => boolean;
@@ -8,9 +7,6 @@ type Fit = {
   html: string;
   paired: boolean;
   split: boolean;
-  scales: number[];
-  media: Medium[];
-  sources: string[];
 };
 
 // Use the unabridged list items. Branch summaries and card grids may repeat
@@ -37,7 +33,6 @@ export function fitMedia(
   const body = new DOMParser().parseFromString(sourceMarkup(b), "text/html").body;
   const images = Array.from(body.querySelectorAll<HTMLImageElement>("img.asu-media"));
   if (images.length !== media.length) return;
-  const sources = images.map((img) => img.getAttribute("src") ?? "");
   const single = b.kind === "flow" && media.length === 1 && /^<p>\s*<img [^>]+>\s*<\/p>$/.test(b.html);
   for (const [i, img] of images.entries()) {
     img.dataset.nativeWidth = String(media[i].actualWidth);
@@ -102,28 +97,13 @@ export function fitMedia(
       if (ink <= score) continue;
       const html = markup(text, side);
       if (!trial(html)) continue;
-      best = { html, paired: !!text, split: false, scales: fits.map((f) => f.scale), media, sources };
+      best = { html, paired: !!text, split: false };
       score = ink;
     }
     if (best) return best;
   }
   // Oversized copy or many pictures: split at grapheme / replaced-element
   // boundaries using the normal paginator. Never consume a caption on failure.
-  const scales = media.map((_, i) => size(i, widths[i], 0.7 * height).scale);
-  return { html: markup("", false), paired: false, split: true, scales, media, sources };
-}
-
-export function* mediaDetails(fit: Fit, width: number, height: number) {
-  for (const [i, m] of fit.media.entries()) {
-    const tiles = detailTiles(m, width, height, fit.scales[i]);
-    if (!tiles.length || (tiles.length === 1 && (m.width || m.height))) continue;
-    const src = fit.sources[i];
-    if (!/^data:image\/[a-z0-9+]+;base64,[a-z0-9+/=]+$/i.test(src)) continue;
-    for (const tile of tiles) {
-      yield '<div class="v4-screen-crop" role="img" aria-label="' + escape(m.label || m.src) +
-        '" data-grammar="screen detail" style="width:' + tile.w + 'px;height:' + tile.h +
-        'px;background-image:url(' + src + ');background-size:' + tile.size +
-        ';background-position:' + tile.position + '"></div><small>' + tile.index + '</small>';
-    }
-  }
+  media.forEach((_, i) => size(i, widths[i], 0.7 * height));
+  return { html: markup("", false), paired: false, split: true };
 }

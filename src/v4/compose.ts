@@ -516,7 +516,7 @@ async function prepare(c: Condition, run: Run, limit: number, search: Search) {
         search.pictures.get(mark) ??
         diagrams(entry.source, id, d.font, d.base, d.width, c.available);
       search.pictures.set(mark, pics);
-      if (pics.length === 1) {
+      if (pics[0]?.readable) {
         image = pics[0].html;
         graphic = pics[0].minimum;
       }

@@ -3,7 +3,10 @@ import {build} from "esbuild";
 
 
 const source = await build({stdin:{resolveDir:process.cwd(),contents:[
-  'export {structured} from "./studies/reading/editorial"',
+  'export {structured,listOverview,listChoice} from "./studies/reading/editorial"',
+  'export {parseNote} from "./src/v2/source"',
+  'export {DEFAULT_SETTINGS} from "./src/settingsDefaults"',
+  'export {combine} from "./studies/section/compose"',
   'export {readingPolicy} from "./src/v3/readingPolicy"',
   'export {selection,allocate,stageTask,reopenWindows} from "./studies/reading/search"',
   'export {taskGaps} from "./studies/reading/task-tree"',
@@ -23,6 +26,120 @@ function check(name,test){
 const flow=html=>({kind:"flow",html:"<p>"+html+"</p>"});
 const doc=blocks=>({heading:"",name:"",blocks});
 const edge=(start,end,shape,cost=0)=>({start,end,shape,cost,html:shape,benefit:0,foot:shape});
+const treatments=blocks=>api.readingPolicy(doc(blocks)).editorial(blocks.map(b=>b.html),new Set(),28)[0];
+const textOf=html=>html.replace(/<[^>]*>/gu,"");
+function composed(blocks,locked=()=>undefined){
+ const g=doc(blocks.map((b,i)=>({...b,node:{source:{start:i,end:i+1,tokenLevel:0,token:"paragraph_open"},...b.node}})));
+ g.structure50={tree:{from:-1,own:blocks.map((_,i)=>i),children:[]},charts:[],breaks:[]};
+ g.sectionIndex={owners:blocks.map(()=>-1),families:[],cues:{}};
+ const policy=api.readingPolicy(g);
+ return policy.rank(api.combine(blocks.map(()=>[]),g,28,"adaptive",i=>"b"+i,locked,new Map(),[],policy))[0];
+}
+check("a short standalone author paragraph has measured typography without a new assertion",()=>{
+ const body=flow("A quiet afternoon beside the river.");
+ const picks=treatments([body]).filter(c=>c.shape==="editorial-turn");
+ assert.ok(picks.length>=2);
+ assert.ok(picks.every(c=>!c.figure&&textOf(c.html)===textOf(body.html)));
+ // The shipped 5.2.0 lead is a DIV containing a P. Both names are part
+ // of the stored identity and text run map, even when the prose is short.
+ for(const candidate of [body,flow("The <strong>nearest</strong> station.")]){
+   const turns=treatments([candidate]).filter(c=>c.shape==="editorial-turn");
+   assert.ok(turns.length);
+   assert.ok(turns.every(c=>/^<div\b[^>]*><p\b[^>]*>[^]*<\/p><\/div>$/u.test(c.html)));
+   assert.ok(turns.every(c=>textOf(c.html)===textOf(candidate.html)));
+ }
+ for(const b of [flow("According to Alex, the river is quiet."),flow("<code>answer</code>"),{...body,restricted:true},{...body,superseded:true}])
+   assert.equal(treatments([b]).length,0);
+ assert.equal(treatments([body,flow("The trees cast shadows.")]).length,0);
+});
+check("a paragraph with several sentences keeps the passage layout available",()=>{
+ for(const text of ["Light crossed the window. The shadow reached the door.",
+     "물이 먼저 빠졌다. 모래가 천천히 드러났다."]){
+   const group=doc([flow(text)]);
+   assert.equal(api.readingPolicy(group).standalone.has(0),false);
+   assert.ok(!treatments(group.blocks).some(c=>c.shape==="editorial-turn"));
+ }
+ assert.ok(api.readingPolicy(doc([flow("The rope is 1.5 metres long.")])).standalone.has(0));
+});
+check("inline emphasis stays precisely on the authored words and keeps its links",()=>{
+ for(const tag of ["strong","mark","em"]){
+   const marked='<'+tag+'>coastal route</'+tag+'>';
+   const blocks=[flow("Start here."),flow('Walk the <a href="#map">'+marked+'</a> after lunch.'),flow("Finish here.")];
+   const pick=treatments(blocks).find(c=>c.end===3&&c.shape==="editorial-proof");
+   assert.ok(pick);
+   assert.equal(textOf(pick.html),blocks.map(b=>textOf(b.html)).join(""));
+   assert.ok(pick.html.includes('href="#map"'));
+   // The editor uses the enclosing tag sequence to reattach saved text runs.
+   assert.ok(pick.html.replace(/<(strong|em|mark) [^>]*>/gu,"<$1>").includes('<a href="#map">'+marked+'</a>'));
+   assert.match(pick.html,/Walk the [\s\S]*asu-focus[\s\S]*coastal route/);
+   assert.doesNotMatch(pick.html,/<p class="asu-focus"/);
+ }
+});
+check("long same-owner prose can flow into two columns without inventing a comparison",()=>{
+ const paragraphs=["Morning","Midday","Afternoon","Evening"].map(t=>flow(t+" notes from the field. A second observation remains part of the same entry and has its own emphasis."));
+ const exact=composed(paragraphs).find(x=>x.shape==="s51-split"&&x.end===4);
+ assert.ok(exact&&!exact.figure&&!exact.claims?.length);
+ assert.equal(textOf(exact.html),paragraphs.map(b=>textOf(b.html)).join(""));
+ assert.equal(exact.html.match(/class="s51-card"/gu)?.length,2);
+ assert.ok(!composed(paragraphs.slice(0,2)).some(x=>x.shape==="s51-split"));
+ const locked=paragraphs.map((p,i)=>i===1?{...p,restricted:true}:p);
+ assert.ok(!composed(locked).some(x=>x.end===4));
+});
+check("sibling quotations and callouts keep their own frames at the same width",()=>{
+ for(const callout of [false,true]){
+   const blocks=["First witness","A much longer account from the second witness"].map(label=>({
+     kind:"flow",restricted:true,html:'<blockquote'+(callout?' class="asu-callout"':'')+'><p>'+label+'</p></blockquote>',
+     ...(callout?{semantics:{graph:{callout:"note",units:[]}}}:{})
+   }));
+   const pick=composed(blocks).find(c=>c.shape==="s51-even"&&c.end===2);
+   assert.ok(pick);
+   assert.match(pick.html,/--s51-left:50fr;--s51-right:50fr/);
+   assert.equal(textOf(pick.html),blocks.map(b=>textOf(b.html)).join(""));
+   assert.ok(blocks.every(b=>pick.html.includes(b.html))&&!pick.figure);
+   assert.ok(!composed(blocks,(_,i)=>i===1?{kind:"approved",length:1}:undefined).some(c=>c.end===2));
+ }
+});
+check("a page bond allows columns while qualifications and captions stay with their owner",()=>{
+ const list={kind:"list",start:4,items:["North","South"]};
+ const blocks=[flow("Which sites?"),list];
+ assert.deepEqual(api.readingPolicy(doc(blocks)).together,[1]);
+ const pick=composed(blocks).find(c=>c.shape==="s51-split"&&c.end===2);
+ assert.ok(pick);
+ assert.match(pick.html,/<ol start="4"><li>North<\/li><li>South<\/li><\/ol>/);
+ assert.ok(pick.html.indexOf("Which sites?")<pick.html.indexOf("North"));
+ const image={kind:"flow",html:'<img alt="Map">',media:[{actualWidth:540,actualHeight:420}]};
+ for(const pair of [[list,flow("Only on weekends.")],[image,flow("Survey map.")]])
+   assert.ok(!composed(pair).some(c=>c.extent?.columns>1));
+});
+check("a list overview shows every complete item once, with no longest-item award",()=>{
+ const b={kind:"list",start:null,node:{role:"definition"},items:["A: <em>First</em>","B: A much longer detail","C: End"]};
+ const html=api.listOverview(b);
+ assert.equal(textOf(html),b.items.map(textOf).join(""));
+ assert.equal(html.match(/role="listitem"/g)?.length,3);
+ assert.doesNotMatch(html,/item key/);
+ const grid={...edge(2,3,"ordered-grid"),html:"grid"};
+ assert.equal(api.listChoice(b,[grid])?.html,html);
+ assert.equal(api.listChoice(b,[]),undefined);
+ assert.equal(api.listChoice(b,[{...grid,figure:{}}]),undefined);
+ assert.equal(api.listChoice(b,[{...grid,end:4}]),undefined);
+ for(const change of [{start:2},{branches:[{}]},{restricted:true},{media:[{}]}])
+   assert.equal(api.listOverview({...b,...change}),undefined);
+});
+const specimens=await api.parseNote([
+ "## Notes","A **short** line with ==two== marks.","## Accounts",
+ "> [!note] North\n> First report.","> [!tip] South\n> Second report.",
+ "## Definitions","- Delta: One\n- Foxtrot: Two\n- Golf: Three"
+].join("\n\n"),{},{...api.DEFAULT_SETTINGS,externalImages:false});
+check("the Markdown parser preserves two accents, distinct callout owners and intact list entries",()=>{
+ const [paragraph,accounts,definitions]=specimens;
+ const turn=treatments(paragraph.blocks)[0];
+ assert.equal(turn?.html.match(/class="asu-focus"/g)?.length,2);
+ assert.equal(textOf(turn.html),"A short line with two marks.");
+ const cols=composed(accounts.blocks).find(c=>c.shape==="s51-even");
+ assert.ok(cols&&accounts.blocks.every(b=>cols.html.includes(b.html)));
+ assert.equal(cols.html.match(/data-callout=/g)?.length,2);
+ assert.equal(textOf(api.listOverview(definitions.blocks[0])),"Delta: OneFoxtrot: TwoGolf: Three");
+});
 check("same editorial alignment can win on three consecutive pages",()=>{
  const path=api.readPath([[edge(0,1,"aligned"),edge(0,1,"other",2)]],["aligned","aligned"]);
  assert.equal(path[0].shape,"aligned");

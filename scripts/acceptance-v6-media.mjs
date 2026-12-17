@@ -92,10 +92,13 @@ try {
         frames: deck.videoArtifactDraft?.frames.length, slides: deck.slideCount,
       };
     };
-    // Even an attached provider must receive no requests from either local-only mode.
+    // A fresh 5.2.0 install saved true without asking. Rules remains offline
+    // even when the user did previously allow images in Presentation.
     const safety = [];
-    for (const semanticSelection of ["combined", "rules"]) {
-      const settings = { ...defaults, layoutEngine: "semantic", semanticSelection, externalImages: true };
+    const previous = { settingsVersion: 14, layoutEngine: "semantic", externalImages: true };
+    const from520 = { ...previous, settingsVersion: 15, semanticSelection: "combined" };
+    const allowed = migrate({ ...from520, upgradeSnapshot: previous });
+    for (const settings of [migrate(null), migrate(from520), { ...allowed, semanticSelection: "rules" }]) {
       await parseNote(mixed.slice(local.length), vault, settings);
       safety.push(await read(mixed.slice(local.length), settings));
       if (!settings.externalImages) throw Error("Stored media permission was overwritten");
@@ -104,17 +107,26 @@ try {
     const first = await read(mixed, {}, { livePreview: true, editable: true });
     const capture = await read(mixed, {}, { captureVideoArtifact: true });
     const disabled = await read(mixed, { externalImages: false });
+    const proof = [
+      "## Evidence", "![Photo](https://images.example/secret?q=token)",
+      "> [!note] Close-up\n> ![Detail](https://images.example/detail?q=token)",
+      "[Clip](https://youtu.be/aqz-KE-bpKQ?t=2)",
+    ].join("\n\n");
+    const presentation = [];
+    for (const options of [{ livePreview: true, editable: true }, {}, { captureVideoArtifact: true }])
+      presentation.push(await read(proof, allowed, options));
+    const revoked = await read(proof, { ...allowed, externalImages: false });
     off();
     const offline = await read(mixed);
     const plain = await read(local);
     const hit = await read(local);
-    return { safety,earlyCalls,first, capture, disabled, offline, plain, hit, calls: calls.sort() };
+    return { safety,earlyCalls,first, capture, disabled, presentation, revoked, offline, plain, hit, calls: calls.sort() };
   });
   const counts = (loaded, failed, blocked, cached = 0) =>
     ({ loaded, included: loaded, failed, blocked, cached });
   const domains = { "images.example": 3, "private.example": 1, "127.0.0.1": 1, "i.ytimg.com": 1 };
   assert.equal(media.earlyCalls,0);
-  assert.equal(media.safety.length, 2);
+  assert.equal(media.safety.length, 3);
   for (const safe of media.safety) {
     assert.deepEqual(safe.report, {
       externalImages:false, domains,local:counts(0,0,0),external:counts(0,0,5),poster:counts(0,0,1),
@@ -143,7 +155,20 @@ try {
     externalImages: true, domains: {}, local: counts(1, 1, 0, 1),
     external: counts(0, 0, 0), poster: counts(0, 0, 0),
   });
-  assert.deepEqual(media.calls, ["i.ytimg.com", ...Array(5).fill("images.example")]);
+  for (const [index, row] of media.presentation.entries()) {
+    assert.deepEqual([row.imgs, row.posters, row.denied], [2, 1, false]);
+    assert.deepEqual(row.report, {
+      externalImages: true, domains: { "images.example": 2, "i.ytimg.com": 1 }, local: counts(0, 0, 0),
+      external: counts(2, 0, 0, index ? 2 : 1), poster: counts(1, 0, 0, 1),
+    });
+  }
+  assert.equal(media.presentation[2].frames, media.presentation[2].slides);
+  assert.deepEqual([media.revoked.imgs, media.revoked.posters, media.revoked.denied], [0, 0, false]);
+  assert.deepEqual(media.revoked.report, {
+    externalImages: false, domains: { "images.example": 2, "i.ytimg.com": 1 }, local: counts(0, 0, 0),
+    external: counts(0, 0, 2), poster: counts(0, 0, 1),
+  });
+  assert.deepEqual(media.calls, ["i.ytimg.com", ...Array(6).fill("images.example")]);
   console.log("Local, remote and poster inclusion, denial, failure, cache and frame counts passed.");
   const ui = await build({
     stdin: { resolveDir: process.cwd(), contents: `
@@ -206,7 +231,8 @@ try {
     const current = (await boot()).settings;
     const vault = { getName: () => "upgrade52-cache" };
     const cache = [];
-    for (const s of [current, current, saved, saved, current, current]) {
+    const disabled = { ...current, externalImages: false };
+    for (const s of [current, current, saved, saved, disabled, disabled, current, current]) {
       const deck = await compose("## Section\n\nA local paragraph.", vault, s, {}, { sourcePath: "cache.md" });
       cache.push([deck.layoutStats.storage, deck.media.externalImages]);
     }
@@ -221,7 +247,8 @@ try {
   assert.deepEqual(startup, {
     upgradeWrites: 1, writes: 3, version: 15,
     restored: ["semantic", "baseline"], active: ["semantic", "combined"], nested: false,
-    cache: [["miss", false], ["hit", false], ["miss", true], ["hit", true], ["miss", false], ["hit", false]],
+    cache: [["miss", true], ["hit", true], ["miss", true], ["hit", true],
+      ["miss", false], ["hit", false], ["miss", true], ["hit", true]],
   });
   console.log("Plugin startup, restore, undo, restart and layout cache isolation passed.");
   await page.setViewportSize({ width: 360, height: 750 });
@@ -261,7 +288,7 @@ try {
     const app = { vault, workspace: { getActiveFile: () => file, on() {}, getLeavesOfType: () => [] } };
     const plugin = new AchmageSlides();
     plugin.app = app;
-    plugin.settings = { ...defaults, layoutEngine:"blocks", externalImages: false };
+    plugin.settings = migrate(null);
     plugin.renderer = new NoteRenderer(plugin.settings);
     const view = new SlidePreviewView({app,containerEl:root},plugin);
     await view.onOpen();
@@ -269,7 +296,7 @@ try {
     const share = root.querySelector(".asu-export");
     share.open = true;
     const blocked = share.textContent;
-    plugin.settings.externalImages = true;
+    Object.assign(plugin.settings, { externalImages: true, presentationExternalImages: true });
     const render = view.renderCurrentFile();
     const pending = share.textContent;
     await render;
@@ -286,7 +313,8 @@ try {
     for (const [lang, semanticSelection] of [["ko", "combined"], ["en", "rules"]]) {
       const before = attempts;
       document.documentElement.lang = lang;
-      Object.assign(plugin.settings, { layoutEngine: "semantic", semanticSelection, externalImages: true });
+      Object.assign(plugin.settings, { layoutEngine: "semantic", semanticSelection,
+        externalImages: true, presentationExternalImages: semanticSelection === "rules" });
       const task = view.renderCurrentFile();
       const waiting = share.textContent;
       await task;

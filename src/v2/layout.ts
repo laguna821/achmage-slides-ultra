@@ -11,7 +11,7 @@ import {authorize,gridReceipt,permit,receipt} from "../../studies/reading/rights
 import {measuredDecisions} from "../v3/decision";
 import {assessSlide,finalReview,type PageReview} from "../../studies/reading/review";
 import {chartQuestion,slideIntent} from "../../studies/reading/slide-intent";
-import {nativeSurfaces,prefixSurfaces} from "../../studies/reading/reserve";
+import {nativeSurfaces,prefixSurfaces,proseCost} from "../../studies/reading/reserve";
 import {taskGaps} from "../../studies/reading/task-tree";
 import {allocate as search,stageTask,reopenWindows,type ReviewSearch} from "../../studies/reading/search";
 import {allocate,geometry} from "../../studies/section/measure";
@@ -79,7 +79,7 @@ import type { AchmageSettings } from "../settings";
 import type { Design, FrameKind } from "./presets";
 import { type Block, type Group, plain, escape } from "./source";
 import { measureOccupancy, measurementSession } from "../v4/measurement";
-import { fitMedia, mediaDetails } from "../v4/fitMedia";
+import { fitMedia } from "../v4/fitMedia";
 
 // Keep ownership in the source graph. Only a single-level list with an
 // asserted relation is eligible for this alternate reading surface.
@@ -104,7 +104,7 @@ import {
 } from "../v3/representation";
 import { measure, settle, type Sequence, type Surface } from "../v3/fit";
 import { portfolio, registers, balanceStrip, periodMap } from "../v3/folio";
-import {focusLoss,structured} from "../../studies/reading/editorial";
+import {focusLoss,listChoice,listOverview,structured} from "../../studies/reading/editorial";
 import { readingPolicy } from "../v3/readingPolicy";
 import { facetReceipt, traceOf, type SelectionTrace, type FacetWitness } from "../v3/selectionProof";
 import { prepareCharts, panelHtml } from "../v3/panels";
@@ -374,6 +374,7 @@ export async function paginate(
       const guarded=documentEngine&&s.semanticSelection!=="baseline";
       const editorial=guarded&&(s.semanticSelection==="combined"||s.semanticSelection==="rules");
       const paintedFocus=new WeakMap<Page,number>();
+      const paintedProse=new WeakMap<Page,number>();
       // An approved interval can start *before* the list that supplies
       // its operands. Keep the whole interval addressable in the same mode.
       const listMembers=new Set<number>();
@@ -521,6 +522,10 @@ export async function paginate(
       const {sources:savedProjections,assertions:savedAssertions}=await book.savedClaims(
         documentEngine?original.structure50?.charts??[]:[],g.heading,pages.length);
       const reader=tracing&&(s.semanticSelection==="rules"||s.semanticSelection==="combined")?readingPolicy(original,savedProjections):undefined;
+      // A native lookahead can temporarily shorten g.blocks. Only the real
+      // source group can establish a standalone paragraph in presentation mode.
+      const allowPoster=!editorial||original.blocks.length===1&&reader?.standalone.has(0)&&
+        !policy.pref.hideAuto&&!g.semantic?.provisional;
       const traces=new Map<string,SelectionTrace>();
       const facetProofs=new Map<string,FacetWitness>();
       const pairedSources=new Map<string,import("../../studies/reading/claim").License[]>();
@@ -609,7 +614,7 @@ export async function paginate(
         const only = firstBlock === last ? g.blocks[firstBlock] : undefined;
         if (
           kind === "body" &&
-          canSize && !editorial &&
+          canSize && allowPoster &&
           !recovery && !typePlan && !decision.measured &&
           s.tier3BodyPolishing &&
           !g.semantic?.provisional &&
@@ -890,7 +895,10 @@ export async function paginate(
         }
         for(const index of listSlices.keys())if(index<=last)listSlices.delete(index);
         copies?.commit(area,pages.length);
-        if(editorial&&review)paintedFocus.set(page,focusLoss(pageIntent(review.first,review.end),area));
+        if(editorial&&review){
+          paintedFocus.set(page,focusLoss(pageIntent(review.first,review.end),area));
+          paintedProse.set(page,proseCost(area));
+        }
         pages.push(page);
         firstBlock = Math.max(0, activeBlock);
         if (sheet.className !== trialFrame.classes)
@@ -1435,6 +1443,16 @@ export async function paginate(
             }
             return;
           }
+          if(editorial&&canSize&&!policy.pref.hideAuto&&!g.semantic?.provisional&&density!=="sparse"){
+            const whole=listOverview(b);
+            if(whole&&trial(held+pending+whole)){
+              decision.rule="목록 전체 · 원문 순서와 항목별 설명 유지";
+              decision.considered=decision.measured=1;
+              held+=pending+whole;
+              pending="";
+              return;
+            }
+          }
           if (
             !editorial && !branches &&
             b.items.length > max &&
@@ -1525,7 +1543,7 @@ export async function paginate(
           );
           held +=
             pending +
-            (!reader && !recovery && content !== feature && trial(held + pending + feature)
+            (!recovery && (!reader||canSize&&!policy.pref.hideAuto) && content !== feature && trial(held + pending + feature)
               ? feature
               : content);
           pending = "";
@@ -1722,7 +1740,7 @@ export async function paginate(
                       875,
                       figs.length ? 423 : 780,
                     );
-                if (pics.length === 1)
+                if (pics[0]?.readable)
                   diagram = pics[0].html.replace(
                     "<figure ",
                     '<figure data-figure="' + next.key + '" ',
@@ -2254,7 +2272,6 @@ export async function paginate(
         book.accept(draft);
         commit(candidate, "overview");
         pending = "";
-        for (const detail of pics.slice(1)) commit(detail.html, "detail");
         return true;
       }
       // Inspect the entire local run before consuming it. Candidate rendering
@@ -2497,7 +2514,7 @@ export async function paginate(
             } catch {
               pics = [];
             }
-            if (pics.length === 1) {
+            if (pics[0]?.readable) {
               const pic = pics[0].html.replace(
                 "<figure ",
                 '<figure data-figure="' +
@@ -2651,7 +2668,7 @@ export async function paginate(
                 Math.floor(d.width * dims[0]) - 34,
                 Math.floor(dims[1]),
               );
-              if (pics.length !== 1) {
+              if (!pics[0]?.readable) {
                 why.push(name + " · 도식 확대 필요");
                 continue;
               }
@@ -2744,7 +2761,7 @@ export async function paginate(
             } catch {
               break;
             }
-            if (pics.length !== 1) break;
+            if (!pics[0]?.readable) break;
             const pic = pics[0].html.replace(
               "<figure ",
               '<figure data-figure="' + entry.key + '" data-auto="flowchart" ',
@@ -2913,6 +2930,8 @@ export async function paginate(
           const combinations=prefixSurfaces(rows,portions,forced);
           const treatments=reader.editorial(portions,forced,d.base);
           return reader.rank(rows.map((row,i)=>{
+            const list=s.tier2Layouts&&listChoice(original.blocks[i],row);
+            if(list)treatments[i].push(list);
             const plain=runs[i].filter(x=>!rows.slice(i,x.end).some(xs=>xs.some(c=>c.figure||c.claims?.length)));
             return [...treatments[i],...plain,...row,...combinations[i]];
           }));
@@ -3035,6 +3054,7 @@ export async function paginate(
             runs.push({start:lo,end,sheets,pageEnds:sheets.map(x=>x.verdict.end),
               continuation:JSON.stringify(sheets.map(s=>[s.verdict.first,s.verdict.end,s.foot,s.verdict.slices])),
               focusLoss:pieces.reduce((n,p)=>n+(paintedFocus.get(p)??0),0),
+              proseCost:pieces.reduce((n,p)=>n+(paintedProse.get(p)??0),0),
               verdict:{status:locked?"protected":invalid?"violation":uncertain?"unknown":"pass",
                 risk:sheets.reduce((n,x)=>n+x.verdict.risk,0),
                 reasons:[...new Set(sheets.flatMap(x=>x.verdict.reasons))],
@@ -3159,7 +3179,7 @@ export async function paginate(
               if(entry.custom&&!entry.hidden){
                 try{
                   const pictures=diagrams(entry.source,fields.id,d.font,d.base,Math.floor(d.width*.4),340);
-                  pic=pictures.length===1?pictures[0].html:"";
+                  pic=pictures[0]?.readable?pictures[0].html:"";
                 }catch{pic=""}
               }
               if(!pic&&!entry.hidden)markup="";
@@ -3244,10 +3264,6 @@ export async function paginate(
             if (fit.split) split(fit.html);
             else commit(fit.html, "overview");
             pending = "";
-            firstBlock = i;
-            for (const crop of mediaDetails(fit, d.width, areaHeight)) {
-              if (trial(crop)) commit(crop, "detail", i);
-            }
             if (fit.paired) i++;
             continue;
           }
@@ -3536,21 +3552,16 @@ export async function paginate(
             } catch {
               pics = [];
             }
-            if (
-              pics.length &&
-              pics.every((p) => trial((p.detail ? "" : pending) + p.html))
-            ) {
-              for (const pic of pics) {
-                commit(
-                  pending +
-                    pic.html.replace(
-                      "<figure ",
-                      '<figure data-figure="' + entry.key + '" ',
-                    ),
-                  pic.detail ? "detail" : "overview",
-                );
-                pending = "";
-              }
+            const pic = pics[0];
+            if (pic && trial(pending + pic.html)) {
+              commit(
+                pending + pic.html.replace(
+                  "<figure ",
+                  '<figure data-figure="' + entry.key + '" ',
+                ),
+                "overview",
+              );
+              pending = "";
               continue;
             }
           }
@@ -3628,7 +3639,7 @@ export async function paginate(
         }
         if (paragraph(b)) {
           if (
-            canSize && !editorial && !b.superseded &&
+            canSize && allowPoster && !b.superseded &&
             g.blocks.length === 1 &&
             s.tier3BodyPolishing &&
             !infer(b) &&
