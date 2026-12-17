@@ -10,6 +10,16 @@ Choose **Layout → Composition** to switch to **Document · 5.1** or **Blocks �
 
 **슬라이드 구성 → 조판 방식**에서 **문서 · 5.1**이나 **블록 · 5.0**을 선택할 수 있습니다. 밀도는 **혼합형**, **고밀도형**, **저밀도형** 중에서 따로 고릅니다. 발표 조판에서는 외부 이미지와 동영상 표지를 자동으로 불러오지 않습니다. 이전 조판으로 바꾸면 저장해 둔 외부 이미지 설정을 확인하세요.
 
+| Short transition · 짧은 전환 | Parallel evidence and conclusion · 병렬 근거와 결론 |
+| --- | --- |
+| ![A single emphasized word on an otherwise empty slide](docs/demo/presentation/turn-adaptive-1.png) | ![Three stages, a qualification under review, and one shared conclusion](docs/demo/presentation/dense-dense-0.png) |
+| **Question and data · 질문과 데이터** | **Results and a condition · 두 결과와 적용 조건** |
+| ![Regional figures and their chart for the question about two consecutive declines](docs/demo/presentation/sequence-adaptive-1.png) | ![Two findings followed by the conclusion and its condition](docs/demo/presentation/ending-adaptive-0.png) |
+
+These are direct captures from [the synthetic Markdown examples](scripts/editorial-screen.mjs). The first slide uses an explicit page break. On the second slide the note places the exception under the stage it qualifies.
+
+[공개 예시 원고](scripts/editorial-screen.mjs)를 플러그인에서 출력한 화면입니다. 첫 화면에서는 원고에서 구분선으로 한마디를 독립시켰습니다. 두 번째 화면에서는 검토 단계에만 적용되는 예외를 그 항목 바로 아래에 두었습니다.
+
 Follow a branch in a Mermaid flowchart. Hover a node, tap to zoom, or focus the diagram and use ↑ and ↓. The player follows the connections in the note. Forks and merges also determine the order of the entrance animation in a presentation and in MP4.
 
 ![A fictional water reuse flowchart with the selected route to cleaning highlighted](docs/demo/haeon/path.jpg)
