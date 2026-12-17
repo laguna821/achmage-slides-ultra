@@ -13,7 +13,7 @@ export function arm(s:object):Arm{
 }
 export type OutlineNode={level:number;from:number;to:number;anchor?:SourceNode;children:OutlineNode[];own:number[]};
 export type RecordSchema={nodes:OutlineNode[];fields:string[]};
-export type Projection={siblings?:true;card?:import("../reading/ledger").Card;assertion?:string;first:number;last:number;item?:number;license?:import('../reading/claim').License;reading:ResolutionTrace};
+export type Projection={previousAssertion?:string;siblings?:true;card?:import("../reading/ledger").Card;assertion?:string;first:number;last:number;item?:number;license?:import('../reading/claim').License;reading:ResolutionTrace};
 export type DocumentOutline={sourceGrids?:import("../reading/sourcegrid").SourceGrid[];tree:OutlineNode;records:RecordSchema[];topics:number[];breaks:number[];charts:Projection[]};
 export type DocumentGroup=Group&{structure50?:DocumentOutline};
 export function smallest(node:SourceNode,span:SourceSpan){

@@ -7,7 +7,7 @@ const roles=["axis","field","entity","value","unit","condition","actor","predica
 // Bind once, before size alternatives, pagination, and edit trials can change
 // which drawings are present. Material owner numbers and absolute addresses
 // both change when text is inserted before a statement.
-export async function identify(groups:DocumentGroup[],raw:string){
+export async function identify(groups:DocumentGroup[],raw:string,previous=false){
   const occurrences=new Map<string,{group:DocumentGroup;projection:Projection}[]>();
   for(const group of groups){
     const doc=group.structure50;
@@ -36,8 +36,13 @@ export async function identify(groups:DocumentGroup[],raw:string){
       const ref=(r?:SourceRef)=>r&&[r.start-start,r.end-start];
       const rows=p.reading.rows.map(row=>roles.map(role=>ref(row[role])));
       const shared=p.reading.shared.map(s=>[s.role,ref(s.donor),s.receivers]);
+      // 5.1 serialized eight role values directly. Rebuild that exact
+      // address only for a currently licensed reading. Keep source bytes,
+      // labels, metric, relative witnesses, siblings and ordinal intact.
+      const claim=previous?JSON.stringify([p.license.scope,p.reading.rows.map(row=>
+        roles.map(role=>row[role]?.text))]):p.license.semanticClaimId;
       const id=await digest(JSON.stringify([
-        group.lineage,group.semantic?.id??group.heading,context,owners,p.license.semanticClaimId,rows,shared,
+        group.lineage,group.semantic?.id??group.heading,context,owners,claim,rows,shared,
       ]));
       const list=occurrences.get(id)??[];
       list.push({group,projection:p});
@@ -65,6 +70,6 @@ export async function identify(groups:DocumentGroup[],raw:string){
       scope.push(await digest(JSON.stringify(order)));
     }
     for(const [i,{projection}] of list.entries())
-      projection.assertion=scope.join(":")+":"+i;
+      projection[previous?"previousAssertion":"assertion"]=scope.join(":")+":"+i;
   }
 }

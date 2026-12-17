@@ -65,13 +65,13 @@ export type RoutePolicy={
   measuredOnly?:boolean; compact?:boolean; requireReceipt?:boolean; summary?:(result:RouteSummary)=>void;
 };
 type Path<T>={
-  cost:number;focusLoss:number;broken:number;unresolved:number;pages:number;risk:number;last:string[];
+  cost:number;retained:number;focusLoss:number;broken:number;unresolved:number;pages:number;risk:number;last:string[];
   split:string[];doubt:string[];anonymous:boolean;pending:boolean;deferred:number;generic:boolean;genericRisk:number;
   from?:Path<T>;edge?:T;
 };
 const cmp=(a:string,b:string)=>a===b?0:a<b?-1:1;
 function order<T>(a:Path<T>,b:Path<T>,compact?:boolean){
-  return a.broken-b.broken||a.unresolved-b.unresolved||a.deferred-b.deferred||
+  return b.retained-a.retained||a.broken-b.broken||a.unresolved-b.unresolved||a.deferred-b.deferred||
     a.risk-b.risk||a.focusLoss-b.focusLoss||((compact??a.unresolved>0)?a.pages-b.pages:0)||a.cost-b.cost;
 }
 
@@ -103,7 +103,7 @@ export function readPath<T extends Profile>(lines:T[][],prior:string[],start=0,p
  const {gaps,byId,nextFence}=indexDuties(lines.length,policy);
  const compact=policy.compact;
  const paths=Array.from({length:lines.length+1},()=>new Map<string,Path<T>>());
- paths[start].set("",{cost:0,focusLoss:0,broken:0,unresolved:0,pages:0,risk:0,last:prior.slice(-2),
+ paths[start].set("",{cost:0,retained:0,focusLoss:0,broken:0,unresolved:0,pages:0,risk:0,last:prior.slice(-2),
    split:[],doubt:[],anonymous:false,pending:false,deferred:0,generic:false,genericRisk:0});
  let states=1,transitions=0;
  for(let i=start;i<lines.length;i++){
@@ -163,7 +163,7 @@ export function readPath<T extends Profile>(lines:T[][],prior:string[],start=0,p
        // At the end of a run only unfinished dependencies affect a suffix.
        const open=(s:Set<string>)=>[...s].filter(id=>byId.get(id)!.end>e.end).sort();
        const candidate:Path<T>={
-         focusLoss:p.focusLoss+(e.focusLoss??0),
+         retained:p.retained+(e.retained??0),focusLoss:p.focusLoss+(e.focusLoss??0),
          from:p,last,edge:e,split:open(split),doubt:open(doubt),generic,pending,anonymous,
          genericRisk:generic?Math.max(mergeGeneric?p.genericRisk:0,review?.risk??0):0,
          broken:p.broken+opened+Number(!!e.breaksObligation&&!policy.keep),

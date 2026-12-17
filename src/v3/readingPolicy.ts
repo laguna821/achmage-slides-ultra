@@ -183,7 +183,8 @@ export function readingPolicy(g:DocumentGroup,saved:ReadonlySet<string>=new Set(
       for(const reason of result.pitfalls)n.add("risk/"+reason);
       shapes[c.start].add(c.shape);
       ledger.count(c,"generated");
-      return [{...c,intent:goal,benefit:c.benefit+result.benefit,cost:c.cost+result.cost}];
+      const retained=ids.filter(id=>id&&saved.has(id)).length;
+      return [{...c,intent:goal,retained,benefit:c.benefit+result.benefit,cost:c.cost+result.cost}];
     }));
   }
   function report(first:number,last:number,sheet:HTMLElement,grids:ReadonlyMap<string,{key:string;proofs:import("../../studies/reading/claim").License[]}>){
