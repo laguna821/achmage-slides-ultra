@@ -26,20 +26,25 @@ const screen=await browser.newPage({viewport:{width:1920,height:1080}});
 await screen.route(/^https?:/,r=>{requests.push("external");return r.abort()});
 try {
  const titles=await page.evaluate(async()=>{
-   const present=async(origin,text,engine="semantic")=>{
-     const r=await compose(text,{}, {...defaults,layoutEngine:engine,cacheLayouts:false,externalImages:false}, {},
+   const present=async(origin,text,engine="semantic",settings=defaults)=>{
+     const r=await compose(text,{}, {...settings,layoutEngine:engine,cacheLayouts:false,externalImages:false}, {},
        {title:"File title",titleOrigin:origin,sourcePath:"File title.md",livePreview:true,editable:true});
      return r.preview.pages.map(p=>new DOMParser().parseFromString(p.html,"text/html").querySelector(".area")?.textContent??"").join("").split("File title").length-1;
    };
    const body="## First section\n\nA clear line.";
-   return [await present("file",body),await present("explicit",body),await present("file","# File title\n\n"+body),await present("file",body,"blocks")];
+   const restored=swapSnapshot(migrate({settingsVersion:14,layoutEngine:"semantic",externalImages:false}));
+   return [await present("file",body),await present("explicit",body),await present("file","# File title\n\n"+body),await present("file",body,"blocks"),await present("file",body,"semantic",{...defaults,semanticSelection:"baseline"}),
+     await present("file",body,"semantic",restored)];
  });
- if(titles.join(",")!=="0,1,1,1")errorsSeen.push(["semantic","title","file, explicit, authored, blocks",titles]);
+ // The layout-only branch predates schema 15. On upgrade, also check the
+ // restored schema-14 file cover through the production settings migration.
+ const expected=await page.evaluate(()=>defaults.settingsVersion>=15?"0,1,1,1,1,1":"0,1,1,1,1,0");
+ if(titles.join(",")!==expected)errorsSeen.push(["semantic","title","file, explicit, authored, blocks, document, restored",titles]);
  for(const density of ["adaptive","dense","sparse"])for(const [id,md] of cases){
   const deck=await page.evaluate(async({md,density})=>{
    const s={...defaults,layoutEngine:"semantic",semanticSelection:"combined",externalImages:false,density,motion:"reduce",cacheLayouts:false};
    const r=await compose(md,{},s,{},{editable:true,livePreview:true,sourcePath:"public.md"});
-   return {css:r.preview.css,pages:r.preview.pages.map(p=>p.html)};
+   return {css:r.preview.css,pages:r.preview.pages.map(p=>p.html),tracks:r.preview.pages.map(p=>p.direction52)};
   },{md,density});
   const record={id,density,pages:[]};results.push(record);
   for(const [k,html] of deck.pages.entries()){
@@ -53,7 +58,9 @@ try {
     const lines=el.map(x=>{const r=x.getBoundingClientRect(),s=getComputedStyle(x);return {text:x.innerText.trim(),x:r.x,y:r.y,w:r.width,h:r.height,size:parseFloat(s.fontSize),weight:s.fontWeight}});
     const originalText=area.innerText;
     const broken=el.some(node=>Array.from(node.childNodes).some(t=>t.nodeType===3&&Array.from(t.textContent.matchAll(/Workshop/g)).some(m=>{range.setStart(t,m.index);range.setEnd(t,m.index+8);return new Set(Array.from(range.getClientRects(),r=>Math.round(r.top))).size>1})));
-    return {lines,broken,branchCount:originalText.split("첫째 묶음").length-1,figures:area.querySelectorAll("figure").length,svg:area.querySelectorAll("svg").length};
+    const frame=area.getBoundingClientRect(),head=area.querySelector("table")?.rows[0];
+    const columns=head?Array.from(head.cells,c=>Math.round((c.getBoundingClientRect().left-frame.left)*1000/frame.width)):[];
+    return {lines,columns,broken,branchCount:originalText.split("첫째 묶음").length-1,figures:area.querySelectorAll("figure").length,svg:area.querySelectorAll("svg").length};
    });
    if(id==="owners"){
     // Independently specified ground truth. Use the nearest preceding heading
@@ -94,7 +101,19 @@ try {
     check(hook&&context&&hook.size>=2.5*context.size,"authored isolated turn has no visual stress");
   }
   if(id==="branches")check(record.pages.reduce((n,p)=>n+p.branchCount,0)===1,"duplicated or missing parent list title");
-  if(id==="long")for(let i=0;i<50;i++)check(texts.filter(t=>t==="REF"+(100+i)).length===1,"missing/duplicated row "+i);
+  if(id==="long"){
+   for(let i=0;i<50;i++)check(texts.filter(t=>t==="REF"+(100+i)).length===1,"missing/duplicated row "+i);
+   const tracks=record.pages.flatMap(({columns},i)=>{
+    if(!columns.length)return [];
+    const receipt=deck.tracks[i];
+    check(receipt?.startsWith("columns:"),"missing physical column record");
+    if(!receipt?.startsWith("columns:"))return [];
+    const [owner,positions]=JSON.parse(receipt.slice(8));
+    check(columns.length===positions.length&&columns.every((x,j)=>Math.abs(x-positions[j])<=2),"stale column positions");
+    return [owner];
+   });
+   check(tracks.length>1&&new Set(tracks).size===1,"unrelated continuation or a missing table");
+  }
   if(id==="prose")check(!record.pages.some(p=>p.figures||p.svg),"unrequested visual");
   if(id==="repeat"){check(!record.pages.some(p=>p.broken),"Workshop split");check(texts.filter(t=>t==="Again.").length===2,"literal repetition")}
   if(id==="ending"){

@@ -60,13 +60,19 @@ async function run(){
  const reference=release?"P-060":"P-059";
  if(editorial&&sources.length!==2)throw Error();
  const editions=editorial?[{version:"5.1.0",src:resolve(sources[0],"src")},{version:reference,src:resolve(sources[1],"src")},{version:release?"5.2.0":"P-060",src:resolve("src")}]:[...sources.map((root,i)=>({version:sources.length===1?"P-058":["5.1.0","P-056","P-057","P-058"][i],src:resolve(root,"src")})),{version:"P-059",src:resolve("src")}];
+ // Bundle every checkout before the private inventory. In particular, the
+ // isolated reference needs its own locked language factories.
+ stage="compile";
+ const compiled=new Map();
+ for(const {src} of editions)compiled.set(src,await compile(src,true));
+ stage="inventory";
  const library=localLibrary();
  const records=[...library.selected.dev,...library.selected.blind];
  if(records.length!==480){emit({incomplete:true,phase:"sampling",count:records.length});process.exitCode=1;return}
  const densities=editorial?["dense","adaptive","sparse"]:["dense"];
  const compared=new Map(densities.map(d=>[d,[]]));
  for(const {version,src} of editions){
- const engine=await compile(src,true);
+ const engine=compiled.get(src);
  stage="offline-sentinel";
  const schema=await verify(engine);
  if(!fields.every(k=>schema.includes(k)))throw Error();

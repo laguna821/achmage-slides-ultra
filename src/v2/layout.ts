@@ -368,7 +368,8 @@ export async function paginate(
       }
       const original:DocumentGroup & Indexed = groups[group];
       const pref = preferenceFor(original,prefs);
-      const editorial=!!original.semantic&&s.layoutEngine==="semantic"&&variant(s)==="E";
+      const guarded=!!original.semantic&&s.layoutEngine==="semantic"&&variant(s)==="E";
+      const editorial=guarded&&(s.semanticSelection==="combined"||s.semanticSelection==="rules");
       const paintedFocus=new WeakMap<Page,number>();
       // An approved interval can start *before* the list that supplies
       // its operands. Keep the whole interval addressable in the same mode.
@@ -406,9 +407,9 @@ export async function paginate(
           pref?.approved?.includes(view.key) &&
           (s.autoChart !== false || !["bar", "pie"].includes(fact.option!.spec.family)),
         ).length === 1;
-      const copies=(!editorial||book.hasSavedEdits)&&variant(s)==="E"&&s.autoDiagrams!==false&&s.autoChart!==false&&!policy.pref.hideAuto&&
+      const copies=(!guarded||book.hasSavedEdits)&&variant(s)==="E"&&s.autoDiagrams!==false&&s.autoChart!==false&&!policy.pref.hideAuto&&
           !pref?.pinned&&!pref?.alternate&&!g.semantic?.duplicate?
-          await panels(g,book,b=>!hasApproval(b)&&!b.superseded,editorial):undefined;
+          await panels(g,book,b=>!hasApproval(b)&&!b.superseded,guarded):undefined;
       const preserve = (b: Block) => (b.kind === "table" && !!b.restricted) ||
         (!!b.superseded && !hasApproval(b));
       const paragraph = (b: Block) => b?.kind === "flow" && !preserve(b) &&
@@ -447,7 +448,7 @@ export async function paginate(
       );
       // A saved drawing must match the exact source occurrence.
       const editedFigures=new Set<number>();
-      if(editorial)for(const [j,b] of g.blocks.entries()){
+      if(guarded)for(const [j,b] of g.blocks.entries()){
         const owner=original.blocks[j];
         if(owner.kind!=="flow"||hasApproval(b))continue;
         const pick=choices.get(b);
@@ -512,7 +513,7 @@ export async function paginate(
       const tracing=modern && s.layoutEngine!=="blocks" && s.layoutEngine!=="v2" &&
         !!s.semanticSelection && s.semanticSelection!=="baseline";
       const savedProjections=new Set<string>();
-      if(editorial&&book.hasSavedEdits)for(const p of original.structure50?.charts??[]){
+      if(guarded&&book.hasSavedEdits)for(const p of original.structure50?.charts??[]){
         const l=p.license;
         if(!l?.ok||!p.assertion||structured(original,p))continue;
         const slot=await book.trial().add({family:"bar",labels:l.labels,values:l.values,assertion:p.assertion},
@@ -869,8 +870,8 @@ export async function paginate(
           ...(trace.length?{selectionTrace:trace}:{}),
           ...(review?{slideReview:review}:{}),
           allocation52:pages.length===startPage?ledger52:undefined,
-          direction52:variant(s)==="E"&&kind==="body"?
-            (editorial&&review?tableTrack(original,review.first,review.end,area):undefined)??footprint(area,!!reader):undefined,
+          direction52:(editorial&&review?tableTrack(original,review.first,review.end,area):undefined)??
+            (variant(s)==="E"&&kind==="body"?footprint(area,!!reader):undefined),
           plan,
           key: "",
           chapter,
@@ -2847,7 +2848,7 @@ export async function paginate(
       }
       // The source gate also covers the non-tracing modes and ledger cards.
       const outline=original.structure50;
-      const structure=editorial&&outline?{...outline,charts:outline.charts.filter(p=>
+      const structure=guarded&&outline?{...outline,charts:outline.charts.filter(p=>
         structured(original,p)||!!p.license?.ok&&savedProjections.has(p.license.sourceOccurrenceId))}:outline;
       const locked51=(b:Block,i:number):Lease|undefined=>{
         const x=choices.get(g.blocks[i]);
@@ -2977,7 +2978,8 @@ export async function paginate(
           windows=replayComponents(path,recoveryGaps,rollbackFences);
         }else windows=reopenWindows(path,recoveryGaps,rollbackFences);
       }
-      const stops=()=>[...new Set([...selected50.keys(),...replay.keys(),...forced,full50.blocks.length])].sort((a,b)=>a-b);
+      const recoveredEnds=new Set<number>();
+      const stops=()=>[...new Set([...selected50.keys(),...replay.keys(),...recoveredEnds,...forced,full50.blocks.length])].sort((a,b)=>a-b);
       let bounds50=stops();
       let boundary50=0;
       // If replay diverges, keep the unaffected prefix and suffix. Never
@@ -2986,6 +2988,7 @@ export async function paginate(
         if(!checkpoint)return;
         const {start,end}=checkpoint;
         checkpoint.undo();checkpoint=undefined;
+        recoveredEnds.add(end);
         for(let k=start;k<end;k++){replay.delete(k);selected50.delete(k);windows.delete(k)}
         bounds50=stops();boundary50=0;
         if(ledger52[0]?.route)ledger52[0].route.exact=false;
@@ -3069,6 +3072,11 @@ export async function paginate(
         return true;
       };
       for (let i = 0; i <= full50.blocks.length; i++) {
+        if(recoveredEnds.has(i)){
+          flush(true);
+          if(pending){commit(pending);pending=""}
+          section=undefined;
+        }
         if(observing&&i===observing.end){
           flush(true);
           if(pending){commit(pending);pending=""}
