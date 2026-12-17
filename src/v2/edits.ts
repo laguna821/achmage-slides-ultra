@@ -52,6 +52,33 @@ export class FigureBook {
   options(key: string) {
     return this.saved[key] ?? {};
   }
+  // Match visibility/edit identity before deciding whether a new chart is
+  // allowed. A structured source still needs its previous visibility key.
+  async savedClaims(
+    charts: readonly import("../../studies/document/ownership").Projection[],
+    heading: string,
+    page: number,
+  ) {
+    const sources = new Set<string>();
+    const assertions = new Map<string, string>();
+    if (this.hasSavedEdits) for (const p of charts) {
+      const l = p.license;
+      if (!l?.ok || !p.assertion) continue;
+      for (const assertion of [p.assertion, p.previousAssertion]) {
+        if (!assertion) continue;
+        const slot = await this.trial().add(
+          { family: "bar", labels: l.labels, values: l.values, assertion },
+          heading, JSON.stringify([l.metric, l.labels, l.values]), page,
+        );
+        if (Object.keys(this.options(slot.key)).length) {
+          sources.add(l.sourceOccurrenceId);
+          assertions.set(p.assertion, assertion);
+          break;
+        }
+      }
+    }
+    return { sources, assertions };
+  }
   trial() {
     const copy = new FigureBook(this.saved);
     copy.anchor = this.anchor;
