@@ -69,7 +69,9 @@ try {
  return [html.querySelectorAll("img.asu-media[src^='data:image/png']").length,html.querySelectorAll(".missing").length,html.body.textContent.includes("pass@")];
  };
  const documentMode={semanticSelection:"baseline",externalImages:true};
- const presentation=await read({}),on=await read(documentMode),disabled=await read({...documentMode,externalImages:false});
+ const migrated=migrate({settingsVersion:14,layoutEngine:"semantic",externalImages:true});
+ const presentation=await read({}),restored=await read(migrated);
+ const on=await read(documentMode),disabled=await read({...documentMode,externalImages:false});
  const big=document.createElement("canvas");big.width=3840;big.height=2160;
  const pngBig=Uint8Array.from(atob(big.toDataURL().split(",")[1]),x=>x.charCodeAt(0));
  const testVault={};
@@ -78,14 +80,15 @@ try {
  if(large.html.includes("private_test_987")||JSON.stringify(large.videoArtifactDraft).includes("private_test_987")||!large.html.includes("v4-screen-crop"))throw Error("remote image query in a detail");
  detach();
  off();const isolated=await read(documentMode);
- return {presentation,on,disabled,isolated,requests}
+ return {presentation,restored,on,disabled,isolated,requests}
  });
  console.log(media);
  assert.deepEqual(media.presentation,[0,7,false]);
+ assert.deepEqual(media.restored,[2,5,false]);
  assert.deepEqual(media.on,[2,5,false]);
  assert.deepEqual(media.disabled,[0,7,false]);
  assert.deepEqual(media.isolated,[0,7,false]);
- assert.deepEqual(media.requests.sort(),["/file","/nope","/photo"]);
+ assert.deepEqual(media.requests.sort(),["/file","/file","/nope","/nope","/photo"]);
  assert.ok(matrix.every(x=>x.heads>=9&&x.types===9&&x.styles>=4&&x.title&&!x.markers&&x.text&&x.numbered&&x.long),"callout title, structure and preservation");
  assert.ok(matrix.every(x=>x.vids.join()==="aqz-KE-bpKQ,XqZsoesa55w,M7lc1UVf-VE,ScMzIvxBSi4,dQw4w9WgXcQ"&&x.full&&x.start==="62"&&!x.loaded&&x.inline),"full-slide video order");
 

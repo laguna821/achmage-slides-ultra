@@ -32,10 +32,13 @@ const run=async (root,legacy)=>{
     try{await compose(text,vault,s,{},{...opt,resolvedDocument:frozen})}catch(e){if(e.message==="Incompatible source snapshot")errors++}
   }
   if(errors!==3)throw Error("invalid replay not rejected");
-  // The offline policy normalizes both external flags to false. Only a
-  // mode where the effective resource policy changes must reject replay.
+  // A legacy default without Presentation consent still means offline.
   const same=await compose(md,vault,{...settings,externalImages:true},{},{...opt,resolvedDocument:frozen});
   if(effect(same)!==a||same.media.externalImages)throw Error("offline replay leaked a different policy");
+  let rejectedPresentation=false;
+  try{await compose(md,vault,{...settings,externalImages:true,presentationExternalImages:true},{},{...opt,resolvedDocument:frozen})}
+  catch(e){rejectedPresentation=e.message==="Incompatible source snapshot"}
+  if(!rejectedPresentation)throw Error("Presentation changed permission but reused a source snapshot");
   let baseline;
   const separate={...settings,semanticSelection:"baseline"};
   await compose(md,vault,separate,{},{...opt,onResolved:r=>baseline=r});

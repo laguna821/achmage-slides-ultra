@@ -2,11 +2,15 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { build } from "esbuild";
 
-// Exercise the production settings tab without a browser, vault or filesystem writes.
-// Only the Obsidian controls and the unrelated cache clear action are replaced.
+// Exercise the production settings tab and parser without a browser, vault,
+// network connection or filesystem writes.
 const bundle = await build({
   stdin: {
-    contents: 'export * from "./src/settingsDefaults"; export { AchmageSettingTab } from "./src/settings";',
+    contents: `
+      export * from "./src/settingsDefaults";
+      export { AchmageSettingTab } from "./src/settings";
+      export { parseNote } from "./src/v2/source";
+      export { attachMediaEvents } from "./src/v4/media";`,
     resolveDir: process.cwd(),
   },
   bundle: true, write: false, platform: "node", format: "esm",
@@ -116,9 +120,79 @@ test("previous preferences restore their edition while retaining current edits a
   assert.deepEqual(upgradeBackups(restored), upgradeBackups(s));
 });
 
-test("effective media permission is independent of the stored preference in local-only modes", () => {
+const allowed = settings => api.externalImagePolicy(settings).allowed;
+const v51 = { ...fixture(), externalImages: true };
+const v520 = { settingsVersion: 15, layoutEngine: "semantic", semanticSelection: "combined", externalImages: true };
+
+test("Presentation restores a saved 5.1 choice directly and through a real 5.2.0 upgrade backup", () => {
+  assert.equal(allowed(api.DEFAULT_SETTINGS), false);
+  for (const input of [v51, { ...v520, upgradeSnapshot: v51 }, { ...v520, priorUpgradeSnapshot: v51 },
+    { ...v520, olderUpgradeSnapshots: [v51] }]) {
+    const s = migrate(input);
+    assert.equal(allowed(s), true);
+    assert.equal(allowed(restart(s)), true);
+    assert.equal(allowed(restart(swapSnapshot(swapSnapshot(s)))), true);
+  }
+  for (const input of [null, {}, { settingsVersion: 14 }, { settingsVersion: 14, externalImages: "true" },
+    fixture(), v520, { ...v520, previousSettings: v51 }, { ...v520, legacyLayout: v51 },
+    { ...v520, upgradeSnapshot: { settingsVersion: 13, externalImages: true } },
+    { ...v520, upgradeSnapshot: { settingsVersion: 14 } }, { ...v520, upgradeSnapshot: fixture() },
+    { ...v520, upgradeSnapshot: fixture(), priorUpgradeSnapshot: v51 },
+    { ...v520, upgradeSnapshot: v51, presentationExternalImages: false },
+    ...[null,0,"false"].map(v=>({ ...v520, upgradeSnapshot: { ...v51, presentationExternalImages: v } })),
+    { ...v520, upgradeSnapshot: v51, externalImages: false },
+    { ...v520, upgradeSnapshot: v51, externalImages: undefined }]) {
+    const s = migrate(input);
+    assert.equal(allowed(s), false, JSON.stringify(input));
+    assert.equal(allowed(restart(s)), false);
+  }
+});
+
+test("restoring preferences, layouts or snapshots cannot grant Presentation permission", () => {
+  const permitted = migrate(v51);
+  const fresh = migrate({ ...v520, previousSettings: permitted, legacyLayout: permitted, upgradeSnapshot: permitted });
+  const states = [migrate(fresh, true), swapSnapshot(fresh)];
+  api.swapLayout(fresh);
+  api.swapLayout(fresh);
+  for (const s of [...states, fresh]) assert.equal(allowed(restart(s)), false);
+  const denied = { ...permitted, externalImages: false };
+  for (const s of [denied, swapSnapshot(denied), swapSnapshot(swapSnapshot(denied))]) {
+    assert.equal(allowed(restart(s)), false);
+  }
+});
+
+test("a 5.1 rollback that re-saves unknown 5.2.1 fields preserves the offline choice", () => {
+  const rolledBack = { ...migrate(null), settingsVersion: 14 };
+  assert.equal(rolledBack.externalImages, true);
+  assert.equal(allowed(restart(rolledBack)), false);
+  assert.equal(allowed(restart({ ...v520, upgradeSnapshot: rolledBack })), false);
+});
+
+test("the real parser requests approved images and posters only, including inside callouts", async t => {
+  const vault = {}, calls = [];
+  const previous = globalThis.window;
+  globalThis.window = { setTimeout, clearTimeout };
+  t.after(() => { if (previous === undefined) delete globalThis.window; else globalThis.window = previous; });
+  t.after(api.attachMediaEvents(vault, undefined, async url => {
+    calls.push(new URL(url).hostname);
+    return { status: 404, headers: {}, arrayBuffer: new ArrayBuffer(0) };
+  }));
+  const note = [
+    "![](https://img.example/a)", "> [!note] Evidence\n> ![](https://callout.example/b)",
+    "![](https://img.example/a)", "![](https://user:password@private.example/a)",
+    "![](http://127.0.0.1/local)", "[Clip](https://youtu.be/aqz-KE-bpKQ)",
+  ].join("\n\n");
+  for (const settings of [migrate(null), migrate(v520), migrate(fixture()), { ...migrate(v51), semanticSelection: "rules" }]) {
+    await api.parseNote(note, vault, settings);
+    assert.equal(calls.length, 0);
+  }
+  await api.parseNote(note, vault, migrate({ ...v520, upgradeSnapshot: v51 }));
+  assert.deepEqual(calls.sort(), ["callout.example", "i.ytimg.com", "img.example"]);
+});
+
+test("Rules remains local only and legacy layouts retain their saved behavior", () => {
   for (const [layoutEngine, semanticSelection, localOnly] of [
-    ["semantic", "combined", true], ["semantic", "rules", true],
+    ["semantic", "rules", true],
     ["semantic", "baseline", false], ["semantic", "forms", false],
     ["blocks", "combined", false], ["v2", "combined", false],
   ]) {
@@ -161,8 +235,8 @@ for (const lang of ["ko-KR", "en-US"]) {
       ["Presentation · 5.2", "Document · 5.1", "Blocks · 5.0"];
     assert.deepEqual(Object.values(ui.composition().options), labels);
     assert.equal(ui.composition().value, "combined");
-    assert.match(ui.media().desc, kr ? /차단/ : /blocked/i);
-    assert.equal(ui.media().change, undefined);
+    assert.equal(ui.media().value, true);
+    assert.equal(typeof ui.media().change, "function");
     await ui.backup().click();
     assert.equal(ui.composition().value, "baseline");
     assert.equal(ui.media().value, true);
@@ -175,8 +249,21 @@ for (const lang of ["ko-KR", "en-US"]) {
       assert.equal(ui.composition().value, picked);
       assert.equal(ui.plugin.settings.layoutEngine, picked === "blocks" ? "blocks" : "semantic");
       if (picked !== "blocks") assert.equal(ui.plugin.settings.semanticSelection, picked);
-      if (picked !== "combined") assert.equal(ui.media().value, false);
+      assert.equal(ui.media().value, false);
       assert.deepEqual(ui.plugin.settings.groupPreferences, fixture().groupPreferences);
+    }
+  });
+
+  test(lang + " permits opt-in and revocation from Presentation after a restart", async () => {
+    for (const input of [null, v520, { ...v520, externalImages: false, upgradeSnapshot: v51 }]) {
+      const ui = panel(lang, migrate(input));
+      assert.equal(ui.media().value, false);
+      await ui.media().change(true);
+      assert.equal(allowed(ui.plugin.settings), true);
+      const reopened = panel(lang, restart(ui.plugin.settings));
+      assert.equal(reopened.media().value, true);
+      await reopened.media().change(false);
+      assert.equal(allowed(restart(reopened.plugin.settings)), false);
     }
   });
 }
@@ -200,4 +287,25 @@ test("only actual historical choices appear alongside the three releases", async
     assert.deepEqual(ui.plugin.settings.groupPreferences, fixture().groupPreferences);
     assert.equal(upgradeBackups(ui.plugin.settings).length, 1);
   }
+});
+
+test("the toggle and parser agree across layouts without turning a legacy default into consent", async () => {
+  const ui = panel("en", migrate({ ...v520, upgradeSnapshot: { settingsVersion: 13, semanticSelection: "rules" } }));
+  const check = async (mode, expected) => {
+    await ui.composition().change(mode);
+    assert.equal(allowed(ui.plugin.settings), expected);
+    if (mode === "rules") {
+      assert.equal(ui.media().change, undefined);
+      assert.match(ui.media().desc, /blocked/i);
+    } else assert.equal(ui.media().value, expected);
+  };
+  await check("baseline", true);
+  await check("blocks", true);
+  await check("combined", false);
+  await ui.media().change(true);
+  await check("rules", false);
+  await check("combined", true);
+  await ui.media().change(false);
+  await check("baseline", false);
+  await check("combined", false);
 });
