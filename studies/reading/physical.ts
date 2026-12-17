@@ -115,7 +115,8 @@ export function physicalEvidence(sheets:readonly Sheet[],first:number,end:number
       if(slice.block<lo||slice.block>=hi||!Number.isInteger(slice.block)||!Number.isInteger(slice.from)||!Number.isInteger(slice.to)||slice.from<0||slice.to<=slice.from)return;
       partial.add(slice.block);
     }
-    if(v.status==="pass")for(const id of v.satisfied??[]){
+    if(v.status==="pass"||v.status==="unknown"&&v.reasons.length===1&&v.reasons[0]==="incomplete-reading-group")
+      for(const id of v.satisfied??[]){
       const pages=observed.get(id)??[];
       pages.push([lo,hi]);observed.set(id,pages);
     }

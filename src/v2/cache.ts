@@ -249,6 +249,12 @@ export class LayoutCache {
         !Array.isArray(value.parts)
       )
         return;
+      // A saved diagram can reappear on a section that previously emitted
+      // no entry. There is no section-level revision to compare for that key.
+      if(value.patch!==this.patch&&Object.keys(this.patches).length){
+        const known=new Set(value.entries.map(entry=>entry.key));
+        if(Object.keys(this.patches).some(key=>!known.has(key)))return;
+      }
       this.old = value;
       if (value.source === this.source && value.patch === this.patch) {
         if (!Array.isArray(value.resources)) return;
