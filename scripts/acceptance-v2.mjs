@@ -1131,7 +1131,8 @@ try {
   const tall = "~~~pele\nflowchart TD\n" +
     Array.from({ length: 20 }, (_, i) => "A" + i + " --> A" + (i + 1)).join("\n") + "\n~~~";
   for (const semanticSelection of ["baseline", "blocks", "rules", "combined"]) {
-    assert.equal(await render(tall, { semanticSelection }), 1, semanticSelection);
+    // Exclude render()'s explicit "Demo" cover from the single-figure deck.
+    assert.equal(await render(tall, { semanticSelection }, ""), 1, semanticSelection);
     assert.equal(await page.evaluate(() => window.art.frames.length), 1);
     assert.deepEqual(await inspect(() => {
       const figures = document.querySelectorAll("#stage .diagram");
@@ -1140,7 +1141,7 @@ try {
     }), [1, 0, true, true]);
     const view = page.frames().at(-1);
     await view.locator("#stage .diagram").press("Enter");
-    assert.equal(await view.locator("#zoom[open] svg").count(), 1);
+    assert.equal(await view.locator("#zoom[open] #picture > .diagram > svg").count(), 1);
     await page.keyboard.press("Escape");
     assert.equal(await view.locator("#zoom").isVisible(), false);
     assert.equal(await view.locator("#stage .slide:visible").count(), 1);
