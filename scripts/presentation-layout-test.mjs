@@ -3,6 +3,7 @@ import {build} from "esbuild";
 
 
 const source = await build({stdin:{resolveDir:process.cwd(),contents:[
+  'export {crosscheckColumn} from "./studies/document/projection"',
   'export {FigureBook} from "./src/v2/edits"',
   'export {slideVerdict} from "./studies/reading/slide-verdict"',
   'export {openTail,preservesJoin,agrees,provedGroups,replayComponents,physicalEvidence} from "./studies/reading/physical"',
@@ -18,6 +19,25 @@ const source = await build({stdin:{resolveDir:process.cwd(),contents:[
   b.onLoad({filter:/.*/,namespace:"host"},()=>({contents:"export class PluginSettingTab{};export class Setting{};export class Notice{};export const normalizePath=x=>x;export class TFile{};export const requestUrl=()=>{throw Error('remote request')}"}));
 }}],footer:{js:"//# sourceURL=page-routing-test.js"},bundle:true,format:"esm",platform:"node",write:false});
 const api=await import("data:text/javascript;base64,"+Buffer.from(source.outputFiles[0].contents).toString("base64"));
+
+
+// A table can verify an entire displayed series without licensing every
+// numeral in the caption. An unbound assertion must never leave its table.
+{
+ const sample={head:["Week","Volume","Revenue"],rows:[["W1","120","330"],["W2","84","225"],["W3","60","187"]]};
+ const labels=["W1","W3"],values=["120","60"];
+ assert.deepEqual(api.crosscheckColumn(sample,"Volume",labels,values),{column:1,rows:[0,2]});
+ assert.equal(api.crosscheckColumn(sample,"Volume",labels,["60","120"]),undefined);
+ assert.equal(api.crosscheckColumn(sample,"Revenue",labels,values),undefined);
+ assert.equal(api.crosscheckColumn(sample,"Volume",["W1","W1"],["120","120"]),undefined);
+ assert.equal(api.crosscheckColumn({...sample,rows:[...sample.rows,sample.rows[0]]},"Volume",labels,values),undefined);
+ assert.equal(api.crosscheckColumn({...sample,head:["Week","Volume","Volume"]},"Volume",labels,values),undefined);
+ const rate={head:["Batch","Retention rate"],rows:[["N","82%"],["S","97%"],["All","89%"]]};
+ assert.deepEqual(api.crosscheckColumn(rate,"Rate",["N","S"],["82%","97%"]),{column:1,rows:[0,1]});
+ assert.equal(api.crosscheckColumn(rate,"Failure rate",["N","S"],["82%","97%"]),undefined);
+ assert.equal(api.crosscheckColumn(rate,"Rate",["N","S"],["82","97"]),undefined);
+ assert.equal(api.crosscheckColumn({...rate,head:["Batch","Rate","Share"],rows:rate.rows.map(([k,v])=>[k,v,v])},"Rate",["N","S"],["82%","97%"]),undefined);
+}
 
 const pass=(...satisfied)=>({status:"pass",reasons:[],risk:0,satisfied});
 const task={id:"t",start:0,end:2,required:[0,1]};
