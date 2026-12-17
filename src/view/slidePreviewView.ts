@@ -1,7 +1,7 @@
 import { makeElement } from "../v2/dom";
 import { mediaPermission, mediaSummary, type MediaReport } from "../v6/media";
 import { hasBundle, attachBundle } from "../v4/liveFonts";
-import { choosePreset, PRESETS, setScene } from "../settingsDefaults";
+import { choosePreset, externalImagePolicy, PRESETS, setScene } from "../settingsDefaults";
 import { safeAdjustment } from "../v2/direct";
 import {
   htmlDestination,
@@ -476,7 +476,7 @@ export class SlidePreviewView extends ItemView {
     this.updateMedia = report => {
       media.textContent = report
         ? mediaSummary(report, media.ownerDocument)
-        : mediaPermission(this.plugin.settings?.externalImages !== false, media.ownerDocument);
+        : mediaPermission(externalImagePolicy(this.plugin.settings).allowed, media.ownerDocument);
     };
     this.updateMedia();
     const exportBtn = formats.createEl("button", {
@@ -795,7 +795,7 @@ export class SlidePreviewView extends ItemView {
     if (this.updateTypoLabel) this.updateTypoLabel();
     if (this.currentFile) {
       void this.renderCurrentFile();
-    }
+    } else this.updateMedia?.();
   }
 
   private onActiveFileChange(): void {

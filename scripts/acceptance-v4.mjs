@@ -441,7 +441,7 @@ try {
         throw Error("provisional mismatch " + text);
     }
     const slug = "Field-test.md";
-    for (const v of [9, 10, 11, 12, 13]) {
+    for (const v of [9, 10, 11, 12, 13, 14]) {
       const item = {
         settingsVersion: v,
         baseFontSize: 33,
@@ -450,7 +450,9 @@ try {
       };
       const state = migrate(item);
       if (
-        state.settingsVersion !== 14 ||
+        state.settingsVersion !== 15 ||
+        state.semanticSelection !== "combined" ||
+        state.upgradeSnapshot?.settingsVersion !== v ||
         state.typographyMode !== "auto" ||
         state.upgradeSnapshot?.baseFontSize !== 33
       )
@@ -461,6 +463,9 @@ try {
         active = swapSnapshot(restored);
       if (
         restored.figureEdits[slug].kept.labels[0] !== "A" ||
+        (v === 14 && (restored.layoutEngine !== "semantic" || restored.semanticSelection !== "baseline")) ||
+        active.semanticSelection !== "combined" ||
+        active.figureEdits[slug].kept.labels[0] !== "B" ||
         active.baseFontSize !== 24 ||
         active.upgradeSnapshot.upgradeSnapshot
       )

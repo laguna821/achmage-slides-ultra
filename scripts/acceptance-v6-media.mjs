@@ -12,14 +12,15 @@ try {
       figureEdits: { "note.md": { lost: { labels: [tag] } } },
     });
     const input = {
-      ...previous(13, "v13"), externalImages: false,
-      upgradeSnapshot: previous(12, "v12"), priorUpgradeSnapshot: previous(11, "v11"),
+      ...previous(14, "v14"), layoutEngine: "semantic", externalImages: false,
+      upgradeSnapshot: previous(13, "v13"), priorUpgradeSnapshot: previous(12, "v12"),
+      olderUpgradeSnapshots: [previous(11, "v11")],
     };
     const s = migrate(input);
     s.slideEdits["note.md"].missing[0].text[0] = "active";
     s.figureEdits["note.md"].lost.labels[0] = "active";
     s.groupPreferences["note.md"].absent.pinned = false;
-    const restored = [false, true, 2].map(index => {
+    const restored = [false, true, 2, 3].map(index => {
       const x = swapSnapshot(migrate(JSON.parse(JSON.stringify(s))), index);
       const y = swapSnapshot(x, index);
       return [x.slideEdits["note.md"].missing[0].text[0], x.figureEdits["note.md"].lost.labels[0],
@@ -37,11 +38,11 @@ try {
     };
   });
   assert.deepEqual(migration, {
-    version: 14, fresh: true, noFlag: true,
-    restored: ["v13", "v12", "v11"].map(tag => [tag, tag, true, false, "active", false]),
+    version: 15, fresh: true, noFlag: true,
+    restored: ["v14", "v13", "v12", "v11"].map(tag => [tag, tag, true, false, "active", false]),
     held: ["absent", "lost", "missing"], holds: 3, untouched: true, nested: false,
   });
-  console.log("Settings 13 to 14 and three independent edit backups passed.");
+  console.log("Settings 14 to 15 and four independent edit backups passed.");
   const linked = await page.evaluate(async () => {
     const text = "# Test\n\n## Section\n\nA sentence remains.";
     const options = { sourcePath:"local.md", editable:true, livePreview:true };
@@ -91,8 +92,14 @@ try {
         frames: deck.videoArtifactDraft?.frames.length, slides: deck.slideCount,
       };
     };
-    // Production semantic mode must not fetch anything, even with a media provider.
-    const safety = await read(mixed.slice(local.length), {layoutEngine:"semantic",semanticSelection:"combined",externalImages:true});
+    // Even an attached provider must receive no requests from either local-only mode.
+    const safety = [];
+    for (const semanticSelection of ["combined", "rules"]) {
+      const settings = { ...defaults, layoutEngine: "semantic", semanticSelection, externalImages: true };
+      await parseNote(mixed.slice(local.length), vault, settings);
+      safety.push(await read(mixed.slice(local.length), settings));
+      if (!settings.externalImages) throw Error("Stored media permission was overwritten");
+    }
     const earlyCalls=calls.length;
     const first = await read(mixed, {}, { livePreview: true, editable: true });
     const capture = await read(mixed, {}, { captureVideoArtifact: true });
@@ -107,9 +114,13 @@ try {
     ({ loaded, included: loaded, failed, blocked, cached });
   const domains = { "images.example": 3, "private.example": 1, "127.0.0.1": 1, "i.ytimg.com": 1 };
   assert.equal(media.earlyCalls,0);
-  assert.deepEqual(media.safety.report, {
-    externalImages:false, domains,local:counts(0,0,0),external:counts(0,0,5),poster:counts(0,0,1),
-  });
+  assert.equal(media.safety.length, 2);
+  for (const safe of media.safety) {
+    assert.deepEqual(safe.report, {
+      externalImages:false, domains,local:counts(0,0,0),external:counts(0,0,5),poster:counts(0,0,1),
+    });
+    assert.deepEqual([safe.imgs, safe.posters, safe.denied], [0, 0, false]);
+  }
   assert.deepEqual(media.first.report, {
     externalImages: true, domains, local: counts(1, 1, 0), external: counts(1, 2, 2), poster: counts(1, 0, 0),
   });
@@ -173,6 +184,46 @@ try {
     }}],
   });
   await page.addScriptTag({ content: ui.outputFiles[0].text });
+  const startup = await page.evaluate(async () => {
+    let stored = { settingsVersion: 14, layoutEngine: "semantic", externalImages: true };
+    let writes = 0;
+    const boot = async () => {
+      const plugin = new AchmageSlides();
+      plugin.loadData = async () => structuredClone(stored);
+      plugin.saveData = async value => { writes++; stored = JSON.parse(JSON.stringify(value)); };
+      await plugin.loadSettings();
+      return plugin;
+    };
+    await boot();
+    const active = await boot();
+    const upgradeWrites = writes;
+    active.settings = swapSnapshot(active.settings);
+    await active.persistDisplay();
+    const previous = await boot();
+    const saved = previous.settings;
+    previous.settings = swapSnapshot(saved);
+    await previous.persistDisplay();
+    const current = (await boot()).settings;
+    const vault = { getName: () => "upgrade52-cache" };
+    const cache = [];
+    for (const s of [current, current, saved, saved, current, current]) {
+      const deck = await compose("## Section\n\nA local paragraph.", vault, s, {}, { sourcePath: "cache.md" });
+      cache.push([deck.layoutStats.storage, deck.media.externalImages]);
+    }
+    return {
+      upgradeWrites, writes, version: current.settingsVersion,
+      restored: [saved.layoutEngine, saved.semanticSelection],
+      active: [current.layoutEngine, current.semanticSelection],
+      nested: !!current.upgradeSnapshot?.upgradeSnapshot || !!current.priorUpgradeSnapshot,
+      cache,
+    };
+  });
+  assert.deepEqual(startup, {
+    upgradeWrites: 1, writes: 3, version: 15,
+    restored: ["semantic", "baseline"], active: ["semantic", "combined"], nested: false,
+    cache: [["miss", false], ["hit", false], ["miss", true], ["hit", true], ["miss", false], ["hit", false]],
+  });
+  console.log("Plugin startup, restore, undo, restart and layout cache isolation passed.");
   await page.setViewportSize({ width: 360, height: 750 });
   const delivery = await page.evaluate(async () => {
     window.events = [];
@@ -202,9 +253,11 @@ try {
       getAbstractFileByPath: () => file, on() {},
       adapter: { write: async (_, html) => events.push(html.includes("secret=abc") ? "leak" : "html") },
     };
-    const off = attachMediaEvents(vault, undefined, async () => ({
-      status: 404, headers: {}, arrayBuffer: new ArrayBuffer(0),
-    }));
+    let attempts = 0;
+    const off = attachMediaEvents(vault, undefined, async () => {
+      attempts++;
+      return { status: 404, headers: {}, arrayBuffer: new ArrayBuffer(0) };
+    });
     const app = { vault, workspace: { getActiveFile: () => file, on() {}, getLeavesOfType: () => [] } };
     const plugin = new AchmageSlides();
     plugin.app = app;
@@ -228,9 +281,25 @@ try {
     const modal = { setRunning(){}, updateStatus(s){events.push(s.error || s.message)} };
     service.modal = modal;
     await service.start(file, 2, modal);
+    const previous = events.splice(0);
+    const offline = [];
+    for (const [lang, semanticSelection] of [["ko", "combined"], ["en", "rules"]]) {
+      const before = attempts;
+      document.documentElement.lang = lang;
+      Object.assign(plugin.settings, { layoutEngine: "semantic", semanticSelection, externalImages: true });
+      const task = view.renderCurrentFile();
+      const waiting = share.textContent;
+      await task;
+      const ready = share.textContent;
+      await view.exportHTML();
+      await plugin.exportCurrentFileAsHTML();
+      await service.start(file, 2, modal);
+      offline.push({ lang, waiting, ready, attempts: attempts - before, events: events.splice(0),
+        storedPermission: plugin.settings.externalImages });
+    }
     await view.onClose();
     off();
-    return {blocked, pending, fresh, width, events};
+    return {blocked, pending, fresh, width, events: previous, offline};
   });
   assert.match(delivery.blocked, /External images off/i);
   assert.match(delivery.blocked, /Blocked 1/i);
@@ -243,6 +312,20 @@ try {
     assert.match(message, /cdn\.example/);
     assert.match(message, /Failed 1/i);
     assert.match(message, /Included 0/i);
+  }
+  assert.equal(delivery.offline.length, 2);
+  for (const {lang, waiting, ready, attempts, events, storedPermission} of delivery.offline) {
+    const permission = lang === "ko" ? /외부 이미지 차단/ : /External images off/i;
+    assert.equal(attempts, 0);
+    assert.equal(storedPermission, true);
+    assert.match(waiting, permission);
+    assert.doesNotMatch(waiting, /cdn\.example/);
+    assert.deepEqual(events.filter(x => ["html","encode","mp4"].includes(x)), ["html","html","encode","mp4"]);
+    for (const message of [ready, events[0], events[2], events[events.indexOf("encode") - 1]]) {
+      assert.match(message, permission);
+      assert.match(message, lang === "ko" ? /차단 1/ : /Blocked 1/i);
+      assert.match(message, /cdn\.example/);
+    }
   }
   assert.doesNotMatch(JSON.stringify(delivery), /secret=abc|private/);
   console.log("Preview invalidation, 360px menu, both HTML paths and MP4 pre-encoding status passed.");

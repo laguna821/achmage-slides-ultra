@@ -9,8 +9,9 @@ import {
 import type AchmageSlides from "./main";
 import {
   choosePreset,
+  compositionMode,
+  externalImagePolicy,
   presetFor,
-  layoutTarget,
   migrate,
   swapLayout,
   swapSnapshot,
@@ -329,33 +330,7 @@ export class AchmageSettingTab extends PluginSettingTab {
           await save();
         }),
     );
-    const scopes = kr
-      ? { semantic: "문서 단위 · 5.1", blocks: "블록 단위 · 5.0" }
-      : { semantic: "Document · 5.1", blocks: "Blocks · 5.0" };
     if (s.layoutEngine !== "v2") {
-      row(
-        kr ? "배치 범위" : "Composition scope",
-        kr ? "문서 단위는 소제목과 관련 자료를 한눈에 보여 줍니다. 이전 장표와 비교하려면 블록 단위를 선택하세요."
-           : "Group related subsections on a shared page or use block composition for older decks.",
-      ).addDropdown((d) =>
-        choices(d, scopes)
-          .setValue(s.layoutEngine === "blocks" ? "blocks" : "semantic")
-          .onChange(async v => {
-            s.layoutEngine = v === "blocks" ? "blocks" : "semantic";
-            await save(true);
-          }),
-      );
-      if (s.layoutEngine !== "blocks") row(
-        kr ? "문서 해석과 조판" : "Document interpretation and layout",
-        kr ? "개발판 기본값은 D입니다. A로 돌아가도 원표와 직접 편집은 유지됩니다." : "D is the development default. A retains the source tables and edits.",
-      ).addDropdown(d => choices(d, kr
-        ? {baseline: "A · 5.1 기준", rules: "B · 전체 판단 기준", forms: "C · 소형 추이", combined: "D · 전체 판단과 소형 추이"}
-        : {baseline: "A · 5.1", rules: "B · Rules", forms: "C · Small multiples", combined: "D · Both"})
-        .setValue(s.semanticSelection ?? "combined")
-        .onChange(async value => {
-          s.semanticSelection = value === "rules" || value === "forms" || value === "combined" ? value : "baseline";
-          await save(true);
-        }));
       row(
         kr ? "글자 크기 조정" : "Type sizing",
         kr
@@ -480,6 +455,40 @@ export class AchmageSettingTab extends PluginSettingTab {
         }),
     );
     target = layout;
+    const modes: Record<string, string> = kr
+      ? { combined: "발표 · 5.2", baseline: "문서 · 5.1", blocks: "블록 · 5.0" }
+      : { combined: "Presentation · 5.2", baseline: "Document · 5.1", blocks: "Blocks · 5.0" };
+    // Keep genuine older choices reachable without offering experimental modes
+    // to new installations or relabeling them as one of the released layouts.
+    const saved = [s, s.legacyLayout, ...upgradeBackups(s)];
+    if (s.legacyLayout || saved.some(item => item?.layoutEngine === "v2"))
+      modes.v2 = kr ? "이전 배치 · 2.0" : "Legacy layout · 2.0";
+    if (saved.some(item => item?.semanticSelection === "rules"))
+      modes.rules = kr ? "판단 기준 · 이전 설정" : "Rules · Saved setting";
+    if (saved.some(item => item?.semanticSelection === "forms"))
+      modes.forms = kr ? "소형 추이 · 이전 설정" : "Small multiples · Saved setting";
+    const policy = externalImagePolicy(s);
+    const permissionNote = policy.localOnly && s.externalImages !== false
+      ? kr ? " 문서나 블록으로 전환하면 저장된 설정에 따라 외부 이미지를 불러옵니다."
+           : " Switching to Document or Blocks allows external images under your saved preference."
+      : "";
+    row(
+      kr ? "조판 방식" : "Composition",
+      (kr ? "발표는 핵심 문장과 근거를 함께 배치합니다. 방식을 바꿔도 직접 편집은 유지됩니다."
+          : "Presentation keeps key points with their evidence. Switching layouts preserves your edits.") + permissionNote,
+    ).addDropdown(d => choices(d, modes)
+      .setValue(compositionMode(s))
+      .onChange(async value => {
+        if (!Object.hasOwn(modes, value)) return;
+        if ((s.layoutEngine === "v2") !== (value === "v2")) swapLayout(s);
+        if (value === "blocks") s.layoutEngine = "blocks";
+        else if (value === "combined" || value === "baseline" || value === "rules" || value === "forms") {
+          s.layoutEngine = "semantic";
+          s.semanticSelection = value;
+        }
+        await save(true);
+      }),
+    );
     if (s.layoutEngine !== "v2")
       row(
         kr ? "슬라이드 구성" : "Slide composition",
@@ -499,24 +508,6 @@ export class AchmageSettingTab extends PluginSettingTab {
             await save();
           }),
       );
-    const nextLayout = layoutTarget(s);
-    row(
-      kr ? "배치 엔진" : "Layout engine",
-      kr
-        ? "배치를 전환해도 두 버전의 직접 편집은 보관합니다."
-        : "Switching layouts keeps both versions of your edits.",
-    ).addButton((b) =>
-      b
-        .setButtonText(
-          nextLayout === "v2"
-            ? kr ? "이전 배치로 복원" : "Restore previous layout"
-            : kr ? scopes[nextLayout] + " 사용" : "Use " + scopes[nextLayout],
-        )
-        .onClick(async () => {
-          swapLayout(s);
-          await save(true);
-        }),
-    );
     row(
       "Slide breaks",
       "Start a section at these heading levels. Large blocks always continue safely.",
@@ -533,7 +524,6 @@ export class AchmageSettingTab extends PluginSettingTab {
         | "tier2Layouts"
         | "tier3Backgrounds"
         | "autoChart"
-        | "externalImages"
         | "autoDiagrams"
         | "proseLayout"
         | "tier3BodyPolishing"
@@ -570,8 +560,20 @@ export class AchmageSettingTab extends PluginSettingTab {
       "Always keep the complete table.",
     );
     target = playback;
-    enabled("externalImages",kr?"외부 이미지와 동영상 표지":"External images and video posters",
-      kr?"발표를 만들 때 원격 이미지 주소와 YouTube 표지에 접속합니다. 끄면 볼트 이미지만 불러옵니다.":"Fetch linked images and YouTube thumbnails during composition. Turn off for local images only.");
+    const media = kr ? "외부 이미지와 동영상 표지" : "External images and video posters";
+    if (policy.localOnly) {
+      row(media, kr
+        ? "차단됨. 현재 조판 방식은 미리보기와 내보내기에 로컬 이미지만 사용합니다."
+        : "Blocked. This layout uses only local images for preview and export.");
+    } else {
+      row(media, kr
+        ? "미리보기와 내보내기에서 원격 이미지와 YouTube 표지를 불러옵니다. 끄면 로컬 이미지만 사용합니다."
+        : "Fetch linked images and YouTube thumbnails for preview and export. Turn off for local images only.")
+        .addToggle(d => d.setValue(policy.allowed).onChange(async value => {
+          s.externalImages = value;
+          await save();
+        }));
+    }
     enabled("autoPaginate", "Page numbers");
     row("Reduce motion", "System preferences always take priority.").addToggle(
       (t) =>
@@ -684,8 +686,8 @@ export class AchmageSettingTab extends PluginSettingTab {
       const name = kr ? "설정과 편집 백업" : "Settings and edit backup";
       const schema = version ? (kr ? " · 설정 버전 " : " · Schema ") + version : "";
       row(name + " " + (index + 1) + schema, kr
-        ? "현재 설정과 편집을 백업과 맞바꿉니다. 같은 버튼을 다시 누르면 되돌릴 수 있습니다. 외부 이미지 허용 여부는 유지됩니다."
-        : "Swap settings and edits with this backup. Choose again to undo. Your external image permission stays the same.")
+        ? "현재 설정과 편집을 백업과 맞바꿉니다. 다시 누르면 되돌립니다. 외부 이미지는 복원된 조판 방식과 현재 허용 설정을 따릅니다."
+        : "Swap settings and edits with this backup. Choose again to undo. External images follow the restored layout and your current permission.")
         .addButton(b => b.setButtonText(kr ? "백업과 교환" : "Swap with backup").onClick(async () => {
           this.plugin.settings = swapSnapshot(s, index);
           await save(true);
