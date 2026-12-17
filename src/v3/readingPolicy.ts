@@ -1,3 +1,4 @@
+import {readingGroups,type ReadingGroup} from "../../studies/reading/physical";
 import {editorialChoices,editorialScope,structured} from "../../studies/reading/editorial";
 import {slideIntent,type SlideIntent} from "../../studies/reading/slide-intent";
 import {taskObligations} from "../../studies/reading/task-tree";
@@ -87,11 +88,18 @@ export function readingPolicy(g:DocumentGroup,saved:ReadonlySet<string>=new Set(
   const notes=blocks.map(()=>new Set<string>()),shapes=blocks.map(()=>new Set<string>());
   const cache=new Map<string,Board>();
   const intervals=new Map<string,SlideIntent>();
+  let groups:ReadingGroup[]=[];
+  function bind(current:SlideIntent){
+    const {start,end}=current.scope;
+    const complete=groups.filter(o=>o.start>=start&&o.end<=end&&
+      !current.slices?.some(s=>o.required.includes(s.block)));
+    return complete.length?{...current,readingGroups:complete}:current;
+  }
   function intent(start:number,end:number){
     const key=start+"/"+end;
     let current=intervals.get(key);
     if(!current){
-      current=slideIntent(g,start,end);
+      current=bind(slideIntent(g,start,end));
       intervals.set(key,current);
     }
     return current;
@@ -100,7 +108,10 @@ export function readingPolicy(g:DocumentGroup,saved:ReadonlySet<string>=new Set(
   const scope=editorialScope(g,whole);
   const editorial=(parts:readonly (string|undefined)[],fences:ReadonlySet<number>,base:number)=>
     editorialChoices(scope,parts,fences,base);
-  const obligations=taskObligations(g);
+  const tree=taskObligations(g);
+  groups=readingGroups(g,scope,tree);
+  if(groups.length)intervals.set("0/"+blocks.length,bind(whole));
+  const obligations=[...tree,...groups];
   const owners=new Map((g.structure50?.charts??[]).flatMap(p=>p.license?[[p.license.sourceOccurrenceId,p] as const]:[]));
   // Author obligations are computed once, before a page, a graphic or a font exists.
   // A boundary is the gap before block k. Several justifications still count as one gap.
@@ -138,7 +149,7 @@ export function readingPolicy(g:DocumentGroup,saved:ReadonlySet<string>=new Set(
   }
   function rank(rows:Choice[][]){
     return rows.map(row=>row.flatMap(c=>{
-      const goal=c.intent??intent(c.start,c.end);
+      const goal=c.intent?bind(c.intent):intent(c.start,c.end);
       const ids=claimsOf(c).map(x=>x.license?.sourceOccurrenceId);
       const k=JSON.stringify([c.start,c.end,c.shape,goal.key,ids,c.extent?.em,c.extent?.floor,c.html.includes("<blockquote")]);
       let result=cache.get(k);
@@ -207,5 +218,5 @@ export function readingPolicy(g:DocumentGroup,saved:ReadonlySet<string>=new Set(
     }
     return output;
   }
-  return {rank,report,ledger,editorial,together,breaks,admit,boundaries,intent,obligations};
+  return {rank,report,ledger,editorial,bind,together,breaks,admit,boundaries,intent,obligations};
 }

@@ -98,8 +98,13 @@ try {
   if(id==="prose")check(!record.pages.some(p=>p.figures||p.svg),"unrequested visual");
   if(id==="repeat"){check(!record.pages.some(p=>p.broken),"Workshop split");check(texts.filter(t=>t==="Again.").length===2,"literal repetition")}
   if(id==="ending"){
-   const premise=all.find(x=>x.text.startsWith("The first")),last=all.find(x=>x.text.startsWith("Therefore"));
-   check(last&&premise&&last.size>premise.size&&all.indexOf(last)>all.indexOf(premise),"conclusion should stand out in place");
+   const evidence=["The first","The second","Therefore","Only if"];
+   const intact=record.pages.some(({lines})=>{
+    const hits=evidence.map(prefix=>lines.find(x=>x.text.startsWith(prefix)));
+    return hits.every(Boolean)&&hits[2].size>Math.max(hits[0].size,hits[1].size)&&
+      hits.every((x,i)=>!i||x.y>hits[i-1].y);
+   });
+   check(intact,"evidence, emphasized conclusion and qualification must share one ordered page");
    check(all.filter(x=>x.text.startsWith("Therefore")).length===1,"conclusion occurrence");
   }
   if(id==="questions"){

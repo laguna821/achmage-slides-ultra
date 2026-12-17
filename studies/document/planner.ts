@@ -5,6 +5,7 @@ export interface Edge{
   breaksObligation?:boolean;
   /** Actual half-open sheet boundaries for a measured (possibly multi-page) interval. */
   pageEnds?:readonly number[];
+  sheets?:readonly import("../reading/physical").Sheet[];
   /** Only states with identical carry/owner context are interchangeable. */
   continuation?:string;
   start:number;end:number;cost:number;shape:string;html?:string;benefit?:number;measured?:number;considered?:number;claims?:NonNullable<Edge['figure']>[];figure?:{license?:import('../reading/claim').License;spec:import("../../src/v2/atlas").DiagramSpec;origin:string;metric:string;markup:string;id:string}}
