@@ -21,6 +21,7 @@ import MarkdownIt from "markdown-it";
 import katex from "katex";
 import type { Vault } from "obsidian";
 import type { AchmageSettings } from "../settings";
+import { externalImagePolicy } from "../settingsDefaults";
 
 import {
   classify,
@@ -190,7 +191,7 @@ export async function parseNote(
   const imageKeys = new Set(allImages.map(t=>t.attrGet("src")??""));
   const keys = new Set([...imageKeys, ...posters]);
   const dispositions = new Map<string, "cached" | "blocked">();
-  const images=await loadResources(vault,sourcePath,[...keys],signal,s.externalImages!==false,dispositions);
+  const images=await loadResources(vault,sourcePath,[...keys],signal,externalImagePolicy(s).allowed,dispositions);
   if (media) {
     for (const [sources, poster] of [[imageKeys, false], [posters, true]] as const)
       for (const key of sources)

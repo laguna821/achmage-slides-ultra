@@ -68,18 +68,20 @@ try {
  const html=new DOMParser().parseFromString(deck.html,"text/html");
  return [html.querySelectorAll("img.asu-media[src^='data:image/png']").length,html.querySelectorAll(".missing").length,html.body.textContent.includes("pass@")];
  };
- const on=await read({}),disabled=await read({externalImages:false});
+ const documentMode={semanticSelection:"baseline",externalImages:true};
+ const presentation=await read({}),on=await read(documentMode),disabled=await read({...documentMode,externalImages:false});
  const big=document.createElement("canvas");big.width=3840;big.height=2160;
  const pngBig=Uint8Array.from(atob(big.toDataURL().split(",")[1]),x=>x.charCodeAt(0));
  const testVault={};
  const detach=attachMediaEvents(testVault,undefined,async ()=>({status:200,headers:{"Content-Type":"image/png"},arrayBuffer:pngBig.buffer}));
- const large=await compose("## Large\n\n![](https://img.example/cover?signature=private_test_987)",testVault,{...defaults,cacheLayouts:false},{},{sourcePath:"Capture.md",captureVideoArtifact:true});
+ const large=await compose("## Large\n\n![](https://img.example/cover?signature=private_test_987)",testVault,{...defaults,...documentMode,cacheLayouts:false},{},{sourcePath:"Capture.md",captureVideoArtifact:true});
  if(large.html.includes("private_test_987")||JSON.stringify(large.videoArtifactDraft).includes("private_test_987")||!large.html.includes("v4-screen-crop"))throw Error("remote image query in a detail");
  detach();
- off();const isolated=await read({});
- return {on,disabled,isolated,requests}
+ off();const isolated=await read(documentMode);
+ return {presentation,on,disabled,isolated,requests}
  });
  console.log(media);
+ assert.deepEqual(media.presentation,[0,7,false]);
  assert.deepEqual(media.on,[2,5,false]);
  assert.deepEqual(media.disabled,[0,7,false]);
  assert.deepEqual(media.isolated,[0,7,false]);
