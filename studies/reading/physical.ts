@@ -148,6 +148,28 @@ export function agrees(planned:readonly Sheet[],actual:readonly Sheet[]){
   });
 }
 
+// A native source page can finish with text still in the active area.
+// A measured transition is not an authored break. Recheck the entire
+// resulting page (and only its actual witnesses) before accepting the join.
+export function openTail(planned:readonly Sheet[],printed:readonly Sheet[],first:number,
+  next:Edge|undefined,fences:ReadonlySet<number>){
+  const tail=planned.at(-1);
+  if(!tail||!next?.html||!next.verdict||next.shape==="editorial-turn"||next.retained||
+     fences.has(next.start)||tail.verdict.first!==first||tail.verdict.end!==next.start||
+     tail.verdict.slices?.length||tail.foot?.startsWith("columns:")||
+     [tail.verdict,next.verdict].some(v=>v.status==="protected"||v.status==="violation")||
+     printed.some(sheet=>!sheet.verdict)||!agrees(planned.slice(0,-1),printed))return;
+  return tail;
+}
+
+export function preservesJoin(left:Sheet,right:NonNullable<Edge["verdict"]>,actual:NonNullable<Edge["verdict"]>){
+  if(actual.status==="violation"||actual.status==="protected")return false;
+  if(actual.status!=="pass"&&left.verdict.status==="pass"&&right.status==="pass")return false;
+  const ids=[...left.verdict.satisfied??[],...right.satisfied??[]];
+  return ids.every(id=>actual.satisfied?.includes(id))&&
+    actual.risk<=left.verdict.risk+right.risk;
+}
+
 // Store only quantized positions and a source fingerprint. The chart answer
 // and the table contents never become part of a public geometry receipt.
 export function tableTrack(g:DocumentGroup,start:number,end:number,area:HTMLElement){
