@@ -445,7 +445,7 @@ try {
       compose(
         md,
         vault,
-        { ...defaults, ...edits },
+        { ...defaults, semanticSelection:"baseline", ...edits },
         {},
         { sourcePath: "test.md", editable: true },
       );
@@ -469,6 +469,14 @@ try {
         },
       },
     });
+    const presentation={semanticSelection:"combined"};
+    const initial=await run(doc,presentation);
+    const edited={...presentation,slideEdits:{"test.md":{[initial.pageKeys[0]]:{1:{accent:true}}}}};
+    const contextual=await run(shifted,edited);
+    const clean=await run(shifted,{...edited,cacheLayouts:false});
+    const snapshot=d=>JSON.stringify([d.pageKeys,d.slideReviews?.map(r=>[r?.key,r?.first,r?.end,r?.slices]),d.plans.map(p=>p.resolved?.spans)]);
+    if(snapshot(contextual)!==snapshot(clean)||contextual.layoutStats.held||initial.pageKeys[0]!==contextual.pageKeys[1])
+      throw Error("Shifted presentation differs from uncached composition or loses the edited anchor");
     window.inspectDeck = pref.html;
     return {
       hit: two.layoutStats.storage,
