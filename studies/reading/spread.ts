@@ -62,7 +62,7 @@ export type RouteSummary={pages:number;exact:boolean;states:number;transitions:n
 export type RoutePolicy={
   obligations?:readonly SourceDuty[]; fences?:ReadonlySet<number>; keep?:ReadonlySet<number>;
   resume?:{at:number;prior:string[]};
-  measuredOnly?:boolean; compact?:boolean; requireReceipt?:boolean; summary?:(result:RouteSummary)=>void;
+  documentRhythm?:boolean; measuredOnly?:boolean; compact?:boolean; requireReceipt?:boolean; summary?:(result:RouteSummary)=>void;
 };
 type Path<T>={
   cost:number;retained:number;focusLoss:number;broken:number;unresolved:number;pages:number;risk:number;last:string[];
@@ -125,7 +125,9 @@ export function readPath<T extends Profile>(lines:T[][],prior:string[],start=0,p
      const generic=uncertainty&&review.reasons?.length===1&&review.reasons[0]==="unresolved-intent";
      const affected:string[]=[];
      if(uncertainty||policy.requireReceipt||review?.satisfied){
-       for(const [id,v] of byId)if(v.end>i&&v.start<e.end&&
+       // A protected gap is a cut constraint, not a proof. Lack of a
+       // global purpose must not be multiplied by the number of headings.
+       for(const [id,v] of byId)if(!(generic&&id.startsWith("gap/"))&&v.end>i&&v.start<e.end&&
            (uncertainty&&!(observed?observed.proved(id,v.start,v.end):
               review?.reasons.length===1&&review.reasons[0]==="incomplete-reading-group"&&review.satisfied?.includes(id))&&
               (!e.sheets||e.sheets.some(({verdict:s})=>s.status==="unknown"&&(s.first??i)<v.end&&(s.end??e.end)>v.start))||
@@ -148,7 +150,9 @@ export function readPath<T extends Profile>(lines:T[][],prior:string[],start=0,p
        const history=policy.resume?.at===i?policy.resume.prior.slice(-2):p.last;
        let last=history,shift=0;
        if(!joined)for(const f of tracks){
-         if(!policy.fences?.has(i)||last!==history)shift+=matchCost(last,f,!!policy.measuredOnly);
+         if(policy.documentRhythm){
+           if(!e.aligned&&f&&last.at(-1)===f)shift+=last.at(-2)===f?35:24;
+         }else if(!policy.fences?.has(i)||last!==history)shift+=matchCost(last,f,!!policy.measuredOnly);
          last=[...last,f].slice(-2);
        }
        const split=new Set(p.split),doubt=new Set(p.doubt);
