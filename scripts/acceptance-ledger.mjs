@@ -5,7 +5,10 @@ await withRenderer(async page => {
   const ledger = await page.evaluate(async () => {
     const result = [];
     for (const source of ["접수 → 확인 → 발송", "접수 → 확인 → 발송?", "`접수 → 확인 → 발송`", "“start\n\n접수 → 확인 → 발송\n\nend.”"]) {
-      const d = await render(source);
+      const d = await render(source, {}, {}, {semanticSelection:"baseline"});
+      const presenter=await render(source);
+      if(presenter.plans.some(p=>p.resolved.stages.painted)||
+        presenter.preview.pages.some(p=>p.html.includes("data-auto=")))throw Error("Unapproved prose drawing");
       result.push(d.plans.map(p=>p.resolved.stages));
     }
     return result;
