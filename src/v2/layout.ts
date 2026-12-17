@@ -448,28 +448,31 @@ export async function paginate(
       );
       // A saved drawing must match the exact source occurrence.
       const editedFigures=new Set<number>();
+      const sourceOrder=guarded&&book.hasSavedEdits?book.trial():undefined;
       if(guarded)for(const [j,b] of g.blocks.entries()){
         const owner=original.blocks[j];
-        if(owner.kind!=="flow"||hasApproval(b))continue;
+        if(owner.kind!=="flow")continue;
+        const approved=hasApproval(b);
         const pick=choices.get(b);
-        if(book.hasSavedEdits&&pick?.spec&&b.kind==="flow"){
+        if(sourceOrder&&pick?.spec&&b.kind==="flow"){
           const saved=async(spec:typeof pick.spec,through=0)=>{
             const run=g.blocks.slice(j,j+1+through);
             if(run.length!==through+1||run.some(block=>block.kind!=="flow"))return false;
             const source=run.map(part=>part.kind==="flow"?part.html:"").join("");
-            const slot=await book.trial().add(spec,g.heading,source,pages.length);
+            const slot=await sourceOrder.add(spec,g.heading,source,pages.length,true);
             return Object.keys(book.options(slot.key)).length>0;
           };
           if(pick.options?.length){
             const options:typeof pick.options=[];
             for(const o of pick.options)if(await saved(o.spec,o.fact.through))options.push(o);
             const first=options[0];
-            if(first){
+            if(first&&!approved){
               choices.set(b,{...pick,options,spec:first.spec,reason:first.reason,evidence:first.fact});
               editedFigures.add(j);continue;
             }
           }else if(await saved(pick.spec)){editedFigures.add(j);continue}
         }
+        if(approved)continue;
         choices.set(b,{mode:"text",reason:"원문 문장과 강조 유지",proposals:pick?.proposals});
       }
       let section:ReturnType<typeof sectionCosts>|undefined;
@@ -3164,7 +3167,11 @@ export async function paginate(
             }
             markup=transform(markup,swaps)??"";if(markup&&account)account.final++;
             if(markup&&trial(prefix+markup)&&verifiedGrid(area)&&insideBoard(area)&&geometry(area)&&receipts.every(valid=>valid())&&(picked.shape!=="s52-matrix"||onScale(area,scales))&&
-                (!assessment||!reader||assessSlide(reader.intent(first,picked.end),area,facetProofs,staticOutput).status!=="violation")){
+                (!assessment||!reader||first===picked.start||!assessment.measuredOnly)){
+              if(assessment&&reader){
+                const final=assessSlide(reader.intent(first,picked.end),area,facetProofs,staticOutput);
+                if(final.status==="violation"||picked.verdict?.satisfied?.some(id=>!final.satisfied?.includes(id)))return;
+              }
               return {book:staged,markup,first,prefix};
             }
             return undefined;

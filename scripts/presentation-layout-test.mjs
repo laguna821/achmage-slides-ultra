@@ -3,6 +3,8 @@ import {build} from "esbuild";
 
 
 const source = await build({stdin:{resolveDir:process.cwd(),contents:[
+  'export {FigureBook} from "./src/v2/edits"',
+  'export {slideVerdict} from "./studies/reading/slide-verdict"',
   'export {agrees,provedGroups,replayComponents,physicalEvidence} from "./studies/reading/physical"',
   'export {structured} from "./studies/reading/editorial"',
   'export {readingPolicy} from "./src/v3/readingPolicy"',
@@ -64,4 +66,25 @@ assert.equal(api.agrees([sheet(0,1,[],[{block:0,from:0,to:2}])],[sheet(0,1,[],[{
 assert.deepEqual([...api.replayComponents([{start:0,end:1},{start:1,end:2},{start:2,end:4}],new Set([1,2]),new Set([2]))],[[0,2],[2,4]]);
 assert.equal(api.physicalEvidence([sheet(0,1),sheet(2,3)],0,3,[1,3]),undefined);
 assert.equal(api.physicalEvidence([sheet(0,1,[],[{block:0,from:0,to:NaN}])],0,1,[1]),undefined);
+const inkGroup={id:"reading/0/2",words:["left","right"],start:0,end:2,required:[0,1]};
+const proofIntent={status:"resolved",purpose:"claim",primary:["right"],peers:[],qualifiers:[],forbidden:[],readingGroups:[inkGroup]};
+const visible=items=>({width:500,height:500,items,images:[],marks:[],frames:[]});
+const missing=api.slideVerdict(proofIntent,visible([item("right",0,40)]));
+assert.equal(missing.status,"unknown");
+assert.ok(missing.reasons.includes("incomplete-reading-group"));
+const clipped=api.slideVerdict(proofIntent,visible([{...item("left",0,0),cropped:true},item("right",0,40)]));
+assert.equal(clipped.status,"unknown");
+const full=api.slideVerdict(proofIntent,visible([item("left",0,0),item("right",0,40)]));
+assert.equal(full.status,"pass");
+assert.deepEqual(full.satisfied,[inkGroup.id]);
+const spec=()=>({family:"bar",labels:["left","right"],values:[5,8]});
+const legacy=new api.FigureBook({});
+const old=[await legacy.add(spec(),"Heading","source",0),await legacy.add(spec(),"Heading","source",1)];
+for(const [i,{key}] of old.entries()){
+ const b=new api.FigureBook({[key]:{hidden:true}}),reserve=b.trial(),slots=[spec(),spec()];
+ const candidates=await Promise.all(slots.map(s=>reserve.add(s,"Heading","source",0,true)));
+ assert.deepEqual(candidates.map(c=>c.hidden),i?[false,true]:[true,false]);
+ const actual=await b.trial().add(slots[i],"Heading","source",2);
+ assert.equal(actual.key,key,"a suppressed duplicate must not shift a saved key");
+}
 console.log("PASS physical page receipts, fragments, evidence ownership and compatible column tracks");
