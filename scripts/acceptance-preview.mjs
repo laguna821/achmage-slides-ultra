@@ -429,7 +429,9 @@ try {
   // under the same font environment as the first render.
   const shifted=await page.evaluate(async()=>{
     const s={...DEFAULT_SETTINGS,cacheLayouts:true,typographyMode:"auto"};
-    const opts={sourcePath:"shifted.md",editable:true,livePreview:true};
+    // An explicit cover is an unchanged prefix. The first edited section
+    // otherwise starts the document and all three sections depend on it.
+    const opts={sourcePath:"shifted.md",title:"Context",titleOrigin:"explicit",editable:true,livePreview:true};
     const text=state.initial.replace("첫째","두 번째");
     const equal=state.initial.replace("첫째","둘째");
     await compose(state.initial,vault,s,{},opts);
@@ -442,7 +444,7 @@ try {
       equal:snapshot(equalChanged)===snapshot(equalFresh),context:equalChanged.layoutStats.reused};
   });
   assert.ok(shifted.equal,"equal source lengths do not prove equal section context");
-  assert.ok(shifted.context >= 1 && shifted.context < 3,"recheck affected presentation contexts but reuse the intact prefix");
+  assert.equal(shifted.context,1,"recheck affected presentation contexts but reuse the intact cover");
   assert.ok(shifted.same,"a shifted source must match a clean composition");
   console.log("shifted source",shifted);
   await page.evaluate(() => state.unregister());
