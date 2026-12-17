@@ -53,6 +53,12 @@ assert.deepEqual(api.provedGroups([groupProof],stolen),[],"CSS-only evidence swa
 assert.deepEqual(api.provedGroups([groupProof],ink.slice(0,-1)),[]);
 assert.deepEqual(api.provedGroups([groupProof],[...ink.slice(0,-1),item("Both",240,20)]),[]);
 assert.deepEqual(api.provedGroups([{id:"note",words:["1","2"],conditions:[1]}],[ink[1],ink[3]]),[]);
+const goal={id:"w",words:["a","b","c","d"],conditions:[3]};
+const order=coords=>api.provedGroups([goal],coords.map(([x,y],i)=>item(goal.words[i],x,y)));
+assert.deepEqual(order([[0,115],[0,80],[0,10],[0,45]]),[],"conclusion placed before support");
+assert.deepEqual(order([[0,45],[0,10],[0,80],[0,115]]),[],"reversed premises");
+assert.deepEqual(order([[100,0],[100,40],[0,0],[0,40]]),[],"right column placed first");
+assert.deepEqual(order([[0,0],[0,40],[100,0],[100,40]]),["w"],"two ordered tracks");
 assert.equal(api.agrees([sheet(0,2,["t"])],[sheet(0,2,[])]),false);
 assert.equal(api.agrees([sheet(0,1,[],[{block:0,from:0,to:2}])],[sheet(0,1,[],[{block:0,from:2,to:4}])]),false);
 assert.deepEqual([...api.replayComponents([{start:0,end:1},{start:1,end:2},{start:2,end:4}],new Set([1,2]),new Set([2]))],[[0,2],[2,4]]);

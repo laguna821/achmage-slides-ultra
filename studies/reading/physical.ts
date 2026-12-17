@@ -72,6 +72,13 @@ export function provedGroups(groups:readonly ReadingGroup[],items:readonly Visib
     for(let at=from;at+need.length<=lines.length;at++){
       if(!need.every((s,j)=>s===lines[at+j]))continue;
       if(group.conditions?.some(i=>!follows(at+i-1,at+i)))continue;
+      // Inline order alone cannot attest a CSS grid. Successive occurrences
+      // must advance down a common track, or start a column to its right.
+      if(!group.sharedClosing&&need.some((_,i)=>{
+        if(!i)return false;
+        const prev=boxes[at+i-1],next=boxes[at+i];
+        return !follows(at+i-1,at+i)&&next.x<prev.right-2;
+      }))continue;
       if(group.sharedClosing){
         const last=at+need.length-1;
         if(boxes.slice(at,last).some(b=>b.bottom>boxes[last].y+2))continue;

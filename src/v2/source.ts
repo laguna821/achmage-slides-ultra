@@ -226,7 +226,9 @@ export async function parseNote(
     tokens[0].tag === "h1" &&
     tokens[1]?.type === "inline" &&
     tokens[1].content.trim().length > 0;
-  if (title && !leadingTitle && !(modern && s.layoutEngine==="semantic" && titleOrigin==="file" && tokens.length))
+  const presentation = modern && s.layoutEngine === "semantic" &&
+    (s.semanticSelection === "combined" || s.semanticSelection === "rules");
+  if (title && !leadingTitle && !(presentation && titleOrigin === "file" && tokens.length))
     groups.push({
       name: title,
       heading: "<h1>" + escape(title) + "</h1>",
