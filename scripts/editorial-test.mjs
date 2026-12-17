@@ -40,11 +40,26 @@ check("a short standalone author paragraph has measured typography without a new
  const picks=treatments([body]).filter(c=>c.shape==="editorial-turn");
  assert.ok(picks.length>=2);
  assert.ok(picks.every(c=>!c.figure&&textOf(c.html)===textOf(body.html)));
- // captureIdentity and surface both use the original paragraph as the edit unit.
- assert.ok(picks.every(c=>/^<p\b[^>]*>[^<]*<\/p>$/u.test(c.html)));
+ // The shipped 5.2.0 lead is a DIV containing a P. Both names are part
+ // of the stored identity and text run map, even when the prose is short.
+ for(const candidate of [body,flow("The <strong>nearest</strong> station.")]){
+   const turns=treatments([candidate]).filter(c=>c.shape==="editorial-turn");
+   assert.ok(turns.length);
+   assert.ok(turns.every(c=>/^<div\b[^>]*><p\b[^>]*>[^]*<\/p><\/div>$/u.test(c.html)));
+   assert.ok(turns.every(c=>textOf(c.html)===textOf(candidate.html)));
+ }
  for(const b of [flow("According to Alex, the river is quiet."),flow("<code>answer</code>"),{...body,restricted:true},{...body,superseded:true}])
    assert.equal(treatments([b]).length,0);
  assert.equal(treatments([body,flow("The trees cast shadows.")]).length,0);
+});
+check("a paragraph with several sentences keeps the passage layout available",()=>{
+ for(const text of ["Light crossed the window. The shadow reached the door.",
+     "물이 먼저 빠졌다. 모래가 천천히 드러났다."]){
+   const group=doc([flow(text)]);
+   assert.equal(api.readingPolicy(group).standalone.has(0),false);
+   assert.ok(!treatments(group.blocks).some(c=>c.shape==="editorial-turn"));
+ }
+ assert.ok(api.readingPolicy(doc([flow("The rope is 1.5 metres long.")])).standalone.has(0));
 });
 check("inline emphasis stays precisely on the authored words and keeps its links",()=>{
  for(const tag of ["strong","mark","em"]){

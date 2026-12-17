@@ -3,6 +3,15 @@ import type {Choice} from "../document/planner";
 import type {SlideIntent} from "./slide-intent";
 import {ask,conclusion,plain,sourceFlags,symmetry,withdrawnGoals} from "./task-tree";
 
+// A single Markdown paragraph can still be a passage. Use the same
+// sentence segmentation as the source collector, before offering a poster.
+const sentenceUnits=new Intl.Segmenter("ko",{granularity:"sentence"});
+function isolatedLine(text:string){
+  if(!text||text.length>172)return false;
+  const units=sentenceUnits.segment(text)[Symbol.iterator]();
+  return !units.next().done&&!!units.next().done;
+}
+
 // A one-page overview is the list itself. Extracting the labels into an
 // introductory page would repeat them and separate each term from its entry.
 export function listOverview(b:Extract<DocumentGroup["blocks"][number],{kind:"list"}>){
@@ -64,7 +73,7 @@ export function editorialScope(g:DocumentGroup,whole:SlideIntent){
     if(b.kind==="flow"&&!sourceFlags(b).fixed&&!b.media?.length&&!b.semantics?.graph?.callout&&
         /^<p>[\s\S]*<\/p>$/iu.test(b.html)&&!/<(?:code|img|math|svg|s|del)\b/iu.test(b.html)){
       const text=plain(b.html);
-      if(text&&text.length<=172&&!/<br\b/iu.test(b.html))standalone.add(i);
+      if(isolatedLine(text)&&!/<br\b/iu.test(b.html))standalone.add(i);
       if(/^<p>\s*<(strong|em|mark)>[^<>]+<\/\1>\s*<\/p>$/iu.test(b.html))marked.add(i);
       else if(/<(?:strong|em|mark)>/iu.test(b.html))inline.add(i);
     }
@@ -164,9 +173,12 @@ export function editorialChoices(scope:Scope,parts:readonly (string|undefined)[]
           return raw.replace(/^<p\b/i,'<p style="font-size:'+Math.round(base*(scale>2?1.34:1))+'px;line-height:1.4;margin-block:.22em"');
         }).join("");
         const shape=single?"editorial-turn":"editorial-proof";
+        // A standalone lead in 5.2.0 was a DIV containing a paragraph.
+        // Its tag and the P ancestor of each text run are editing addresses.
+        // Keep multi-block proofs as separate editable units.
+        const sourceBody=single&&parts.length===1?'<div class="asu-lead">'+body+'</div>':body;
         result.push({start,end,shape,cost:0,benefit:Math.min(138,100+Math.round(scale*(single?7:17))),
-          // Newly styled native paragraphs retain their original edit units.
-          html:neutral||target===-1?body:'<article class="asu-editorial" style="max-width:100%;text-align:'+(single?'center':'start')+';font-size:'+base+'px;line-height:1.38">'+body+'</article>'});
+          html:neutral||target===-1?sourceBody:'<article class="asu-editorial" style="max-width:100%;text-align:'+(single?'center':'start')+';font-size:'+base+'px;line-height:1.38">'+body+'</article>'});
       }
     }
     return result;
