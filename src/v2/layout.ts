@@ -3083,7 +3083,7 @@ export async function paginate(
         // Closing every observed run here would turn a measurement into
         // an artificial break. Stage a still-open tail with its successor.
         const join=observing&&i===observing.end&&held&&!separate.has(i)&&through===i-1
-          ?openTail(observing.sheets!,observedSheets(),firstBlock,selected50.get(i),rollbackFences):undefined;
+          ?openTail(observing.sheets!,observedSheets(),firstBlock,selected50.get(i),rollbackFences,windows.get(i)):undefined;
         if(!join&&observing&&i===observing.end){
           flush(true);
           if(pending){commit(pending);pending=""}

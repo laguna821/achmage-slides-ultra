@@ -17,7 +17,7 @@ import {license,type License} from "../reading/claim";
 import {interpret} from "./claims";
 import {composedComparison} from "../reading/comparisons";
 import {arm,level,marked,outline,smallest,type DocumentGroup,type Projection,type DocumentOutline} from "./ownership";
-import {comparisonFigure,record,namedSeries} from "../../src/v4/compose";
+import {comparisonFigure,record,namedSeries,unitsAgree} from "../../src/v4/compose";
 import {bodyMinimum} from "../../src/v4/typography";
 import {observationRoles,type ResolutionTrace} from "../../src/v6/binding/model";
 import type {Choice} from "./planner";
@@ -50,7 +50,7 @@ export function crosscheckColumn(table:{head:string[];rows:string[][]},measure:s
   if(indices.some(i=>i<0))return;
   const numeric=/^([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)([%‰]|\p{L}+)?$/u;
   const amounts=values.map(v=>numeric.exec(v));
-  if(amounts.some(v=>!v||v[2]!==amounts[0]?.[2]))return;
+  if(amounts.some(v=>!v||v[2]!==amounts[0]?.[2])||!unitsAgree(table,indices,amounts.map(v=>v?.[2])))return;
   const generic=/^(?:rate|percentage|percent|비율|백분율)$/iu.test(measure)&&amounts[0]?.[2]==="%";
   const columns=head.flatMap((h,k)=>k&&indices.every((i,j)=>{
     const cell=numeric.exec(rows[i][k]),v=amounts[j]!;
@@ -58,7 +58,8 @@ export function crosscheckColumn(table:{head:string[];rows:string[][]},measure:s
   })?[k]:[]);
   if(columns.length!==1)return;
   const column=columns[0],title=head[column];
-  if(title!==measure&&!(generic&&/(?:rate|percent(?:age)?|[률율]|%)$/iu.test(title)))return;
+  if(title!==measure&&(head.some(h=>h.toLowerCase()===measure.toLowerCase())||
+      !(generic&&/(?:\brate|\bpercent(?:age)?|[률율]|%)$/iu.test(title))))return;
   return {column,rows:indices};
 }
 
@@ -200,6 +201,7 @@ export async function prepare(groups:DocumentGroup[],raw:string,s:AchmageSetting
     }
   }
   if(!visual)return;
+  const tableCandidates=new Set<ResolutionTrace>();
   for(const t of traces){
     const siblings=t.kind==="list"&&composedComparison(t);
     if(t.status!=="confirmed"||t.kind!=="prose"&&!siblings||!["body","quote"].includes(t.scope)||t.rows.some(r=>!r.field||!r.axis))continue;
@@ -218,11 +220,15 @@ export async function prepare(groups:DocumentGroup[],raw:string,s:AchmageSetting
     if(run.some((b,i)=>b.kind!=="flow"&&!(siblings&&i===run.length-1)||level(b)||b.superseded||b.media?.length||b.clips?.length||marked(b)||b.restricted&&t.scope!=="quote"))continue;
     if(t.scope==="quote"&&(run.length>1||run[0].kind!=="flow"||!run[0].html.startsWith("<blockquote>")||run[0].html.split("</blockquote>").length!==2))continue;
     const proof=license(raw,t,material,certificates);
-    if(!proof.ok){settle(audit.get(t),undefined,proof.reason);continue;}
+    if(!proof.ok){
+      if(proof.reason==="residual-number")tableCandidates.add(t);
+      settle(audit.get(t),undefined,proof.reason);continue;
+    }
     // A shared axis is not sufficient evidence for shared measurements.
     // Keep both originals when a named metric contradicts adjacent rows.
     const adjacent=[a.g.blocks[a.index-1], a.g.blocks[z.index+1]];
     const conflicts=adjacent.some(b=>{
+      // Compare the same named field on both sides of the passage.
       if(b?.kind!=="table"||!b.head.slice(1).some(h=>plain(h).trim()===proof.metric))return false;
       const keys=new Set(b.rows.map(r=>plain(r[0]).trim()));
       if(!proof.labels.every(l=>keys.has(l.trim())))return false;
@@ -233,14 +239,18 @@ export async function prepare(groups:DocumentGroup[],raw:string,s:AchmageSetting
   }
   if(v==="E"&&(s.semanticSelection==="baseline"||s.figureEdits&&Object.keys(s.figureEdits).length)){
     for(const t of traces){
-      if(t.kind!=="prose"||t.scope!=="body"||t.status==="incomplete"||!t.rows.length||
-         t.status!=="confirmed"&&!t.reasons.every(r=>r==="qualified-antecedent"))continue;
+      if(t.kind!=="prose"||t.scope!=="body"||t.status!=="confirmed"||!tableCandidates.has(t))continue;
       const a=locate(groups,t.start),z=locate(groups,t.end-1);
       if(!a||z?.g!==a.g||z.index!==a.index)continue;
       const {g,index}=a,charts=g.structure50!.charts;
       if(charts.some(p=>p.first<=index&&p.last>=index))continue;
       const proof=pairedEvidence(raw,t,g.blocks[index],g.blocks[index+1],bound);
-      if(proof)charts.push({first:index,last:index,reading:t,license:proof,tableBound:true});
+      if(!proof)continue;
+      const before=g.blocks[index-1];
+      if(before?.kind==="table"&&before.head.slice(1).some(h=>plain(h).trim()===proof.metric||plain(h).trim()===t.rows[0].field?.text)&&
+          proof.labels.every(l=>before.rows.some(r=>plain(r[0]).trim()===l.trim()))&&
+          !crosscheckColumn(before,proof.metric,proof.labels,proof.values))continue;
+      charts.push({first:index,last:index,reading:t,license:proof,tableBound:true});
     }
   }
   if(v==="E")attachLedgers(groups,raw,material,traces);
