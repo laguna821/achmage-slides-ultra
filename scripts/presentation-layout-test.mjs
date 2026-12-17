@@ -119,6 +119,18 @@ assert.equal(api.preservesJoin(left,right.verdict,pass("a","b")),true);
 assert.equal(api.preservesJoin(left,right.verdict,pass("b")),false);
 assert.equal(api.preservesJoin(left,right.verdict,{...pass("a","b"),status:"unknown"}),false);
 assert.equal(api.preservesJoin(left,right.verdict,{...pass("a","b"),risk:1}),false);
+// A "keep" edge protects a boundary. It is not another claim whose
+// meaning the slide has to infer. Subdividing the page must not improve it.
+const unknown={status:"unknown",reasons:["unresolved-intent"],risk:11};
+const wholeRun={...choice(0,6,70,"stream"),verdict:unknown};
+const fragment=(i,end)=>({...choice(i,end,1,"stream"),verdict:i===4?unknown:pass()});
+const options=[[wholeRun,fragment(0,2)],[],[fragment(2,4)],[],[fragment(4,6)],[]];
+const keep={measuredOnly:true,compact:true,keep:new Set([1,3])};
+assert.deepEqual(api.readPath(options,[],0,keep),[wholeRun]);
+assert.equal(api.readPath(options,[],0,{...keep,fences:new Set([2])}).length,3);
+const pairA=choice(0,1,1,"pair"),pairB=choice(0,1,3,"matrix");
+assert.equal(api.readPath([[pairA,pairB]],["pair"],0,{documentRhythm:true})[0],pairB);
+assert.equal(api.readPath([[pairA,pairB]],["pair"],0,{measuredOnly:true})[0],pairA);
 const normal=choice(0,1,0,"plain");
 const restored={...normal,shape:"saved",retained:1,cost:200};
 assert.equal(api.readPath([[normal,restored]],[])[0].shape,"saved");

@@ -146,7 +146,7 @@ export function allocate(rows:Choice[][],history:string[],probe:(html:string,sta
     const options=restart&&complete?graph.map((r,i)=>i<restart?[fixed.get(i)].filter((e):e is Edge=>!!e):r):graph;
     const path=readPath(options,complete?history:prior,complete?0:restart,{
       ...(restart&&complete?{resume:{at:restart,prior}}:{}),
-      measuredOnly:review?.measuredOnly,compact:!!review?.measuredOnly||review?.obligations!==undefined&&density!=="sparse",
+      documentRhythm:!review,measuredOnly:review?.measuredOnly,compact:!!review?.measuredOnly||review?.obligations!==undefined&&density!=="sparse",
       keep:review?.keep,obligations:review?.obligations,fences:review?.fences,
       requireReceipt:!!review?.obligations?.length,
       summary:r=>{const row=receipts[restart];if(row){row.route=incomplete||receipts.some(c=>c.unmeasured)?{...r,exact:false}:r;row.states=Math.max(row.states??0,r.states)}}
