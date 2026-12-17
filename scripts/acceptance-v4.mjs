@@ -136,7 +136,7 @@ try {
     const path = title + ".md";
     const named = { title, titleOrigin: "file", sourcePath: path };
     const md = "---\ntags: []\n---\n\n# **유리문**\n\n빛이 닿는 자리\n\n## 둘\n\n긴 문장이 남았다.";
-    const s = { ...defaults, cacheLayouts: false };
+    const s = { ...defaults, semanticSelection:"baseline", cacheLayouts: false };
     const read = async (text, opts = s) =>
       (await parseNote(text, {}, opts, title, path, "file"))[0].name;
     const plans = async (extra) => {
@@ -147,6 +147,8 @@ try {
       name: await read(md),
       setext: await read("첫 표지\n=======\n\n상세"),
       fixed: await read(md, { ...s, typographyMode: "fixed" }),
+      presentation: await Promise.all(["> # 인용","앞말\n\n# 두 번째","#\n\n뒷말"].map(text=>
+        read(text,{...s,semanticSelection:"combined"}))),
       quote: await read("> # 인용"),
       later: await read("앞말\n\n# 두 번째"),
       empty: await read("#\n\n뒷말"),
@@ -162,6 +164,7 @@ try {
   assert.ok(covers.gallery[1][0][1].length > 0);
   assert.equal(covers.gallery[2], false);
   assert.equal(covers.name, "유리문");
+  assert.equal(covers.presentation.includes("file-label"),false);
   assert.equal(covers.setext, "첫 표지");
   assert.equal(covers.fixed, "유리문");
   for (const key of ["quote", "later", "empty", "disabled", "legacy", "explicit"])
@@ -333,7 +336,14 @@ try {
     const frame = document.body.appendChild(document.createElement("iframe"));
     frame.style.cssText =
       "width:1920px;height:1080px;position:absolute;top:0;left:-5000px";
+    const presentationPages = new Map();
     async function analyze(title, md, tweaks = {}) {
+      const current = await inspectPage(title, md, tweaks);
+      const baseline = await inspectPage(title, md, {...tweaks,semanticSelection:"baseline"});
+      presentationPages.set(baseline, current);
+      return baseline;
+    }
+    async function inspectPage(title, md, tweaks) {
       const deck = await compose(
         md,
         {},
@@ -799,6 +809,11 @@ try {
       }),
     };
     frame.remove();
+    for(const [name,baseline] of Object.entries(out)){
+      if(!Array.isArray(baseline.text))continue;
+      const current = presentationPages.get(baseline);
+      if(!current || current.overflow || current.table!==baseline.table || !current.text.join("").trim()) throw Error("Presentation text, table or fit regression at "+name);
+    }
     return out;
   });
   console.log(

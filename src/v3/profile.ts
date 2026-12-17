@@ -271,8 +271,13 @@ export function analyzeTable(
     sourceRoles: DataProfile["sourceRoles"] = [],
     types: Role[] = [],
     candidates: VisualizationSpec[] = [];
+  const headerKeys=head.map(s=>s.replace(/\s/g,"").replace(/[（([].*$/,""));
+  const after=/^(?:변경후|이후|후|after)$/iu;
+  const pairHeaders=head.length===3&&
+    headerKeys.some(h=>/^(?:이전|전|변경전|전년|before|previous)$/iu.test(h))&&
+    headerKeys.some(h=>after.test(h)||tests.value!.test(h));
   for (let i = 0; i < head.length; i++) {
-    const h = head[i].replace(/\s/g, "").replace(/[（([].*$/, "");
+    const h = headerKeys[i];
     const vs = rows.map((r) => numeric(r[i])),
       ok = vs.every((x) => x && x.unit === vs[0]?.unit);
     const u = head[i].match(/[（([]([^\])）]+)[)）\]]$/)?.[1] || "";
@@ -282,7 +287,9 @@ export function analyzeTable(
         ? vs.map((x) => x!.n)
         : [],
     );
-    const sourceRole = (Object.keys(tests) as Role[]).find((k) => tests[k]!.test(h));
+    const sourceRole = pairHeaders&&ok&&after.test(h)?"value":
+      pairHeaders&&ok&&/^previous$/iu.test(h)?"before":
+      (Object.keys(tests) as Role[]).find((k) => tests[k]!.test(h));
     sourceRoles.push(sourceRole);
     let role: Role = override?.[i] ?? sourceRole ?? (numbers[i].length ? "metric" : "label");
     if (!override && /^(관측ID|번호|관리번호)$/i.test(h) && head.length > 2)
@@ -347,7 +354,7 @@ export function analyzeTable(
   const equal = (a: number, b: number) => unit[a] === unit[b];
   const isDate = (i: number) =>
     rows.every((r) => Number.isFinite(dateKey(r[i])));
-  const series = c.label ?? c.group;
+  const series = c.label ?? c.group ?? (c.time!=null?c.region:undefined);
   let observations: SeriesDomain | undefined;
   if (has("from", "to")) {
     const a = c.from!,

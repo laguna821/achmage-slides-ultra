@@ -62,6 +62,7 @@ export function choosePreset(s: AchmageSettings, theme: string, reset = false) {
 export const DEFAULT_SETTINGS: AchmageSettings = {
   settingsVersion: 14,
   layoutEngine: "semantic",
+  semanticSelection: "combined",
   density: "adaptive",
   typographyMode: "auto",
   defaultTheme: "signature",

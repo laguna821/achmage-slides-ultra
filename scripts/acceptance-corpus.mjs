@@ -162,7 +162,7 @@ try {
       "\r\n",
       "\n",
     );
-    for (const density of policies) {
+    for (const density of policies) for (const mode of ["baseline", "combined"]) {
       const rows = truth.filter((t) => t.file === file);
       if (seal) {
         assert.ok(rows.length);
@@ -172,8 +172,8 @@ try {
         }
       }
       const audit = await page.evaluate(
-        async ({ md, density, rows, repeat }) => {
-          const settings = { ...defaults, density, cacheLayouts: false };
+        async ({ md, density, mode, rows, repeat }) => {
+          const settings = { ...defaults, semanticSelection:mode, density, cacheLayouts: false };
           const src = await parseNote(md, {}, settings);
           const clean = (text) => text.replace(/[\s\u00a0\u200b]/gu, "");
           const expected = src.flatMap((g) =>
@@ -607,12 +607,13 @@ try {
         {
           md,
           density,
+          mode,
           rows,
           repeat: process.argv.includes("--repeat") && density === "adaptive",
         },
       );
       const { html, ...record } = audit;
-      const stem = dir + "/" + file.slice(0, -3) + "-" + density;
+      const stem = dir + "/" + file.slice(0, -3) + "-" + density + (mode==="combined"?"-presentation":"");
       writeFileSync(stem + ".html", html);
       writeFileSync(stem + ".json", JSON.stringify(record, null, 2));
       if (record.hashes.length) {
@@ -628,6 +629,7 @@ try {
         set,
         file,
         density,
+        mode,
         n: record.count,
         origins: record.origins,
         ms: record.ms,
@@ -671,11 +673,14 @@ try {
     ),
     "preservation or counterexample failure",
   );
-  for (const mode of policies) {
-    const group = all.filter((r) => r.density === mode);
+  for (const mode of policies) for (const composition of ["baseline","combined"]) {
+    const group = all.filter((r) => r.density === mode && r.mode === composition);
+    assert.ok(group.length);
     const sum = (k) => group.reduce((s, r) => s + r[k], 0);
     assert.ok(sum("found") >= 0.85 * sum("positives"), "relation recall");
-    if (mode === "dense")
+    // Only Document automatically draws the inferred paragraph charts
+    // in this corpus. Both paths must preserve every row and source witness.
+    if (mode === "dense" && composition === "baseline")
       assert.ok(sum("paired") >= 0.8 * sum("pairs"), "physical pair coverage");
   }
 } finally {

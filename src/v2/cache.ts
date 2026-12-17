@@ -1,4 +1,9 @@
 
+import {makeElement} from "./dom";
+import {taskObligations} from "../../studies/reading/task-tree";
+import {slideIntent} from "../../studies/reading/slide-intent";
+import {attachBundle} from "../v4/liveFonts";
+import type {design} from "./presets";
 import { sceneArt } from "../settingsDefaults";
 import {clearMedia, filesFor, revision} from "../v4/media";
 import {forgetWords} from "../v4/graph";
@@ -18,14 +23,39 @@ function styleEngineVersion(): string {
   const runtime = window as Window & { process?: { versions?: { chrome?: string } } };
   return runtime.process?.versions?.chrome ?? (runtime.process ? "desktop" : "browser");
 }
+async function fontMetrics(host:Document,d:ReturnType<typeof design>){
+  const plane=makeElement(host,"iframe");
+  plane.className="achmage-measure-plane";
+  plane.setAttribute("aria-hidden","true");host.body.appendChild(plane);
+  try{
+    const doc=plane.contentDocument!;
+    if(!attachBundle(host,doc)){
+      const css=doc.createElement("style");
+      css.textContent=d.css.slice(0,d.faceLength);
+      doc.head.appendChild(css);
+    }
+    const probe=doc.createElement("canvas").getContext("2d")!;
+    const samples=["한글 읽기 폭과 의미","AVi MW09.82% +−", "依存 관계"];
+    const fonts=["400 28px "+d.font,"760 40px "+d.font,'24px "JetBrains Mono"'];
+    const loaded=await Promise.all(fonts.map(f=>doc.fonts.load(f,samples.join(""))));
+    await doc.fonts.ready;
+    return fonts.map((f,i)=>{
+      probe.font=f;
+      return [f,loaded[i].map(face=>[face.family,face.weight,face.status]),...samples.map(text=>{
+        const m=probe.measureText(text);
+        return [m.width,m.actualBoundingBoxAscent,m.actualBoundingBoxDescent];
+      })];
+    });
+  }finally{plane.remove()}
+}
 const SCHEMA = {
   parser: 14,
   document: 2,
   lex: LEX_VERSION,
-  relations: 28,
-  reading: 7,
+  relations: 30,
+  reading: 12,
   representation: 7,
-  measurement: 51,
+  measurement: 53,
   grammar: 42,
   typography: 8,
   atlas: 6,
@@ -149,6 +179,7 @@ export class LayoutCache {
     settings: AchmageSettings,
     assets: Record<string, string>,
     opts: SlideRendererRenderOptions,
+    host:Document, designSpec:ReturnType<typeof design>, staticOutput=false,
   ) {
     if (
       !opts.sourcePath ||
@@ -196,7 +227,7 @@ export class LayoutCache {
       );
       this.engine = await digest(
         JSON.stringify([
-          SCHEMA,"reading-52-guarded-reserve-10",
+          SCHEMA,settings.semanticSelection && settings.semanticSelection!=="baseline" ? ["reading-contract-52-pages-1",settings.semanticSelection,staticOutput,await fontMetrics(host,designSpec),bodyWashOpacity,sceneOpacity,sceneLevels,tier3WashOpacity,tier3BgOverrides,assets] : "reading-52-guarded-reserve-10",
           styleEngineVersion(),
           style,
           sceneArt(settings,assets).artStyle,
@@ -211,10 +242,19 @@ export class LayoutCache {
       if (
         value?.engine !== this.engine ||
         !Array.isArray(value.pages) ||
+        (settings.layoutEngine!=="blocks"&&settings.layoutEngine!=="v2"&&
+          (settings.semanticSelection==="combined"||settings.semanticSelection==="rules")&&
+          value.pages.some(p=>p.slideReview?.phase!=="final"||p.slideReview.policy!==3)) ||
         !Array.isArray(value.entries) ||
         !Array.isArray(value.parts)
       )
         return;
+      // A saved diagram can reappear on a section that previously emitted
+      // no entry. There is no section-level revision to compare for that key.
+      if(value.patch!==this.patch&&Object.keys(this.patches).length){
+        const known=new Set(value.entries.map(entry=>entry.key));
+        if(Object.keys(this.patches).some(key=>!known.has(key)))return;
+      }
       this.old = value;
       if (value.source === this.source && value.patch === this.patch) {
         if (!Array.isArray(value.resources)) return;
@@ -266,7 +306,10 @@ export class LayoutCache {
               g.semantic?.duplicate,
               g.semantic?.provisional,
               refs[i],
-              g.document?.dependencies,(g as import("../../studies/document/ownership").DocumentGroup).structure50,(g as import("../../studies/section/ownership").Indexed).sectionIndex,
+              g.document?.dependencies,
+              // Per-section occurrences, after upstream and downstream role
+              // resolution. Equal character counts do not imply equal scope.
+              (g as import("../../studies/document/ownership").DocumentGroup).structure50 ? taskObligations(g) : undefined,(g as import("../../studies/document/ownership").DocumentGroup).structure50,(g as import("../../studies/section/ownership").Indexed).sectionIndex,
               g.blocks.map(({ node, semantics, ...b }) => [
                 node?.source.hash,
                 // Proof offsets are absolute. The section's decision depends
@@ -301,11 +344,11 @@ export class LayoutCache {
     if (prev < 0 || (prev !== group && old.parts.lastIndexOf(part) !== prev))
       return false;
     const prior = old.pages.filter((p) => p.group === prev);
-    const history=(xs:Page[])=>JSON.stringify(xs.slice(-3).map(p=>[p.plan?.decision.grammar,p.direction52]));
+    const history=(xs:Page[])=>JSON.stringify(xs.slice(-3).map(p=>[p.plan?.decision.grammar,p.direction52,p.slideReview?.key,p.slideReview?.slices]));
     // Only a measured section candidate competes on the previous three
     // slide shapes. Plain native blocks have no such dependency. Their
     // own geometry and edit guards are evaluated below.
-    const contextual = prior[0]?.allocation52?.some(entry => entry?.probes > 0)
+    const contextual = prior[0]?.allocation52?.some(entry => entry?.probes > 0 || (entry?.nativeTrials??0)>0)
       || prior.some(p => p.html.includes('class="doc-board '));
     if (contextual && history(old.pages.slice(0,old.pages.indexOf(prior[0])))!==history(pages))return false;
     if (prev !== group && prior.some((p) => !p.plan || p.plan.locked))
@@ -329,6 +372,7 @@ export class LayoutCache {
     )
       return false;
     const current = this.groups[group];
+    if(prior.some(p=>p.slideReview&&slideIntent(current,p.slideReview.first,p.slideReview.end,p.slideReview.slices).key!==p.slideReview.key))return false;
     const heading = current.headingSource;
     const ranges = new Map(
       current.semantic?.nodes.map((n) => [n.id, n.source]),

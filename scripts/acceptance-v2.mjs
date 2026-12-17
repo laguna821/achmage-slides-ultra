@@ -579,7 +579,8 @@ try {
     "Heading adjacency, table breaks and source note, balanced list, transcript, full frame audit OK",
   );
   for (const baseFontSize of [16, 28, 40]) {
-    const n = await render(essay, { baseFontSize, defaultTheme: "hallym" });
+    const legacyEssay = { semanticSelection: "baseline", baseFontSize, defaultTheme: "hallym" };
+    const n = await render(essay, legacyEssay);
     assert.ok(n >= 4);
     const actual = await inspect(() =>
       Array.from(
@@ -593,7 +594,7 @@ try {
       1,
     );
     const copy = await page.evaluate(() => art.frames.map((f) => f.svg));
-    await render(essay, { baseFontSize, defaultTheme: "hallym" });
+    await render(essay, legacyEssay);
     assert.deepEqual(
       await page.evaluate(() => art.frames.map((f) => f.svg)),
       copy,
@@ -603,6 +604,15 @@ try {
       await page.screenshot({ path: "build/v2/essay.png" });
     }
   }
+  // Presentation mode may pack the same essay into fewer pages. Compare
+  // every visible occurrence without assuming a minimum page count.
+  for(const baseFontSize of [16,28,40]){
+    await render(essay,{layoutEngine:"semantic",semanticSelection:"combined",baseFontSize,defaultTheme:"hallym"},"");
+    const actual=await inspect(()=>Array.from(document.querySelectorAll(".area"),a=>a.textContent).join(""));
+    const letters=s=>s.normalize("NFC").replace(/\s+/gu,"");
+    assert.equal(letters(actual),letters(prose.join("").replaceAll("**","")));
+    assert.equal(await inspect(()=>document.querySelectorAll(".area strong").length),1);
+  }
   const examples = [
     "접수한 뒤 검토하고, 승인되면 게시한다.",
     "2020년 개관, 2022년 자료실 이전, 2025년 재개관.",
@@ -610,7 +620,14 @@ try {
     "구성비는 도보 40%, 자전거 35%, 버스 25%이다.",
   ];
   const atlas = examples.join("\n\n");
-  await render(atlas, { defaultTheme: "spectrum" }, "네 가지 도식", true);
+  // The same paragraphs stay as prose in the new default. The saved
+  // document setting still supports these four automatic diagrams.
+  await render(atlas, {defaultTheme: "spectrum"}, "네 가지 도식", true);
+  const presentationCopy = await inspect(() => Array.from(document.querySelectorAll(".area"), a=>a.textContent).join(""));
+  for(const line of examples) assert.equal(presentationCopy.split(line).length,2);
+  assert.equal(await inspect(()=>document.querySelectorAll("[data-auto]").length),0);
+  const documentLayout = {semanticSelection: "baseline"};
+  await render(atlas, { ...documentLayout, defaultTheme: "spectrum" }, "네 가지 도식", true);
   const families = await inspect(() =>
     Array.from(document.querySelectorAll("[data-auto]"), (e) => e.dataset.auto),
   );
@@ -661,7 +678,7 @@ try {
       ),
     response,
   );
-  const changes = { figureEdits: { "demo.md": { [response.key]: patch } } };
+  const changes = { ...documentLayout, figureEdits: { "demo.md": { [response.key]: patch } } };
   await render(atlas, changes);
   assert.ok(
     await inspect(
@@ -683,7 +700,7 @@ try {
   );
   await render(
     atlas,
-    { figureEdits: { "demo.md": { [response.key]: { hidden: true } } } },
+    { ...documentLayout, figureEdits: { "demo.md": { [response.key]: { hidden: true } } } },
     "네 가지 도식",
     true,
   );
@@ -706,7 +723,7 @@ try {
       }
     }),
   );
-  await render(atlas, {});
+  await render(atlas, documentLayout);
   assert.ok(
     await inspect(() =>
       document.querySelector(".diagram").textContent.includes("접수"),
@@ -1298,7 +1315,7 @@ try {
             const deck = await compose(
               text,
               vault,
-              { ...defaults, ...change },
+              { ...defaults, semanticSelection: "baseline", ...change },
               {},
               { host: document, sourcePath: "cache.md", title: "cache" },
             );
@@ -1325,7 +1342,12 @@ try {
           });
           const cleared = await run(revised, { baseFontSize: 38 });
           const restored = await run(revised, { baseFontSize: 38 });
+          const pres = { semanticSelection: "combined" };
+          const firstRead = await run(md,pres);
+          const repeatRead = await run(md,{...pres,autoHideControls:false});
+          const recolor = await run(md,{...pres,sceneOpacity:0.35,tier3WashOpacity:0.55});
           return {
+            firstRead, repeatRead, recolor,
             base,
             display,
             partial,
@@ -1350,6 +1372,10 @@ try {
     assert.equal(warm.base.storage, "hit");
     assert.equal(warm.base.parsed, false);
     assert.equal(warm.display.measured, 0);
+    assert.equal(warm.firstRead.measured, 4);
+    assert.equal(warm.repeatRead.storage, "hit");
+    assert.equal(warm.repeatRead.measured, 0);
+    assert.equal(warm.recolor.measured, 4);
     assert.equal(warm.partial.measured, 1);
     assert.equal(warm.partial.reused, 3);
     assert.equal(warm.resized.measured, 4);

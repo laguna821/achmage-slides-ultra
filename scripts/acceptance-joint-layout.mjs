@@ -14,7 +14,15 @@ await withRenderer(async page=>{
     const suffix="The open shelves are dry and remain under observation.";
     const plans=[];
     for(const n of [1,1,120]){
-      const d=await render([prefix,source,suffix.repeat(n)].join("\n\n"),{},{},{density:"dense"});
+      const input=[prefix,source,suffix.repeat(n)].join("\n\n");
+      const d=await render(input,{},{},{density:"dense",semanticSelection:"baseline"});
+      const presentation=await render(input,{},{},{density:"dense"});
+      const html=presentation.preview.pages.map(p=>p.html).join("");
+      const doc=new DOMParser().parseFromString(html,"text/html");
+      const text=doc.body.textContent.replace(/\s+/gu,"");
+      if(!text.includes(prefix.replace(/\s+/gu,""))||
+         text.split("underobservation.").length!==n+1||doc.querySelectorAll("tbody tr").length!==2)
+         throw Error("Presentation lost source evidence");
       const plan=d.plans.find(x=>x.resolved?.composition);
       const proof=plan?.resolved.composition;
       plans.push({pages:d.plans.length,probes:proof?.probes,chosen:proof?.to,

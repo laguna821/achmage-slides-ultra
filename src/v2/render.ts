@@ -52,6 +52,7 @@ interface RenderOptions extends SlideRendererRenderOptions {
   onFirstSection?: (state: PlayerState) => void | Promise<void>;
 }
 interface MeasuredDeck extends RenderedDeck {
+  slideReviews?:Page["slideReview"][];
   preview?: PlayerState;
 }
 
@@ -64,6 +65,8 @@ export async function compose(
 ): Promise<MeasuredDeck> {
   const host = options.host ?? activeDocument;
   const s = { ...settings, headingDivider: [...settings.headingDivider] };
+  if(s.layoutEngine!=="v2"&&s.layoutEngine!=="blocks"&&
+    (s.semanticSelection==="combined"||s.semanticSelection==="rules"))s.externalImages=false;
   const d = design(s, assets);
   const path = options.sourcePath ?? "";
   const prefs = s.groupPreferences?.[path] ?? {};
@@ -75,7 +78,7 @@ export async function compose(
   Object.assign(s,{__doc50:variant(s)});
   const snapshot=options.resolvedDocument;
   const isolated=!!(snapshot||options.onResolved);
-  const parseKey=isolated?JSON.stringify([(s as {__section51?:boolean}).__section51,(s as {__cues51?:boolean}).__cues51,variant(s),meaningArm(s),controlReading(s),s.layoutEngine,s.headingDivider,
+  const parseKey=isolated?JSON.stringify([(s as {__section51?:boolean}).__section51,(s as {__cues51?:boolean}).__cues51,variant(s),meaningArm(s),controlReading(s),s.layoutEngine,s.semanticSelection,s.headingDivider,
     s.externalImages!==false,path,options.title,options.titleOrigin]):"";
   if(snapshot&&!snapshot.matches(markdown,vault,parseKey))throw Error("Incompatible source snapshot");
   if (s.layoutEngine !== "v2") d.css += semanticCss + atlasCss;
@@ -100,7 +103,7 @@ export async function compose(
   const frame = Math.max(0, options.restoreFrame ?? 0);
   let sectionCount = 0;
   const cache = new LayoutCache();
-  const hit = isolated ? undefined : await cache.lookup(markdown, vault, s, assets, options);
+  const hit = isolated ? undefined : await cache.lookup(markdown, vault, s, assets, options, host, d, !!options.captureVideoArtifact);
   const assetsUsed: MediaAsset[] = [];
   let media = hit?.media;
   if (media) media.local.cached = media.local.loaded;
@@ -204,6 +207,7 @@ export async function compose(
           }
         : undefined,
       remaining ? async()=>{await remaining;await cache.prepare(groups);} : undefined,
+      !!options.captureVideoArtifact,
     );
     // Partial-cache pages already have hashes. Hash fresh pages concurrently,
     // then resolve duplicate keys strictly in document order.
@@ -412,6 +416,7 @@ export async function compose(
     editorEntries: entries,
     pageKeys: base.map((p) => p.key),
     plans: pages.map((p) => p.plan),
+    ...(pages.some(p=>p.slideReview)?{slideReviews:pages.map(p=>p.slideReview)}:{}),
     heldKeys,
     layoutStats: cache.stats,
     html: live ? "" : player(state, group, frame),

@@ -65,6 +65,15 @@ type Condition = {
   probe?: (end: number) => { start: number; end: number; fit: boolean; height: number } | undefined;
 };
 
+// A unit column is an explicit assertion even when the numeric cell has
+// no suffix. Missing or conflicting declarations block a cross-source join.
+export function unitsAgree(t: {head:string[]; rows:string[][]}, rows:number[], units:(string|undefined)[]) {
+  const columns=t.head.flatMap((h,i)=>/^(?:units?|unit of measure(?:ment)?|단위|측정\s*단위)$/iu.test(plain(h).trim())?[i]:[]);
+  if(!columns.length)return true;
+  if(columns.length!==1||units.length!==rows.length)return false;
+  return rows.every((row,i)=>!!units[i]&&plain(t.rows[row]?.[columns[0]]??"").trim()===units[i]);
+}
+
 // A row label or a pair of numbers alone is not an axis. Use the name
 // already present in the source only if all observations identify a unique
 // series. Empty units in a table borrow the literal unit in the sentence.
@@ -87,6 +96,7 @@ export function namedSeries(t: Table | undefined, mark: Pick<Mark, "spec">) {
     /^([+-]?\d+(?:\.\d+)?)([^\d\s]*)$/u.exec(
       key(v).replace(/(?<=\d),(?=\d{3}(?:,|\D|$))/g, ""),
     );
+  if(!unitsAgree(t,rows,values.map(v=>number(v)?.[2])))return;
   const subject = mark.spec.measure;
   if (!subject) return;
   const matches = t.head.slice(1).filter((raw, j) => {

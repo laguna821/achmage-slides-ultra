@@ -178,6 +178,7 @@ try {
     };
     const settings = {
       ...DEFAULT_SETTINGS,
+      semanticSelection: "baseline",
       typographyMode: "auto",
       motion: "reduce",
     };
@@ -189,7 +190,8 @@ try {
       const first = opts.onFirstSection;
       const result = await measured(md, vault, {
         ...opts,
-        ...(state.coverless && { title: "" }),
+        // This scenario edits three sections following a deliberately authored cover.
+        ...(state.coverless ? {title:""} : {title:state.file.basename,titleOrigin:"explicit"}),
         ...(first && {
           onFirstSection(snapshot) {
             call.first = snapshot.pages.length;
@@ -311,7 +313,6 @@ try {
   assert.equal(await page.evaluate(() => state.calls[0].paintBlocksLayout), false,
     "preview mounting may not block unrelated sections");
   assert.equal(await page.evaluate(() => {
-    state.unregister();
     return doc().defaultView.firstFace;
   }), true, "player measured its stage before the registered font was attached");
   assert.ok(
@@ -390,14 +391,16 @@ try {
     window.originalDoc = doc();
     window.originalSheets = sheets();
     state.start = performance.now();
-    for (const word of ["두", "두 번", "두 번째"])
+    // Keep the section offsets stable for the reuse assertion. A separate
+    // shifted-source comparison below verifies stale span rejection.
+    for (const word of ["두", "두 번", "둘째"])
       fire(state.initial.replace("첫째", word));
     state.events.modify({ path: "무관.md" });
     return { status: statusText(), disabled: view.exportMp4Button.disabled };
   });
   assert.match(pending.status, /갱신|계산|준비/);
   assert.equal(pending.disabled, true);
-  await wait(() => ready() && sheets()[1].textContent.includes("두 번째"));
+  await wait(() => ready() && sheets()[1].textContent.includes("둘째"));
   const edit = await page.evaluate(() => ({
     count: state.calls.length,
     reused: state.calls.at(-1).stats.reused,
@@ -422,6 +425,29 @@ try {
     "unsaved editor snapshots must not be exported",
   );
   assert.match(edit.current, /재사용할 문장/);
+  // The registered faces are part of the cache key. Reuse must be tested
+  // under the same font environment as the first render.
+  const shifted=await page.evaluate(async()=>{
+    const s={...DEFAULT_SETTINGS,cacheLayouts:true,typographyMode:"auto"};
+    // An explicit cover is an unchanged prefix. The first edited section
+    // otherwise starts the document and all three sections depend on it.
+    const opts={sourcePath:"shifted.md",title:"Context",titleOrigin:"explicit",editable:true,livePreview:true};
+    const text=state.initial.replace("첫째","두 번째");
+    const equal=state.initial.replace("첫째","둘째");
+    await compose(state.initial,vault,s,{},opts);
+    const equalChanged=await compose(equal,vault,s,{},opts);
+    const equalFresh=await compose(equal,vault,{...s,cacheLayouts:false},{},opts);
+    const changed=await compose(text,vault,s,{},opts);
+    const fresh=await compose(text,vault,{...s,cacheLayouts:false},{},opts);
+    const snapshot=d=>JSON.stringify(d.preview.pages.map(p=>[p.html,p.slideReview?.key,p.plan?.resolved?.spans]));
+    return {same:snapshot(changed)===snapshot(fresh),reused:changed.layoutStats.reused,
+      equal:snapshot(equalChanged)===snapshot(equalFresh),context:equalChanged.layoutStats.reused};
+  });
+  assert.ok(shifted.equal,"equal source lengths do not prove equal section context");
+  assert.equal(shifted.context,1,"recheck affected presentation contexts but reuse the intact cover");
+  assert.ok(shifted.same,"a shifted source must match a clean composition");
+  console.log("shifted source",shifted);
+  await page.evaluate(() => state.unregister());
   await page.evaluate(() => save(state.editor));
   await wait(() => ready() && !view.exportMp4Button.disabled);
   assert.equal(
@@ -918,7 +944,9 @@ try {
       },
     });
     try {
-      await compose(md, vault, { ...DEFAULT_SETTINGS, typographyMode: "auto" }, {});
+      // This probe instruments legacy .v4-board nodes. Document mode no
+      // longer turns an unapproved prose passage into a chart for this test.
+      await compose(md, vault, { ...DEFAULT_SETTINGS, layoutEngine:"blocks", typographyMode: "auto" }, {});
       return stats;
     } finally {
       Object.defineProperty(proto, "contentDocument", content);

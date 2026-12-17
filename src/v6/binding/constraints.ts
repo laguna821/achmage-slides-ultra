@@ -4,7 +4,7 @@ export type Match={state:"unique";mapping:number[]}|{state:"none"|"multiple"|"li
 /** A value occurrence, not its numeric magnitude, is consumed exactly once.
  * Shared fields are outside this bijection. One surviving edge is insufficient
  * if some other row cannot be assigned. */
-export function matchDistinct(input:readonly number[][],budget=4096,ordered=false):Match{
+export function matchDistinct(input:readonly number[][],budget=4096,ordered=false,account?:(states:number,solutions:number)=>void):Match{
   if(input.length>512||input.some(row=>row.length>512))return {state:"limit"};
   if(!input.length||input.some(row=>row.length===0))return {state:"none"};
   const domains=input.map(xs=>[...new Set(xs)].sort((a,b)=>a-b));
@@ -34,9 +34,10 @@ export function matchDistinct(input:readonly number[][],budget=4096,ordered=fals
     for(const [i,options] of live.entries())domains[i]=options.map(Number);
   }
   const reserved=new Set<number>(),path=Array<number>(domains.length).fill(-1);
-  let solution:number[]|undefined,exhausted=false,multiple=false;
+  let solution:number[]|undefined,exhausted=false,multiple=false,states=0;
   function search(depth:number){
     if(--budget<0){exhausted=true;return}
+    states++;
     if(depth===domains.length){
       if(solution)multiple=true;
       else solution=path.slice();
@@ -57,6 +58,7 @@ export function matchDistinct(input:readonly number[][],budget=4096,ordered=fals
     }
   }
   search(0);
+  account?.(states,multiple?2:solution?1:0);
   if(exhausted)return {state:"limit"};
   if(multiple)return {state:"multiple"};
   return solution?{state:"unique",mapping:solution}:{state:"none"};
@@ -64,19 +66,24 @@ export function matchDistinct(input:readonly number[][],budget=4096,ordered=fals
 
 /** Monotone alignment of a fragment to its complete parallel clause.
  * Count only up to two. A tie must remain unresolved. */
-export function alignRoles(full:string[],fragment:string[]):number[]|undefined{
+export function alignRoleSolutions(full:readonly string[],fragment:readonly string[],budget=4096):Match{
   const n=full.length,m=fragment.length;
-  if(n>64||m>n)return;
+  if(m>n)return {state:"none"};
+  if(n>64||n*Math.max(1,m)>budget)return {state:"limit"};
   const dp=Array.from({length:n+1},()=>new Uint8Array(m+1));
   dp[0][0]=1;
   for(let i=1;i<=n;i++)for(let j=0;j<=m;j++){
     const match=j>0&&full[i-1]===fragment[j-1];
     dp[i][j]=Math.min(2,dp[i-1][j]+(match?dp[i-1][j-1]:0));
   }
-  if(dp[n][m]!==1)return;
+  if(dp[n][m]!==1)return {state:dp[n][m]?"multiple":"none"};
   const path:number[]=[];
   for(let i=n,j=m;j>0&&i>0;i--){
     if(dp[i-1][j]===0){path.unshift(i-1);j--}
   }
-  return path;
+  return {state:"unique",mapping:path};
+}
+export function alignRoles(full:string[],fragment:string[]):number[]|undefined{
+  const result=alignRoleSolutions(full,fragment);
+  return result.state==="unique"?result.mapping:undefined;
 }

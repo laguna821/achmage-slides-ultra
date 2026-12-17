@@ -1,5 +1,9 @@
 # Achmage Slides Ultra 1920
 
+> **Development branch · P-059.** The 6.0 development engine tracks source spans, checks which observations can legitimately share a field or unit, and measures whether a page keeps one decision with its supporting evidence. It runs locally. Independent evaluation still finds missed comparisons, incorrect grouping and unresolved reading order. The preview remains under review. The installation instructions below apply to 5.1.0. See the [execution record](docs/execution/E-059.md).
+
+> **개발 브랜치 안내**　P-059는 수치와 지표의 원문 위치, 여러 근거가 하나의 판단을 이루는 범위, 실제 화면에서 보이는 귀속을 따로 검증합니다. 혼합형과 고밀도형에서는 같은 판단의 조건과 근거가 읽히는 한 장을 우선합니다. 수동 편집과 저밀도 설정을 보존합니다. 새 원고에서는 비교를 놓치거나 독립 결정을 한 장에 잘못 묶는 문제가 남았습니다. [검증 결과와 남은 문제](docs/execution/E-059.md)를 확인하세요. 아래 설치 안내는 5.1.0 공개판용입니다.
+
 **5.1.0** · [Install or update](#install-or-update) · [Release notes · 한국어 안내](docs/release/5.1.0.md) · [Document composition](studies/section) · [Chart selection](src/v3/panels.ts) · [Research](docs/research/REGISTER.md)
 
 **Document · 5.1** measures related sections together and checks chart values against their source. Choose **Blocks · 5.0** under **Composition scope** for earlier decks. Check the recovery list after updating if you saved manual edits.

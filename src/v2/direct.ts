@@ -1,3 +1,4 @@
+import { editedReview } from "../../studies/reading/review";
 import { makeElement } from "./dom";
 import { measureOccupancy } from "../v4/measurement";
 import type { Page } from "./layout";
@@ -772,7 +773,11 @@ export async function adjusted(
       const plan = p.plan?.resolved && area
         ? { ...p.plan, resolved: { ...p.plan.resolved, occupancy: measureOccupancy(area) } }
         : p.plan;
-      output[i] = { ...p, plan, html: el.outerHTML };
+      output[i] = { ...p, plan, html: el.outerHTML, ...(p.slideReview?{
+        slideReview:editedReview(p.slideReview,area),
+        selectionTrace:p.selectionTrace?.map(t=>({...t,recipe:undefined,recipeCheck:undefined,focus:undefined,
+          path:t.path?{...t.path,shown:0,chosen:0,stage:"commit" as const}:undefined,verified:"pending" as const})),
+      }:{}) };
     }
   } finally {
     frame.remove();

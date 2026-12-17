@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 
-export async function compile(src) {
+export async function compile(src, counters = false) {
   const bundle = await build({
     stdin: {
       resolveDir: src,
@@ -23,6 +23,26 @@ export async function compile(src) {
       {
         name: "offline-host",
         setup(ctx) {
+          // Test-only counters. Neither Markdown nor raw page objects cross the
+          // observer boundary. Keep production builds and the other suites intact.
+          if (counters) ctx.onLoad({filter:/[\\/]v2[\\/]layout\.ts$/},({path})=>{
+            const source=readFileSync(path,"utf8");
+            const marker=/const recoveryGaps=[^;]+;/;
+            if (!marker.test(source)||!source.includes("const forced=")) return;
+            return {loader:"ts",contents:source.replace(marker,m=>m+
+              "if(ledger52[0])ledger52[0].__fences=[...forced];")};
+          });
+          if (counters) ctx.onLoad({filter:/[\\/]v2[\\/]render\.ts$/},({path})=>{
+            const source=readFileSync(path,"utf8"), marker=/slideCount:\s*pages\.length,/;
+            if (!marker.test(source)) return;
+            return {loader:"ts",contents:source.replace(marker,match=>match+`
+              __cost: pages.flatMap(p=>p.allocation52??[]).filter(Boolean).map(a=>[
+                a.generated??0,a.shortlist??0,a.probes??0,a.final??0,a.carry??0,
+                a.states??0,a.nativeTrials??0,a.resumes??0,a.unmeasured??0]),
+              __body: pages.map(p=>Number(p.kind==="body")),
+              __boundaries: pages.map(p=>p.allocation52?.[0]?.__fences),
+            `)};
+          });
           ctx.onResolve({ filter: /^(node:crypto|obsidian)$/ }, ({ path }) => ({
             path,
             namespace: "stub",
@@ -163,6 +183,7 @@ export async function observe({
   repeat = 1,
   deep = false,
   compare = false,
+  compareWindows = false,
 }) {
   const {
     compose,
@@ -1326,9 +1347,47 @@ export async function observe({
         variantDiff += Number(baseline !== factsOf(changed));
       }
     }
+    // Only ordinal block bounds and pass bits are compared, in volatile RAM
+    // for the same sample position. Never publish them with aggregate output.
+    const costs=deck.__cost??[];
+    const sum=k=>costs.reduce((n,a)=>n+a[k],0);
+    const max=k=>costs.reduce((n,a)=>Math.max(n,a[k]),0);
+    if(compareWindows){
+      const boundaries=new Map();
+      for(const [i,list] of (deck.__boundaries??[]).entries()){
+        if(Array.isArray(list))boundaries.set(frames[i]?.group,list);
+      }
+      window.__intervals=frames.flatMap((frame,i)=>{
+        const r=deck.slideReviews?.[i],cuts=boundaries.get(frame.group);
+        if(!r||!deck.__body?.[i]||![frame.group,r.first,r.end].every(Number.isSafeInteger))return [];
+        const safe=cuts!==undefined&&!r.slices?.length&&r.phase==="final"&&
+          !["protected","violation"].includes(r.status)&&!r.reasons?.includes("independent-purposes");
+        const proved=safe&&r.status==="pass"&&r.answerCount===1&&["decision","claim","question"].includes(r.purpose);
+        return [[frame.group,r.first,r.end,Number(proved),Number(safe),...(cuts??[]).filter(v=>v>=r.first&&v<r.end)]];
+      });
+    }
+    const countReview=(status,re)=>deck.slideReviews?.filter(x=>x?.status===status&&x.reasons.some(r=>re.test(r))).length??0;
     return {
       decks: 1,
+      thinBody:frames.filter((x,i)=>x.thin&&deck.__body?.[i]).length,
+      bodyPages:deck.__body?.filter(Boolean).length??0,
+      generated:sum(0),shortlist:sum(1),probes:sum(2),rechecked:sum(3),carry:sum(4),
+      maxStates:max(5),maxProbes:max(2),maxRetained:max(1),nativeTrials:sum(6),resumes:sum(7),unmeasured:sum(8),
+      budgetOverruns:costs.filter(a=>a[1]>64||a[2]+a[6]>8).length,
+      reviewConflict:countReview("violation",/^(?:conflicting-purposes)/),
+      reviewMissing:countReview("violation",/^(?:evidence-missing|peer-missing)/),
+      reviewOwnership:countReview("violation",/^(?:evidence-misbound|qualifier-misbound)/),
+      reviewCondition:countReview("violation",/^(?:qualifier-missing|qualifier-unreadable)/),
+      reviewHierarchy:countReview("violation",/^(?:unequal-peers|competing-focus|hierarchy-|scope-expanded|scope-narrowed)/),
+      reviewChart:countReview("violation",/^(?:recipe:|veto:|wrong-window|wrong-focus|missing-focus)/),
+      reviewUnknownTask:countReview("unknown",/^(?:unresolved-intent)/),
+      reviewUnknownMain:countReview("unknown",/^(?:primary-unobserved)/),
       pages: frames.length,
+      reviewPass:deck.slideReviews?.filter(x=>x?.status==="pass").length??0,
+      reviewProtected:deck.slideReviews?.filter(x=>x?.status==="protected").length??0,
+      reviewUnknown:deck.slideReviews?.filter(x=>x?.status==="unknown").length??0,
+      reviewViolation:deck.slideReviews?.filter(x=>x?.status==="violation").length??0,
+      repeatedGrammar:deck.plans.filter((p,i)=>i&&p?.decision?.grammar&&p.decision.grammar===deck.plans[i-1]?.decision?.grammar).length,
       pairs,thinPairs,pairContinuations,packed,packedCells,
       origins: source.size,
       lost,

@@ -347,7 +347,11 @@ export function motionEngine() {
                 h + 4,
               ]);
               d.effects.push(el.getAttribute("data-ve") ?? "");
-              d.nodeTimes.push(round((0.62 * j) / Math.max(1, seq.length - 1)));
+              const at=Number(el.dataset.traceTime);
+              const paired=e.dataset.variant==="before-after-two-up";
+              const step=paired?Number(el.dataset.vi):j;
+              const fraction=Number.isFinite(at)?at:step/Math.max(1,(paired?seq.length/2:seq.length)-1);
+              d.nodeTimes.push(round(.62*fraction));
             }
           }
           add(e, "diagram", intro, 1000, r, { diagram: d });
@@ -849,6 +853,71 @@ export function stageMotion(
     dispose();
     dispose = () => {};
   }
+  // Keep the immutable sheet as the final frame. The HTML player owns only its
+  // temporary animations. Canvas/video continue to sample the same settled SVG.
+  win.addEventListener("beforeprint",stop);
+  function enterDiagram(host:HTMLElement, delay:number, duration:number, owned:Animation[]){
+    const svg=host.querySelector("svg");
+    if(!svg||!svg.animate)return false;
+    const type=host.dataset.variant??host.dataset.viz?.split(":")[1]??"diagram";
+    const marks=Array.from(svg.querySelectorAll<SVGElement>("[data-vm]"));
+    const steps=Array.from(svg.querySelectorAll<SVGPathElement>("path[data-trace-start]"));
+    const nodes=Array.from(svg.querySelectorAll<SVGElement>(".pele-node,.pele-period")).filter(x=>!x.closest("[data-vm]"));
+    const edges=Array.from(svg.querySelectorAll<SVGPathElement>(".pele-edge>path:not(.pele-marker),path.pele-edge")).filter(x=>!x.closest("[data-vm]"));
+    // Preserve the original route clip for dense and opaque graphics.
+    const count=marks.length+steps.length+nodes.length+edges.length;
+    if(!count||count>190)return false;
+    const begin=owned.length;
+    function play(el:SVGElement,frames:Keyframe[],at:number,span:number,kind:string,ease="cubic-bezier(.24,.7,.25,1)"){
+      const a=el.animate(frames,{delay:delay+at*duration,duration:Math.max(1,span*duration),easing:ease,fill:"backwards"});
+      a.id="asu-"+type+"-"+kind;
+      owned.push(a);
+    }
+    function stroke(line:SVGPathElement,at:number,span:number){
+      const n=line.getTotalLength();
+      if(!(Number.isFinite(n)&&n>0))return false;
+      const dash=n+" "+n;
+      play(line,[{strokeDasharray:dash,strokeDashoffset:n,opacity:0},{strokeDasharray:dash,strokeDashoffset:n*.97,opacity:1,offset:.03},
+        {strokeDasharray:dash,strokeDashoffset:0,opacity:1}],at,span,"draw","linear");
+      return true;
+    }
+    // All panels run on the actual shared calendar, including irregular gaps.
+    for(const line of steps){
+      const start=Number(line.dataset.traceStart),end=Number(line.dataset.traceEnd);
+      if(start>=0&&end<=1&&end>start)stroke(line,.06+.76*start,.76*(end-start));
+    }
+    for(const [j,path] of edges.entries())stroke(path,.12+.42*j/Math.max(1,edges.length-1),.34);
+    for(const [j,node] of nodes.entries()){
+      const level=Number(node.dataset.level);
+      const at=.55*(Number.isFinite(level)?level/(level+2):j/Math.max(1,nodes.length-1));
+      play(node,[{opacity:0,translate:"0 5px"},{opacity:1,translate:"0 0"}],at,.29,"node");
+    }
+    for(const [j,mark] of marks.entries()){
+      const effect=mark.dataset.ve??"";
+      const ratio=type==="before-after-two-up"
+        ? Number(mark.dataset.vi)/Math.max(1,marks.length/2-1)
+        : j/Math.max(1,marks.length-1);
+      const when=Number(mark.dataset.traceTime);
+      const track=mark.querySelector<SVGPathElement>('path[fill="none"]');
+      if(track&&/^(line|slope|bump|sparkline|sparkTable)$/.test(type)&&
+         (mark.dataset.vi??"").includes(" ")&&stroke(track,.045,.79))continue;
+      if(Number.isFinite(when)){
+        play(mark,[{opacity:0,scale:".35",transformOrigin:"center",transformBox:"fill-box"},
+          {opacity:1,scale:"1",transformOrigin:"center",transformBox:"fill-box"}],.025+.76*when,.16,"point");
+      }else if(/grow|interval|bridge|gap|span|target|rail|handoff|fold|ribbon|draw|message|port|bits|bone|edge|branch/.test(effect)){
+        play(mark,[{clipPath:"inset(0 100% 0 0) fill-box"},{clipPath:"inset(0 0% 0 0) fill-box"}],.42*ratio,.46,"extend");
+      }else if(/wick|bin|front|band|accumulate|ridge|column|split/.test(effect)){
+        play(mark,[{clipPath:"inset(100% 0 0 0) fill-box"},{clipPath:"inset(0% 0 0 0) fill-box"}],.46*ratio,.4,"rise");
+      }else if(/pie|donut|sunburst|radialBar|gauge|chord/.test(type)){
+        play(mark,[{opacity:0,scale:".82",transformOrigin:"center",transformBox:"view-box"},
+          {opacity:1,scale:"1",transformOrigin:"center",transformBox:"view-box"}],.6*ratio,.28,"sector");
+      }else{
+        play(mark,[{opacity:0,scale:".74",transformOrigin:"center",transformBox:"fill-box"},
+          {opacity:1,scale:"1",transformOrigin:"center",transformBox:"fill-box"}],.61*ratio,.27,"mark");
+      }
+    }
+    return owned.length>begin;
+  }
   function start(sheet: HTMLElement) {
     stop();
     if (!enabled()) return;
@@ -872,6 +941,14 @@ export function stageMotion(
       const factors = targets.map(
         (e, i) => e.offsetWidth / plan.parts[i].box[2],
       );
+      const owned:Animation[]=[];
+      const animated=new Set<number>();
+      for(const [i,part] of plan.parts.entries()){
+        if(part.role!=="diagram")continue;
+        const before=owned.length;
+        try{if(enterDiagram(targets[i],part.start,part.ms,owned))animated.add(i)}
+        catch{for(const a of owned.splice(before))a.cancel()}
+      }
       const begin = win.performance.now();
       let raf = 0;
       sheet.parentElement!.appendChild(canvas);
@@ -890,6 +967,7 @@ export function stageMotion(
       }
       dispose = () => {
         win.cancelAnimationFrame(raf);
+        for(const a of owned)a.cancel();
         canvas.remove();
         for (const e of targets) {
           if (e.hasAttribute("data-motion-part")) reset(e);
@@ -905,6 +983,7 @@ export function stageMotion(
         }
         c.clearRect(0, 0, 1920, 1080);
         for (const [i, part] of plan.parts.entries()) {
+          if(animated.has(i))continue;
           const e = targets[i],
             s = engine.sample(plan, part, t);
           if (part.edge) {

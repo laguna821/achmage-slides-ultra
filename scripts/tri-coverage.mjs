@@ -44,7 +44,13 @@ async function observe(markdown,render=false){
   const groups=await parseNote(md,{},settings);
   const bs=groups.flatMap(g=>g.blocks);
   const facts=bs.flatMap(b=>b.semantics?.relations.filter(r=>r.status==="confirmed").map(f=>({kind:f.kind,labels:f.labels,proof:f.proof,through:f.through,actor:f.subject,values:f.observations,footprint:b.semantics.triangulation?.[b.semantics.relations.indexOf(f)]?.footprint,owners:bs.filter(k=>k.node).map(k=>k.node.id)}))??[]);
-  const deck=render?await compose(md,{},settings,{},{editable:true,livePreview:true}):null;
+  const deck=render?await compose(md,{},{...settings,semanticSelection:"baseline"},{},{editable:true,livePreview:true}):null;
+  if(render){
+    const actual=await compose(md,{},settings,{},{editable:true,livePreview:true});
+    if(bs.some(b=>b.node&&!actual.plans.some(p=>p.sourceIds.includes(b.node.id))))throw Error("Lost presentation source");
+    if(!bs.some(b=>b.kind==="table"||b.kind==="list")&&actual.preview.pages.some(p=>p.html.includes("data-auto=")))
+      throw Error("Inferred prose drawing in Presentation");
+  }
   const html=deck?.preview.pages.map(p=>p.html).join("");
   return {facts,drawn:html?.includes("data-auto="),unresolved:bs.some(b=>b.superseded),covered:bs.filter(b=>b.node&&deck?.plans.some(p=>p.sourceIds.includes(b.node.id))).length,total:bs.filter(b=>b.node).length};
  },{md:markdown,render});

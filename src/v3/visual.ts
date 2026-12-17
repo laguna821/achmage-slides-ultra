@@ -1,3 +1,4 @@
+import { comparisonBarWidth, facetSafe, type PairPlan, type TrendFocus } from "./selection";
 import { escape } from "../v2/source";
 import { axisTicks, markLabel, represented, seriesMeasures, timeAxis } from "./domain";
 import {
@@ -186,6 +187,9 @@ export function paintChart(
   labels?: string[],
   preserveSource = false,
   boardPrimary?: "bullet",
+  facets = false,
+  focus?: TrendFocus,
+  pair?: PairPlan,
 ) {
   const { head, rows, cols: c, numbers: num, unit, metrics, observations } = p;
   if (observations && !seriesMeasures(p, k, edit.kind === k, boardPrimary)) return "";
@@ -203,7 +207,7 @@ export function paintChart(
     label = c.label ?? c.region ?? c.group ?? c.time ?? 0;
   const name = (i: number) => labels?.[i] ?? rows[i][label],
     at = (i: number) => rows[i][c.time!],
-    seriesField = c.label ?? c.group,
+    seriesField = c.label ?? c.group ?? (c.time!=null?c.region:undefined),
     item = (i: number) => (seriesField == null ? "" : rows[i][seriesField]);
   // A display alias may change one point without changing membership.
   // Keep stable group keys for geometry, keyboard and cross-highlighting.
@@ -287,7 +291,74 @@ export function paintChart(
     const f = range(xs, zero);
     return (x: number) => 360 - f(x) * 310;
   };
-  if (k === "timeline") {
+  if (pair) {
+    if (c.before==null||v<0||k!=="dumbbell"||pair.row<0||pair.row>=n||edit.focus!=null) return "";
+    out+=seg(400,12,400,412,line,2);
+    for(const [side,column] of [c.before,v].entries()){
+      const offset=side*400;
+      const title=head[column], u=unit[column];
+      const header=u&&!title.includes(u)&&!rows[0][column].endsWith(u)?title+" ("+u+")":title;
+      out+='<g data-compare-side="side-'+(side?"b":"a")+'">'+
+        txt(offset+200,39,header,"middle",side?25:23,side?key:ink)+
+        seg(offset+114,66,offset+114,402,line,1.5);
+      for(const i of all){
+        const cy=66+(i+.5)*336/n, h=Math.min(38,190/n);
+        const x=offset+114, w=num[column][i]/pair.maximum*comparisonBarWidth;
+        const strong=i===pair.row, shade=strong?(side?a:key):"var(--muted)";
+        const text=(pos:number,s:string)=> {
+          const node=txt(pos,cy+6,s,"end",18,strong?ink:"var(--muted)");
+          return strong?node.replace('font-weight="620"','font-weight="820"'):node;
+        };
+        const cell=rows[i][column];
+        out+=mark(i,text(offset+102,name(i))+rect(x,cy-h/2,w,h,shade,2)+text(offset+386,cell),
+          x+w,cy,"grow",[name(i),header,cell].join(" · "),name(i),column);
+      }
+      out+="</g>";
+    }
+  } else if (facets && k === "line" && observations) {
+    if (!facetSafe(p)) return "";
+    const { series, per, times, offsets } = observations;
+    const last=focus?.mode==="last";
+    const focused=new Set(edit.focus==null&&(last||focus?.mode==="all")?focus.labels:[]);
+    const first=last?per.length-2:0;
+    const lo = Math.min(...values), top = Math.max(...values), span = top-lo;
+    const panels = Math.ceil(series.length/2), height = 420/panels;
+    if (!Number.isFinite(span) || span <= 0) return "";
+    for (let j=0; j<series.length; j++) {
+      const [group, ids] = series[j], heading = caption(group,ids);
+      const selected=focused.has(group);
+      if (Array.from(heading).length>15) return "";
+      const left = j%2*400+84, right = j%2*400+380, y0 = Math.floor(j/2)*height+38;
+      const y1 = (Math.floor(j/2)+1)*height-30;
+      const x = (i:number) => left + (right-left)*offsets[i];
+      const y = (v:number) => y1-(v-lo)/span*(y1-y0);
+      out += '<g data-series-panel="'+j+'" data-domain="'+lo+','+top+'">' +
+        (selected?txt(left,y0-13,heading,"start",22,a).replace('font-weight="620"','font-weight="820"'):
+          txt(left,y0-13,heading,"start",19,key)) +
+        txt(left-9,y0+5,String(top),"end",16) + txt(left-9,y1+5,String(lo),"end",16) +
+        txt(left,y1+23,times[0],"start",16) + txt(right,y1+23,times[times.length-1],"end",16) +
+        seg(left,y0,right,y0,line,1.6) + seg(left,y1,right,y1,line,1.6);
+      if(last){
+        const width=(s:string)=>Array.from(s).reduce((n,c)=>n+(/[년월일]/u.test(c)?16:/\d/.test(c)?11:6),0);
+        const mid=x(first), half=width(times[first])/2+5;
+        if(mid-half>left+width(times[0])&&mid+half<right-width(times[times.length-1]))
+          out+=txt(mid,y1+23,times[first],"middle",16);
+      }
+      if (lo<0 && top>0) out+=seg(left,y(0),right,y(0),ink,1);
+      for (let h=1; h<per.length; h++){
+        const strong=selected&&h>first;
+        out+=seg(x(h-1),y(val(per[h-1][j])),x(h),y(val(per[h][j])),strong?a:key,strong?5.5:3)
+          .replace("<path ",'<path data-trace-start="'+offsets[h-1]+'" data-trace-end="'+offsets[h]+'" ');
+      }
+      for (let h=0; h<per.length; h++) {
+        const i=per[h][j], px=x(h), py=y(val(i));
+        const strong=selected&&h>=first;
+        out+=mark(i,dot(px,py,strong?7:5,edit.focus===i||strong?a:key),px,py,"cross",
+          [heading,at(i),raw(i)].join(" · "),group).replace("<g ",'<g data-trace-time="'+offsets[h]+'" ');
+      }
+      out+="</g>";
+    }
+  } else if (k === "timeline") {
     const starts = all.map((i) => dateKey(rows[i][c.start!])),
       ends = all.map((i) => dateKey(rows[i][c.end!])),
       x = range([...starts, ...ends]),
@@ -1682,11 +1753,13 @@ export function paintChart(
     ? k === "bullet" ? c.target : k === "slope" || k === "dumbbell" ? c.before : undefined
     : undefined;
   const companion = k === "bullet" ? c.target : k === "skyline" ? c.total : undefined;
-  const title = chartNames[k] + " · " + measure(v, shared) +
+  const title = pair ? measure(c.before!)+" · "+measure(v) :
+    (facets ? "동일 축 소형 추이" : chartNames[k]) + " · " + measure(v, shared) +
     (observations && companion != null ? " · " + measure(companion) : "");
   return (
-    '<figure class="chart viz" data-viz="ztd:' +
-    k +
+    '<figure class="chart viz" ' + (pair ? 'data-recipe="before-after-two-up" data-variant="before-after-two-up" ' :
+      facets ? 'data-variant="small-multiples" ' : '') + 'data-viz="ztd:' +
+    (pair?"bar":k) +
     '" tabindex="0" aria-label="' +
     escape(title) +
     '"><figcaption>' +

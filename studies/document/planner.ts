@@ -1,5 +1,16 @@
 import {preferLedger} from "../reading/sourcegrid";
-export interface Edge{start:number;end:number;cost:number;shape:string;html?:string;benefit?:number;measured?:number;considered?:number;claims?:NonNullable<Edge['figure']>[];figure?:{license?:import('../reading/claim').License;spec:import("../../src/v2/atlas").DiagramSpec;origin:string;metric:string;markup:string;id:string}}
+export interface Edge{
+  intent?:import("../reading/slide-intent").SlideIntent;
+  verdict?:Pick<import("../reading/slide-verdict").SlideVerdict,"status"|"risk"|"reasons">&{satisfied?:readonly string[]};
+  /** Eligible saved figures in this surface, before edit replay. */
+  retained?:number;
+  breaksObligation?:boolean;
+  /** Actual half-open sheet boundaries for a measured (possibly multi-page) interval. */
+  pageEnds?:readonly number[];
+  sheets?:readonly import("../reading/physical").Sheet[];
+  /** Only states with identical carry/owner context are interchangeable. */
+  continuation?:string;
+  start:number;end:number;cost:number;shape:string;html?:string;benefit?:number;measured?:number;considered?:number;claims?:NonNullable<Edge['figure']>[];figure?:{license?:import('../reading/claim').License;spec:import("../../src/v2/atlas").DiagramSpec;origin:string;metric:string;markup:string;id:string}}
 type Path={cost:number;last:string[];via?:Edge;prev?:Path};
 function rhythm(history:string[],shape:string){
   if(!shape||shape==="table"||shape==="record-table")return 0;

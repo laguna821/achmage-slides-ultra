@@ -1,3 +1,4 @@
+import {physicalEvidence} from "./physical";
 import type {Edge} from "../document/planner";
 
 // Track the principal reading direction of actual ink-bearing siblings.
@@ -9,10 +10,28 @@ export function track(widths:number[]){
   return widths[0]>1.45*widths[1]?"left":widths[1]>1.45*widths[0]?"right":"pair";
 }
 
-export function footprint(area:HTMLElement){
+function bands(cells:DOMRect[]){
+  const ys=[...new Set(cells.flatMap(r=>[r.top,r.bottom]))].sort((a,b)=>a-b);
+  const rows:string[]=[];
+  for(let i=1;i<ys.length;i++){
+    if(ys[i]-ys[i-1]<3)continue;
+    const mid=(ys[i]+ys[i-1])/2;
+    const row=cells.filter(r=>r.top<mid&&mid<r.bottom).sort((a,b)=>a.left-b.left);
+    if(!row.length)continue;
+    const mean=row.reduce((n,b)=>n+b.width,0)/row.length;
+    const signature=row.map(r=>r.width<mean*.75?"s":r.width>mean*1.25?"l":"m").join("");
+    if(rows.at(-1)!==signature)rows.push(signature);
+  }
+  return rows.join("/");
+}
+export function footprint(area:HTMLElement,semantic=false){
   const roots=area.querySelectorAll<HTMLElement>(".s51,.doc-pair,.s52-witness,.doc-board,.v4-source,.v4-board,.prose");
   for(const root of Array.from(roots)){
     const cells=Array.from(root.children).map(x=>x.getBoundingClientRect()).filter(b=>b.width>1&&b.height>1);
+    if(semantic&&cells.length>1){
+      const pattern=bands(cells);
+      if(pattern)return "bands:"+pattern;
+    }
     const widths=cells.flatMap(a=>{
       const peers=cells.filter(b=>Math.min(a.bottom,b.bottom)>Math.max(a.top,b.top)+1);
       if(peers.length<2||peers.some((b,j)=>j&&peers[j-1].right>b.left+1))return [];
@@ -26,30 +45,151 @@ export function footprint(area:HTMLElement){
 // An index, repeated register or continuation of the same table needs
 // alignment. The transition is a bounded soft cost and never licenses a mark.
 export function matchCost(prior:string[],current:string,aligned:boolean){
- if(aligned||!current)return 0;
- if(prior.at(-1)===current)return prior.at(-2)===current?35:24;
- return 0;
+ const last=prior.at(-1);
+ if(!aligned||!current.startsWith("columns:")||!last?.startsWith("columns:"))return 0;
+ try{
+   const [owner,a]=JSON.parse(last.slice(8)) as [string|number,number[]];
+   const [other,b]=JSON.parse(current.slice(8)) as [string|number,number[]];
+   if(owner!==other||!Array.isArray(a)||!Array.isArray(b)||!a.length||a.length!==b.length||
+     !a.every(Number.isFinite)||!b.every(Number.isFinite))return 0;
+   const shift=Math.max(...a.map((x,i)=>Math.abs(x-b[i])));
+   return Math.min(36,Math.round(Math.max(0,shift-5)/4));
+ }catch{return 0}
 }
-type Profile=Edge & {foot?:string;aligned?:boolean};
-type Path<T>={cost:number;last:string[];from?:Path<T>;edge?:T};
+type Profile=Edge & {foot?:string;aligned?:boolean;focusLoss?:number};
+export type SourceDuty={id:string;start:number;end:number;required:readonly number[]};
+export type RouteSummary={pages:number;exact:boolean;states:number;transitions:number;split:number;unresolved:number};
+export type RoutePolicy={
+  obligations?:readonly SourceDuty[]; fences?:ReadonlySet<number>; keep?:ReadonlySet<number>;
+  resume?:{at:number;prior:string[]};
+  documentRhythm?:boolean; measuredOnly?:boolean; compact?:boolean; requireReceipt?:boolean; summary?:(result:RouteSummary)=>void;
+};
+type Path<T>={
+  cost:number;retained:number;focusLoss:number;broken:number;unresolved:number;pages:number;risk:number;last:string[];
+  split:string[];doubt:string[];anonymous:boolean;pending:boolean;deferred:number;generic:boolean;genericRisk:number;
+  from?:Path<T>;edge?:T;
+};
 const cmp=(a:string,b:string)=>a===b?0:a<b?-1:1;
-export function readPath<T extends Profile>(lines:T[][],prior:string[]){
+function order<T>(a:Path<T>,b:Path<T>,compact?:boolean){
+  return b.retained-a.retained||a.broken-b.broken||a.unresolved-b.unresolved||a.deferred-b.deferred||
+    a.risk-b.risk||a.focusLoss-b.focusLoss||((compact??a.unresolved>0)?a.pages-b.pages:0)||a.cost-b.cost;
+}
+
+// An obligation is specified by source occurrences. A projection can contain
+// unrelated material before or after those occurrences. It cannot create a
+// new obligation, even if a proposed slide reports an intact hierarchy.
+function indexDuties(n:number,policy:RoutePolicy){
+  const byId=new Map<string,{start:number;end:number}>();
+  for(const task of policy.obligations??[]){
+    const anchors=task.required.filter(k=>Number.isInteger(k)&&k>=task.start&&k<task.end&&k>=0&&k<n);
+    if(!anchors.length)continue;
+    const old=byId.get(task.id);
+    byId.set(task.id,{start:Math.min(old?.start??n,...anchors),end:Math.max(old?.end??0,...anchors.map(k=>k+1))});
+  }
+  const gaps=Array.from({length:n+1},()=>[] as string[]);
+  for(const [id,o] of byId)for(let i=o.start+1;i<o.end;i++)gaps[i].push(id);
+  // The legacy keep set expresses a source bond. Do not also charge it
+  // separately when it names an interior of the same proved decision.
+  for(const at of policy.keep??[])if(at>0&&at<n&&!gaps[at].length){
+    const id="gap/"+at;
+    gaps[at].push(id);byId.set(id,{start:at-1,end:at+1});
+  }
+  const nextFence=new Int32Array(n+1);
+  nextFence[n]=n;
+  for(let i=n-1;i>=0;i--)nextFence[i]=policy.fences?.has(i+1)?i+1:nextFence[i+1];
+  return {gaps,byId,nextFence};
+}
+export function readPath<T extends Profile>(lines:T[][],prior:string[],start=0,policy:RoutePolicy={}){
+ const {gaps,byId,nextFence}=indexDuties(lines.length,policy);
+ const compact=policy.compact;
  const paths=Array.from({length:lines.length+1},()=>new Map<string,Path<T>>());
- paths[0].set("",{cost:0,last:prior.slice(-2)});
- for(const [i,line] of lines.entries()){
-   const ordered=line.slice().sort((a,b)=>a.cost-b.cost||b.end-a.end||cmp(a.shape,b.shape)||cmp(a.foot??"",b.foot??"")||cmp(a.html??"",b.html??""));
-   for(const p of paths[i].values())for(const e of ordered){
-     if(e.start!==i||e.end<=i||e.end>lines.length||!Number.isFinite(e.cost))continue;
-     const f=e.foot??"";
-     const last=[...p.last,f].slice(-2),key=last.join("/");
-     const total=p.cost+e.cost+matchCost(p.last,f,!!e.aligned);
-     const dest=paths[e.end],current=dest.get(key);
-     if(!current||total<current.cost)dest.set(key,{from:p,last,cost:total,edge:e});
+ paths[start].set("",{cost:0,retained:0,focusLoss:0,broken:0,unresolved:0,pages:0,risk:0,last:prior.slice(-2),
+   split:[],doubt:[],anonymous:false,pending:false,deferred:0,generic:false,genericRisk:0});
+ let states=1,transitions=0;
+ for(let i=start;i<lines.length;i++){
+   if(!paths[i].size)continue;
+   states=Math.max(states,paths[i].size);
+   const ordered=lines[i].filter(e=>e.start===i&&Number.isInteger(e.end)&&e.end>i&&
+     (!policy.measuredOnly||e.verdict?.reasons?.[0]!=="native-pending")&&
+     e.end<=nextFence[i]&&Number.isFinite(e.cost)&&e.verdict?.status!=="violation")
+     .sort((a,b)=>a.cost-b.cost||b.end-a.end||cmp(a.shape,b.shape)||cmp(a.foot??"",b.foot??"")||
+       cmp(a.intent?.key??"",b.intent?.key??"")||cmp(a.html??"",b.html??""));
+   for(const e of ordered){
+     const ends=e.pageEnds??[e.end];
+     if(ends.at(-1)!==e.end||ends.some((k,j)=>!Number.isInteger(k)||k<=i||j>0&&k<ends[j-1]))continue;
+     const observed=e.sheets&&physicalEvidence(e.sheets,i,e.end,ends);
+     if(e.sheets&&!observed)continue;
+     const review=e.verdict;
+     const uncertainty=review?.status==="unknown";
+     const pending=uncertainty&&review.reasons?.[0]==="native-pending";
+     const generic=uncertainty&&review.reasons?.length===1&&review.reasons[0]==="unresolved-intent";
+     const affected:string[]=[];
+     if(uncertainty||policy.requireReceipt||review?.satisfied){
+       // A protected gap is a cut constraint, not a proof. Lack of a
+       // evidence for any reason must not be multiplied by heading count.
+       for(const [id,v] of byId)if(!id.startsWith("gap/")&&v.end>i&&v.start<e.end&&
+           (uncertainty&&!(observed?observed.proved(id,v.start,v.end):
+              review?.reasons.length===1&&review.reasons[0]==="incomplete-reading-group"&&review.satisfied?.includes(id))&&
+              (!e.sheets||e.sheets.some(({verdict:s})=>s.status==="unknown"&&(s.first??i)<v.end&&(s.end??e.end)>v.start))||
+            v.start>=i&&v.end<=e.end&&
+            !(observed?observed.proved(id,v.start,v.end):ends.length===1&&review?.satisfied?.includes(id))))affected.push(id);
+     }
+     const tracks=e.sheets?.map(s=>s.foot??"")??[e.foot??""];
+     const partialIds=observed?[...byId].filter(([,v])=>[...observed.partial].some(k=>k>=v.start&&k<v.end)).map(([id])=>id):[];
+     for(const p of paths[i].values()){
+       transitions++;
+       // Adjacent reservations consume a single *lower bound*. They never
+       // count as a measured sheet or prove that a split is avoidable.
+       const joined=pending&&p.pending&&!policy.fences?.has(i);
+       const mergeGeneric=generic&&p.generic&&!policy.fences?.has(i);
+       // An unresolved run has one temporary charge until an actual
+       // source obligation is found. Distinct measured pages stay distinct.
+       const continuing=joined||mergeGeneric;
+       const anonymous=(pending||generic)&&!affected.length&&(!continuing||p.anonymous);
+       const replaceAnonymous=continuing&&p.anonymous&&!!affected.length;
+       const history=policy.resume?.at===i?policy.resume.prior.slice(-2):p.last;
+       let last=history,shift=0;
+       if(!joined)for(const f of tracks){
+         if(policy.documentRhythm){
+           if(!e.aligned&&f&&last.at(-1)===f)shift+=last.at(-2)===f?35:24;
+         }else if(!policy.fences?.has(i)||last!==history)shift+=matchCost(last,f,!!policy.measuredOnly);
+         last=[...last,f].slice(-2);
+       }
+       const split=new Set(p.split),doubt=new Set(p.doubt);
+       if(p.edge&&!joined)for(const id of gaps[i])split.add(id);
+       for(const [j,at] of ends.slice(0,-1).entries()){
+         for(const id of gaps[at])split.add(id);
+         if(at===ends[j+1])for(const [id,v] of byId)if(v.start<at&&v.end>=at)split.add(id);
+       }
+       for(const id of partialIds)split.add(id);
+       for(const id of affected)doubt.add(id);
+       const opened=split.size-p.split.length,missing=doubt.size-p.doubt.length;
+       // At the end of a run only unfinished dependencies affect a suffix.
+       const open=(s:Set<string>)=>[...s].filter(id=>byId.get(id)!.end>e.end).sort();
+       const candidate:Path<T>={
+         retained:p.retained+(e.retained??0),focusLoss:p.focusLoss+(e.focusLoss??0),
+         from:p,last,edge:e,split:open(split),doubt:open(doubt),generic,pending,anonymous,
+         genericRisk:generic?Math.max(mergeGeneric?p.genericRisk:0,review?.risk??0):0,
+         broken:p.broken+opened+Number(!!e.breaksObligation&&!policy.keep),
+         unresolved:p.unresolved+missing-Number(replaceAnonymous)+Number(uncertainty&&!affected.length&&!joined&&!mergeGeneric),
+         deferred:p.deferred+Number(pending&&!joined),
+         pages:p.pages+ends.length-Number(joined),
+         risk:p.risk+(pending?0:mergeGeneric?
+           Math.max(0,(review?.risk??0)-p.genericRisk):review?.risk??0),
+         cost:p.cost+e.cost+shift
+       };
+       const key=JSON.stringify([last,e.intent?.purpose,e.intent?.key,candidate.split,candidate.doubt,
+         pending,anonymous,generic,candidate.genericRisk,e.continuation]);
+       const dest=paths[e.end],current=dest.get(key);
+       if(!current||order(candidate,current,compact)<0)dest.set(key,candidate);
+     }
    }
    paths[i].clear();
  }
  const result:T[]=[];
- let head:Path<T>|undefined=[...paths.at(-1)!.values()].sort((a,b)=>a.cost-b.cost)[0];
+ let head:Path<T>|undefined=[...paths.at(-1)!.values()].sort((a,b)=>order(a,b,compact))[0];
+ if(head)policy.summary?.({pages:head.pages,exact:head.deferred===0,states,transitions,
+   split:head.broken,unresolved:head.unresolved});
  while(head?.edge){result.push(head.edge);head=head.from}
  return result.reverse();
 }
@@ -87,6 +227,15 @@ export function quotePanel(html:string,pic:string){
  return '<blockquote class="s52-witness"><div class="s52-statement">'+html.slice(12,-13)+'</div><div class="s52-exhibit">'+pic+'</div></blockquote>';
 }
 export const spreadStyle=`
+.sheet .asu-series{width:100%;font-size:var(--series-base);line-height:1.4}
+.sheet .asu-series>div:first-child{display:grid;grid-template-columns:repeat(var(--series-columns),minmax(0,1fr));gap:1.16em}
+.sheet .asu-series section{min-width:0;border-top:.12em solid var(--accent);padding-block:.62em}
+.sheet .asu-series section :is(h1,h2,h3,h4,h5,h6){font-size:1.24em;line-height:1.22;font-weight:760;margin:0 0 .58em;color:var(--key)}
+.sheet .asu-series section p{font-size:1em;line-height:1.42;word-break:keep-all;margin:0 0 .44em}
+.sheet .asu-series>.asu-focus{border-top:1px solid var(--border);padding-top:.81em;margin-top:.35em}
+.sheet .asu-series>.asu-focus p{font-weight:780;font-size:1.52em;color:var(--key);letter-spacing:-.03em;line-height:1.23;word-break:keep-all;margin:0}
+@media(max-width:840px){#stage.reading .sheet .asu-series>div:first-child{grid-template-columns:1fr}#stage.reading .sheet :is(.asu-series,.asu-editorial) p{font-size:1em!important}}
+
 .sheet :is(.s52-primary,.s52-support) .s51-card{justify-content:flex-start;padding:1em 1.03em;gap:.63em}
 .sheet :is(.s52-primary,.s52-support) .s51-card>div:only-child{margin-block:auto}
 .sheet .s52-primary .s51-card:first-child,.sheet .s52-support .s51-card:last-child{box-shadow:inset .20em 0 var(--accent);background:color-mix(in srgb,var(--paper) 97%,transparent)}

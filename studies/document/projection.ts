@@ -1,4 +1,5 @@
 import {plain,type Block,type Group} from "../../src/v2/source";
+import {recordReading,settle,type Observation} from "../reading/intent";
 import {suggest} from "../../src/v4/evidence";
 import {collect} from "../../src/v6/materials/collect";
 import {protectedGrid} from "../reading/channels";
@@ -14,10 +15,11 @@ import {tagPassages} from "../../src/v4/language";
 import {quotePanel} from "../reading/spread";
 import {license,type License} from "../reading/claim";
 import {interpret} from "./claims";
+import {composedComparison} from "../reading/comparisons";
 import {arm,level,marked,outline,smallest,type DocumentGroup,type Projection,type DocumentOutline} from "./ownership";
-import {comparisonFigure,record,namedSeries} from "../../src/v4/compose";
+import {comparisonFigure,record,namedSeries,unitsAgree} from "../../src/v4/compose";
 import {bodyMinimum} from "../../src/v4/typography";
-import type {ResolutionTrace} from "../../src/v6/binding/model";
+import {observationRoles,type ResolutionTrace} from "../../src/v6/binding/model";
 import type {Choice} from "./planner";
 import type {AchmageSettings} from "../../src/settings";
 
@@ -27,9 +29,74 @@ function locate(groups:Group[],offset:number){
     if(index!==-1)return {g:g as DocumentGroup,index};
   }
 }
+// A caption or a trailing declaration can be outside the blocks containing
+// the values. Every such source must stay in the same owned, visible run.
+function evidenceRange(t:ResolutionTrace){
+  const refs=t.rows.flatMap(r=>[...observationRoles.flatMap(k=>r[k]??[]),...r.fieldParts??[]]);
+  return {first:Math.min(...refs.map(r=>r.start)),last:Math.max(...refs.map(r=>r.end))-1};
+}
+// A displayed table is an independent witness. It must agree at every
+// requested row of one and only one column. A generic rate needs an
+// explicit percent sign in the source and the table. A named field can
+// never be replaced by a different one with coincidentally equal values.
+export function crosscheckColumn(table:{head:string[];rows:string[][]},measure:string,labels:string[],values:string[]){
+  const {head,rows}=table;
+  if(!measure||head.length<2||head.length>16||rows.length>60||labels.length<2||labels.length!==values.length||
+    new Set(labels).size!==labels.length||new Set(head).size!==head.length||head.some(h=>!h||plain(h)!==h)||
+    rows.some(r=>r.length!==head.length||!r[0]||r[0]!==plain(r[0])))return;
+  const keys=rows.map(r=>r[0]);
+  if(new Set(keys).size!==keys.length)return;
+  const indices=labels.map(label=>keys.indexOf(label));
+  if(indices.some(i=>i<0))return;
+  const numeric=/^([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)([%‰]|\p{L}+)?$/u;
+  const amounts=values.map(v=>numeric.exec(v));
+  if(amounts.some(v=>!v||v[2]!==amounts[0]?.[2])||!unitsAgree(table,indices,amounts.map(v=>v?.[2])))return;
+  const generic=/^(?:rate|percentage|percent|비율|백분율)$/iu.test(measure)&&amounts[0]?.[2]==="%";
+  const columns=head.flatMap((h,k)=>k&&indices.every((i,j)=>{
+    const cell=numeric.exec(rows[i][k]),v=amounts[j]!;
+    return cell&&cell[1]===v[1]&&(cell[2]===v[2]||!generic&&!cell[2]&&v[2]!=="%"&&v[2]!=="‰");
+  })?[k]:[]);
+  if(columns.length!==1)return;
+  const column=columns[0],title=head[column];
+  if(title!==measure&&(head.some(h=>h.toLowerCase()===measure.toLowerCase())||
+      !(generic&&/(?:\brate|\bpercent(?:age)?|[률율]|%)$/iu.test(title))))return;
+  return {column,rows:indices};
+}
+
+// Keep Document's bound comparison and the full source table indivisible.
+// Neither a count of unclaimed numerals nor a suggested language trace
+// grants chart rights. This witness cannot be used for a prose-only page.
+function pairedEvidence(raw:string,t:ResolutionTrace,block:Block,table:Block|undefined,
+  facts:ReadonlySet<import("../../src/v4/evidence").RelationEvidence>):License|undefined{
+  if(t.kind!=="prose"||t.scope!=="body"||block.kind!=="flow"||!block.node||block.restricted||level(block)||marked(block)||
+    !block.html.startsWith("<p>")||!table||table.kind!=="table"||!table.node||!table.tablePolicy||
+    table.tableProtected||table.restricted||!valid(block)||!valid(table)||raw.slice(block.node.source.end,table.node.source.start).trim())return;
+  const matches=block.semantics?.relations?.filter(f=>facts.has(f)&&f.proof?.span.start===t.start&&f.proof.span.end===t.end);
+  if(matches?.length!==1)return;
+  const f=matches[0],proof=f.proof!,labels=f.labels,values=f.observations,measure=f.measure;
+  if(!values||!measure||!proof.field||raw.slice(proof.field.start,proof.field.end)!==measure||
+    !t.rows.length||t.rows.length!==labels.length||proof.labels.length!==labels.length||proof.values.length!==labels.length||
+    t.rows.some((r,i)=>{
+      const v=proof.values[i],a=proof.labels[i];
+      return !v||!r.axis||r.field?.text!==measure||r.condition||r.attribution||r.denominator||
+        a.start!==r.axis.start||a.end!==r.axis.end||raw.slice(a.start,a.end)!==labels[i]||
+        v.start!==r.value.start||v.end<r.value.end||raw.slice(v.start,v.end)!==values[i];
+    }))return;
+  const match=crosscheckColumn(table,measure,labels,values);
+  if(!match)return;
+  const metric=table.head[match.column],coordinates=match.rows.map(i=>({row:i+1,column:match.column}));
+  const sourceOccurrenceId=t.rows.map(r=>r.value.start+"-"+r.value.end).join("_");
+  const semanticClaimId=JSON.stringify(["table-pair",metric,labels,values,coordinates]);
+  const evidenceIds=[sourceOccurrenceId,...coordinates.map(c=>"table@"+table.node!.source.start+"/"+c.row+"/"+c.column)];
+  return {ok:true,scope:"body",metric,labels,values,coordinates,sourceContext:[],sourceOccurrenceId,semanticClaimId,evidenceIds,
+    representationId:JSON.stringify(["table-pair",semanticClaimId,evidenceIds]),
+    requiredVisibleFields:[metric,...labels.flatMap((k,i)=>[k,values[i]])]};
+}
+
 export async function prepare(groups:DocumentGroup[],raw:string,s:AchmageSettings,signal?:AbortSignal){
   const v=arm(s);if(v==="A")return;
   if(v==="E")await documentContexts(groups,raw);
+  const bound=new Set<import("../../src/v4/evidence").RelationEvidence>();
   const visual=s.autoDiagrams!==false&&s.autoChart!==false;
   for(const g of groups){
     const d=g.structure50=outline(g);
@@ -41,6 +108,8 @@ export async function prepare(groups:DocumentGroup[],raw:string,s:AchmageSetting
         // A complete, checked part-to-whole partition is already a
         // representation in its own right, independent of pairwise claims.
         if (f.partition) continue;
+        if(v==="E"&&f.binding?.state==="bound"&&f.proof&&!f.through&&f.condition===undefined&&
+            !f.conditions?.length&&!f.slots?.length&&!f.witness&&!f.excerpt)bound.add(f);
         if(v==="E"&&visual&&presentExcerpt(b,f,raw))continue;
         if(v!=="B"&&b.kind==="list"&&b.node){
           const item=f.proof&&smallest(b.node.source,f.proof.span);
@@ -77,6 +146,20 @@ export async function prepare(groups:DocumentGroup[],raw:string,s:AchmageSetting
   signal?.throwIfAborted();
   if(preserveGrid)attachSourceGrids(groups,raw,material);
   const {traces,certificates}=interpret(raw,material);
+  const audit=new Map<ResolutionTrace,Observation>();
+  if(v==="E"&&(s.semanticSelection==="rules"||s.semanticSelection==="combined")){
+    for(const t of traces){
+      const span=t.kind==="prose"&&t.rows.length?evidenceRange(t):undefined;
+      const a=locate(groups,span?.first??t.rows[0]?.value.start??t.start), z=locate(groups,span?.last??t.rows.at(-1)?.value.start??t.start);
+      if(!a)continue;
+      const row=recordReading(a.g,a.index,z?.g===a.g?z.index:a.index,t);
+      if(!row)continue;
+      audit.set(t,row);
+      if(!z||a.g!==z.g)settle(row,undefined,"cross-owner");
+      else if(t.status!=="confirmed")settle(row,undefined,"unresolved-binding");
+      else if(t.kind==="prose"&&t.rows.some(r=>!r.axis||!r.field))settle(row,undefined,"missing-role");
+    }
+  }
   if(v==="E"){
     for(const g of groups)for(const b of g.blocks){
       if(b.kind==="table"){
@@ -111,32 +194,70 @@ export async function prepare(groups:DocumentGroup[],raw:string,s:AchmageSetting
       if(grid.length!==(b.rows.length+1)*b.head.length||grid.some(a=>a.start<span.start||a.end>span.end))continue;
       const accepted=series(raw,material,owner,items,b);
       b.verifiedSeries=accepted;
+      for(const t of items){
+        const row=audit.get(t);
+        settle(row,accepted.find(l=>l.sourceOccurrenceId===row?.occurrence),"grid-or-channel");
+      }
     }
   }
   if(!visual)return;
+  const tableCandidates=new Set<ResolutionTrace>();
   for(const t of traces){
-    if(t.status!=="confirmed"||t.kind!=="prose"||!["body","quote"].includes(t.scope)||t.rows.some(r=>!r.field||!r.axis))continue;
-    const a=locate(groups,t.rows[0].value.start),z=locate(groups,t.rows.at(-1)!.value.start);
+    const siblings=t.kind==="list"&&composedComparison(t);
+    if(t.status!=="confirmed"||t.kind!=="prose"&&!siblings||!["body","quote"].includes(t.scope)||t.rows.some(r=>!r.field||!r.axis))continue;
+    const span=evidenceRange(t);
+    const a=locate(groups,Math.min(span.first,composedComparison(t)?t.start:span.first)),z=locate(groups,span.last);
     if(!a||!z||z.g!==a.g||a.index>z.index)continue;
     const run=a.g.blocks.slice(a.index,z.index+1);
-    if(run.some(b=>b.kind!=="flow"||level(b)||b.superseded||b.media?.length||b.clips?.length||marked(b)||b.restricted&&t.scope!=="quote"))continue;
+    if(siblings){
+      const list=run.at(-1);
+      if(run.length!==2||run[0].kind!=="flow"||list?.kind!=="list"||list.branches||list.start!==null||
+         list.items.length!==t.rows.length||!list.node||!t.rows.every((row,i)=>{
+           const item=smallest(list.node!.source,row.value);
+           return item?.index===i&&row.axis&&item.x.start<=row.axis.start&&row.unit&&item.x.end>=row.unit.end;
+         }))continue;
+    }
+    if(run.some((b,i)=>b.kind!=="flow"&&!(siblings&&i===run.length-1)||level(b)||b.superseded||b.media?.length||b.clips?.length||marked(b)||b.restricted&&t.scope!=="quote"))continue;
     if(t.scope==="quote"&&(run.length>1||run[0].kind!=="flow"||!run[0].html.startsWith("<blockquote>")||run[0].html.split("</blockquote>").length!==2))continue;
     const proof=license(raw,t,material,certificates);
-    if(!proof.ok)continue;
+    if(!proof.ok){
+      if(proof.reason==="residual-number")tableCandidates.add(t);
+      settle(audit.get(t),undefined,proof.reason);continue;
+    }
     // A shared axis is not sufficient evidence for shared measurements.
     // Keep both originals when a named metric contradicts adjacent rows.
     const adjacent=[a.g.blocks[a.index-1], a.g.blocks[z.index+1]];
     const conflicts=adjacent.some(b=>{
+      // Compare the same named field on both sides of the passage.
       if(b?.kind!=="table"||!b.head.slice(1).some(h=>plain(h).trim()===proof.metric))return false;
       const keys=new Set(b.rows.map(r=>plain(r[0]).trim()));
       if(!proof.labels.every(l=>keys.has(l.trim())))return false;
       return !namedSeries(b,{spec:{family:"bar",measure:proof.metric,labels:proof.labels,values:proof.values}});
     });
-    if(!conflicts)a.g.structure50!.charts.push({first:a.index,last:z.index,reading:t,license:proof});
+    settle(audit.get(t),conflicts?undefined:proof,"inconsistent-neighbor");
+    if(!conflicts)a.g.structure50!.charts.push({first:a.index,last:z.index,reading:t,license:proof,...(siblings?{siblings:true as const}:{})});
+  }
+  if(v==="E"&&(s.semanticSelection==="baseline"||s.figureEdits&&Object.keys(s.figureEdits).length)){
+    for(const t of traces){
+      if(t.kind!=="prose"||t.scope!=="body"||t.status!=="confirmed"||!tableCandidates.has(t))continue;
+      const a=locate(groups,t.start),z=locate(groups,t.end-1);
+      if(!a||z?.g!==a.g||z.index!==a.index)continue;
+      const {g,index}=a,charts=g.structure50!.charts;
+      if(charts.some(p=>p.first<=index&&p.last>=index))continue;
+      const proof=pairedEvidence(raw,t,g.blocks[index],g.blocks[index+1],bound);
+      if(!proof)continue;
+      const before=g.blocks[index-1];
+      if(before?.kind==="table"&&before.head.slice(1).some(h=>plain(h).trim()===proof.metric||plain(h).trim()===t.rows[0].field?.text)&&
+          proof.labels.every(l=>before.rows.some(r=>plain(r[0]).trim()===l.trim()))&&
+          !crosscheckColumn(before,proof.metric,proof.labels,proof.values))continue;
+      charts.push({first:index,last:index,reading:t,license:proof,tableBound:true});
+    }
   }
   if(v==="E")attachLedgers(groups,raw,material,traces);
   if(v==="E")attachSiblings(groups,raw,material,certificates);
   await identify(groups,raw);
+  if(s.figureEdits&&Object.keys(s.figureEdits).length)await identify(groups,raw,true);
+  for(const row of audit.values())if(row.authorization==="pending")settle(row,undefined,"scope-or-protection");
 }
 function chart(t:ResolutionTrace,id:string,proof:License,domain?:[number,number]){
   const spec={domain,family:"bar" as const,measure:t.rows[0].field?.text,labels:proof.labels,values:proof.values};
@@ -162,7 +283,7 @@ function sourceTable(b:Block,id:string){
 }
 function unordered(b:Block){return b.kind==="list"&&b.start===null&&!b.branches}
 function body(b:Block){return b.kind==="list"?list(b):flow(b)}
-export function options(g:DocumentGroup,s:AchmageSettings,base:number,density:string,id:(i:number)=>string,protectedBlock:(b:Block)=>boolean){
+export function options(g:DocumentGroup,s:AchmageSettings,base:number,density:string,id:(i:number)=>string,protectedBlock:(b:Block)=>boolean,admit?:(id:string)=>boolean){
   const d=g.structure50!,blocks=g.blocks,v=arm(s);
   const map:Choice[][]=blocks.map(()=>[]);
   const sparse=density==="sparse",dense=density==="dense";
@@ -179,6 +300,7 @@ export function options(g:DocumentGroup,s:AchmageSettings,base:number,density:st
   if(s.autoDiagrams!==false&&s.autoChart!==false)for(const p of d.charts){
     const b=blocks[p.first];
     if(p.card||!p.license||!p.assertion)continue;
+    if(admit&&!admit(p.license.sourceOccurrenceId))continue;
     figure=chart(p.reading,id(p.first)+"-observation-"+p.reading.start,p.license);
     figure.spec.assertion=p.assertion;
     const pic=figure.markup;if(!pic)continue;
@@ -207,6 +329,7 @@ export function options(g:DocumentGroup,s:AchmageSettings,base:number,density:st
           add(p.first,i+1,"measured-table",body,gain+40,1,true);
         }
       }
+      if(p.tableBound)continue;
       add(p.first,p.last+1,"observations",html,gain,2,true);
       if(!p.siblings&&p.first>0&&level(blocks[p.first-1]))add(p.first-1,p.last+1,"observations",cell(flow(blocks[p.first-1])+text)+cell(pic),gain+18,2,true);
     }

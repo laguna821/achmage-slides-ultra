@@ -10,6 +10,8 @@ import {partitions} from "../reading/spread";
 import {keepSourceGrids,ledgerFallback} from "../reading/sourcegrid";
 import {alternatives} from "../reading/options";
 import {protectedFlow} from "./cues";
+import {compositionTrees,type TaskPart} from "../reading/task-tree";
+import {groupBody,taskLayouts} from "./task-layout";
 
 type Piece={figure?:Choice["figure"];html:string;weight:number;kind:string;owner:number;i:number};
 type SetOfPieces={items:Piece[];weight:number};
@@ -92,7 +94,9 @@ function card(group:SetOfPieces){
   return '<div class="s51-card">'+group.items.map(identity).join("")+'</div>';
 }
 
-export function combine(map:Choice[][],g:Indexed,base:number,density:string,id:Policy["id"],locked:(b:Block,i:number)=>Lease|undefined,tables=new Map<number,TableSlot>(),baseline:Edge[]=[]){
+export function combine(map:Choice[][],g:Indexed,base:number,density:string,id:Policy["id"],locked:(b:Block,i:number)=>Lease|undefined,tables=new Map<number,TableSlot>(),baseline:Edge[]=[],reader?:{
+  together:number[];intent:(start:number,end:number)=>import("../reading/slide-intent").SlideIntent
+}){
   const index=g.sectionIndex;
   if(!index||!g.structure50)return map;
   const dense=density==="dense",sparse=density==="sparse";
@@ -164,18 +168,19 @@ export function combine(map:Choice[][],g:Indexed,base:number,density:string,id:P
     return {...item,figure,kind:"evidence",html:item.html+figure.markup,weight:item.weight+8};
   });
   const ceiling=bodyMinimum(base);
+  const attached=new Set([...captions,...reader?.together??[]]);
   const windows=dense?pieces.map((_,i)=>reserveWindow(pieces,i,captions)):[];
-  function add(rows:SetOfPieces[],shape:string,cols:number,emphasis:number,benefit:number){
+  function add(rows:SetOfPieces[],shape:string,cols:number,emphasis:number,benefit:number,structured?:string){
     const flat=rows.flatMap(r=>r.items),start=flat[0].i,end=flat.at(-1)!.i+1;
     if(flat.some((x,k)=>x.i!==start+k)||end-start<2||flat.at(-1)?.kind==="heading")return;
     const expressions=flat.filter(x=>x.figure);
     const figure=expressions[0]?.figure;
     const weight=sum(flat);
     const scale=rows.length>=2&&weight/rows.length<=16?1.29:weight<=17?1.29:weight<=42?1.13:1;
-    const family=JSON.stringify([shape,emphasis,rows.map(row=>row.items.length)]);
+    const family=JSON.stringify([shape,emphasis,cols,rows.map(row=>row.items.length)]);
     const sizes=[Math.round(base*scale),base,Math.max(ceiling,Math.round(base*(dense?.93:1))),ceiling];
     if(rows.length>1&&weight/rows.length<=20)sizes.unshift(Math.round(base*1.55));
-    const content=rows.map(card).join("");
+    const content=structured??rows.map(card).join("");
     const claims=bundle(expressions.map(x=>x.figure!),content,dense?3:sparse?1:2);
     if(!claims)return;
     if(claims.length>1){
@@ -185,11 +190,66 @@ export function combine(map:Choice[][],g:Indexed,base:number,density:string,id:P
       benefit+=24*claims.length;
     }
     for(const size of new Set(sizes)){
-      const css="--s51-cols:"+cols+";--s51-left:"+emphasis+"fr;--s51-right:"+(100-emphasis)+"fr;--s51-size:"+size+"px";
-      const html='<article class="s51 '+shape+(claims.length>1?" s52-ledger":"")+'" data-grammar="'+shape+'" style="'+css+'">'+content+'</article>';
+      const css="--s51-cols:"+(structured?6:cols)+";--s51-left:"+emphasis+"fr;--s51-right:"+(100-emphasis)+"fr;--s51-size:"+size+"px";
+      const html='<article class="s51 '+shape+(structured?" s58-task":"")+(claims.length>1?" s52-ledger":"")+'" data-grammar="'+shape+'" style="'+css+'">'+content+'</article>';
       const cost=Math.round(Math.max(0,base-size)*1.6);
       const scope52=windows[start];
       map[start].push({start,end,shape,benefit,cost,html,figure,extent:{family,width:emphasis,columns:cols,em:size,floor:ceiling,preferred:base},claims,...(scope52?.end===end?{scope52}:{})});
+    }
+  }
+  if(reader){
+    const connected=new Set(reader.together);
+    for(let start=0;start<pieces.length;start++){
+      if(connected.has(start)||!connected.has(start+1))continue;
+      let end=start+1;while(connected.has(end))end++;
+      const group=pieces.slice(start,end);
+      if(!group.every((p):p is Piece=>!!p&&["text","table","heading","evidence"].includes(p.kind)&&!tables.get(p.i)?.custom))continue;
+      const intent=reader.intent(start,end);
+      if(intent.status!=="resolved")continue;
+      const principal=intent.spans.filter(s=>["claim","decision","question","definition"].includes(s.role));
+      const lead=principal.length===1&&intent.primary.length===1?principal[0].block:-1;
+      const parts=group.map(p=>p.i===lead?{...p,kind:"principal"}:p);
+      if(parts.length===3&&parts[0].kind!=="heading"&&parts[1].kind==="table"&&
+          parts[2].kind==="text"&&intent.qualifiers.length){
+        const slot=tables.get(parts[1].i);
+        const next=new Map(tables);
+        if(slot)next.set(parts[1].i,{...slot,graphic:""});
+        const table=part(g,parts[1].i,{id,tables:next});
+        if(table)add([wrap([{...parts[0],kind:"principal"},table,parts[2]])],"s51-message-evidence",1,50,114);
+      }
+      if(parts.some(p=>p.kind==="table"&&tables.get(p.i)?.graphic)){
+        add([wrap(parts)],"s51-message-compare",1,50,109);
+      }
+      add([wrap(parts)],"s51-message",1,50,89);
+      if(parts.some(p=>p.kind==="table"&&tables.get(p.i)?.graphic)){
+        const plainTable=new Map([...tables].map(([i,slot])=>[i,{...slot,graphic:""}]));
+        const compact=parts.map(p=>p.kind==="table"?part(g,p.i,{id,tables:plainTable})!:p);
+        add([wrap(compact)],"s51-message-source",1,50,72);
+      }
+      start=end-1;
+    }
+  }
+  if(reader)for(const tree of compositionTrees(g)){
+    const {start,end}=tree;
+    if(tree.status!=="resolved"||captions.has(start)||captions.has(end))continue;
+    const range=pieces.slice(start,end);
+    if(!range.every((p):p is Piece=>!!p&&!tables.get(p.i)?.custom&&p.kind!=="offline"))continue;
+    const intent=reader.intent(start,end);
+    if(intent.status!=="resolved"||!intent.hierarchy)continue;
+    const at=(i:number)=>range[i-start];
+    const render=(parts:TaskPart[])=>parts.map(part=>identity(at(part.block))).join("");
+    const band=(parts:TaskPart[],principal:number[])=>parts.length?'<div class="s51-card s58-band">'+parts.map(p=>{
+      const item=at(p.block);
+      return identity(principal.includes(p.block)&&item.kind==="text"?{...item,kind:"principal"}:item);
+    }).join("")+'</div>':"";
+    const common=(items:TaskPart[])=>wrap(items.map(x=>at(x.block)));
+    const parts=[common(tree.lead),...tree.branches.map(b=>wrap(range.slice(b.start-start,b.end-start))),
+      common(tree.tail)].filter(r=>r.items.length);
+    for(const layout of taskLayouts(tree,i=>at(i).weight)){
+      const body=tree.branches.map((b,i)=>'<div class="s51-card" style="--s58-span:'+layout.widths[i]+'">'+
+        groupBody(b,render,layout.nestedColumns)+'</div>').join("");
+      const markup=band(tree.lead,layout.principal)+body+band(tree.tail,layout.principal);
+      add(parts,"s51-tree-"+layout.kind,layout.columns,50,138,markup);
     }
   }
   // Sibling panels may have heterogeneous leaf kinds. Each panel is a
@@ -247,7 +307,7 @@ export function combine(map:Choice[][],g:Indexed,base:number,density:string,id:P
       const min=heading?2:1;
       let at=-1,score=Infinity;
       for(let k=min;k<cells.length;k++){
-        if(captions.has(cells[k].i))continue;
+        if(attached.has(cells[k].i))continue;
         if(cells[k-1].kind==="heading")continue;
         const difference=Math.abs(mass-2*sum(cells.slice(0,k)));
         if(difference<score){at=k;score=difference}
@@ -258,9 +318,9 @@ export function combine(map:Choice[][],g:Indexed,base:number,density:string,id:P
       const benefit=34+Math.min(66,8*cells.length)+(heading?12:0)+(ordered?45:0)+(kinds.has("table")&&kinds.has("evidence")?52:0);
       // A direct heading owns its body. Keep all leaves until a conflict
       // is demonstrated by measurement, not merely by differing kinds.
-      if(!sparse)for(const p of partitions(cells,captions))
+      if(!sparse)for(const p of partitions(cells,attached))
         add(p.groups.map(wrap),p.shape,2,p.ratio,benefit+p.gain);
-      for(const proposal of alternatives(cells,captions,sparse))add(proposal.groups.map(wrap),proposal.shape,2,proposal.ratio,benefit+proposal.gain);
+      for(const proposal of alternatives(cells,attached,sparse))add(proposal.groups.map(wrap),proposal.shape,2,proposal.ratio,benefit+proposal.gain);
       if(at!==-1){
         const left=wrap(cells.slice(0,at)),right=wrap(cells.slice(at));
         const ratio=Math.max(34,Math.min(66,Math.round(left.weight*100/mass)));

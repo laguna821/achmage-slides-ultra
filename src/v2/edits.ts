@@ -44,15 +44,47 @@ export class FigureBook {
   group = 0;
   anchor?: string;
   private occurrences = new Map<string, number>();
+  // Trial books share only preassigned source addresses. An unselected
+  // duplicate must still occupy its original ordinal when restoring edits.
+  private reservations = new WeakMap<DiagramSpec,{content:string;ordinal:number}>();
   constructor(private readonly saved: Record<string, FigurePatch>) {}
+  get hasSavedEdits() { return Object.keys(this.saved).length>0; }
   options(key: string) {
     return this.saved[key] ?? {};
+  }
+  // Match visibility/edit identity before deciding whether a new chart is
+  // allowed. A structured source still needs its previous visibility key.
+  async savedClaims(
+    charts: readonly import("../../studies/document/ownership").Projection[],
+    heading: string,
+    page: number,
+  ) {
+    const sources = new Set<string>();
+    const assertions = new Map<string, string>();
+    if (this.hasSavedEdits) for (const p of charts) {
+      const l = p.license;
+      if (!l?.ok || !p.assertion) continue;
+      for (const assertion of [p.assertion, p.previousAssertion]) {
+        if (!assertion) continue;
+        const slot = await this.trial().add(
+          { family: "bar", labels: l.labels, values: l.values, assertion },
+          heading, JSON.stringify([l.metric, l.labels, l.values]), page,
+        );
+        if (Object.keys(this.options(slot.key)).length) {
+          sources.add(l.sourceOccurrenceId);
+          assertions.set(p.assertion, assertion);
+          break;
+        }
+      }
+    }
+    return { sources, assertions };
   }
   trial() {
     const copy = new FigureBook(this.saved);
     copy.anchor = this.anchor;
     copy.group = this.group;
     copy.occurrences = new Map(this.occurrences);
+    copy.reservations = this.reservations;
     return copy;
   }
   accept(copy: FigureBook) {
@@ -64,6 +96,7 @@ export class FigureBook {
     context: string,
     source: string,
     page: number,
+    reserve = false,
   ) {
     const content = JSON.stringify([
       this.anchor ?? this.group,
@@ -72,8 +105,11 @@ export class FigureBook {
       source,
       ...(original.assertion ? [original.assertion] : []),
     ]);
-    const ordinal = this.occurrences.get(content) ?? 0;
-    this.occurrences.set(content, ordinal + 1);
+    const next = this.occurrences.get(content) ?? 0;
+    const pinned = this.reservations.get(original);
+    const ordinal = !reserve && pinned?.content === content ? pinned.ordinal : next;
+    if (reserve) this.reservations.set(original,{content,ordinal});
+    this.occurrences.set(content, Math.max(next,ordinal + 1));
     const data = new TextEncoder().encode(content + "#" + ordinal);
     const hash = await crypto.subtle.digest("SHA-256", data);
     let key = Array.from(new Uint8Array(hash), (v) =>

@@ -1,9 +1,9 @@
-import {frame,assign,id,key,type ResolutionTrace,type SourceRef,type Role,type ObservationFrame} from "../../src/v6/binding/model";
+import {frame,assign,id,key,observationRoles,sharedRoles,type ResolutionTrace,type SourceRef,type Role,type ObservationFrame} from "../../src/v6/binding/model";
 import {nominalField} from "../reading/level";
 import type {NumericKind} from "../../src/v6/parallel/contracts";
 import type {Scope} from "../../src/v6/materials/model";
 export type Ref=SourceRef;
-export type UnitRow={value:Ref;field?:Ref;axis?:Ref;unit?:Ref;condition?:Ref;entity?:Ref;predicate?:Ref;actor?:Ref};
+export type UnitRow={value:Ref;fieldParts?:Ref[];domain?:Ref[];candidates?:ObservationFrame["candidates"]}&Partial<Record<Role,Ref>>;
 export type Remainder={ref:Ref;kind:"change"|"separate"|"unknown";proof:Ref[]};
 export type Option=ResolutionTrace & {residual:Remainder[];basis:string;rights:string[]};
 export type Region={start:number;end:number;source:"operands"|"grid";paths:Option[];why:string[]};
@@ -23,7 +23,7 @@ export function trial(group:Region,basis:string,scope:Scope,data:UnitRow[],resid
   const why=new Set([...group.why,...hold]);
   if(scope==="task"||scope==="callout")why.add("protected");
   if(data.length<2||data.length>64)why.add("cardinality");
-  const roles:Role[]=["axis","field","unit","entity","condition","actor","predicate"];
+  const roles=observationRoles.filter(k=>k!=="value");
   const rows:ObservationFrame[]=data.map((input,i)=>{
     const f=frame(input.value);
     const kind=numericKind(input);
@@ -35,7 +35,9 @@ export function trial(group:Region,basis:string,scope:Scope,data:UnitRow[],resid
       if(!r.text||overlap(r,input.value))why.add("unlicensed");
       assign(f,k,r,group.source==="grid"?"schema":"syntax");
     }
-    if(input.axis)f.domain=[input.axis];
+    f.domain=input.domain?.slice()??(input.axis?[input.axis]:[]);
+    if(input.fieldParts)f.fieldParts=input.fieldParts.slice();
+    if(input.candidates)f.candidates.push(...input.candidates);
     if(!input.axis||!input.field||overlap(input.axis,input.field))why.add("role");
     return f;
   });
@@ -47,10 +49,6 @@ export function trial(group:Region,basis:string,scope:Scope,data:UnitRow[],resid
   const rights=rows.map(r=>id(r.value)),reasons=[...why].sort();
   const t:Option={start:group.start,end:group.end,kind:group.source==="grid"?"table":"prose",basis,scope,
     status:reasons.length?"suggested":"confirmed",rows,shared:[],residual,rights,reasons};
-  for(const role of ["entity","unit","field","condition","predicate","actor"] as const){
-    const ref=rows[0]?.[role];
-    if(ref&&rows.length>1&&rows.every(r=>r[role]&&id(r[role]!)===id(ref)))
-      t.shared.push({role,donor:ref,receivers:rows.map((_,i)=>i)});
-  }
+  t.shared=sharedRoles(rows);
   group.paths.push(t);
 }

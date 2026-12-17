@@ -149,6 +149,16 @@
 | R-142 | `same-page-reading-ceiling` | 현재 그림만 고쳤을 때 근거를 같이 보여 줄 수 있는 최대 관계 수 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-142.md) |
 | R-143 | `korean-line-break-choice` | 어절과 카드 높이를 언제 함께 결정해야 하는가 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-143.md) |
 | R-144 | `document-release-51` | 문서 조판과 원표 비교를 함께 제공하는 5.1.0 배포 | complete | 2026-12-16 | 2027-01-16 | [open](reports/R-144.md) |
+| R-145 | `infographic-catalog-adoption` | 공냥이 인포그래픽의 유형·조각·조합을 Ultra에 이식하는 범위 | complete | 2026-12-16 | 2027-01-16 | [open](reports/R-145.md) |
+| R-146 | `evidence-bound-visual-choice` | 원문을 보존하는 결정론적 도식 선택과 복합 화면 검증 | complete | 2026-12-16 | 2027-01-16 | [open](reports/R-146.md) |
+| R-147 | `layered-choice-and-entrance` | 문서 전체의 회피 조건과 도식별 재진입 재생 | complete | 2026-12-16 | 2027-01-16 | [open](reports/R-147.md) |
+| R-148 | `whole-slide-message-hierarchy` | 한 장의 중심 메시지와 조립 후 시각 위계 판정 | complete | 2026-12-16 | 2027-01-16 | [open](reports/R-148.md) |
+| R-149 | `scope-preserving-hierarchical-composition` | 한 장에서 하위 근거의 소속과 공통 귀결을 보존하는 조건 | complete | 2026-12-16 | 2027-01-16 | [open](reports/R-149.md) |
+| R-150 | `cross-sentence-role-recovery-and-candidate-loss` | 비교 관계의 첫 손실과 문장 사이 빈 역할의 복원 조건 | complete | 2026-12-16 | 2027-01-16 | [open](reports/R-150.md) |
+| R-151 | `source-decision-scope-and-realized-pagination` | 판단의 적용 집합과 장수 증가를 분리하는 경계 선택 | complete | 2026-12-16 | 2027-01-16 | [open](reports/R-151.md) |
+| R-152 | `validity-of-reading-and-comparison-criteria` | 관계 정답과 한 장 판정이 사람의 독해를 대변하는가 | complete | 2026-12-16 | 2027-03-16 | [open](reports/R-152.md) |
+| R-153 | `presentation-rhythm-before-pagination` | 발표자가 가리킬 관계와 실제 조판 경계의 결정 시점 | complete | 2026-12-17 | 2027-03-17 | [open](reports/R-153.md) |
+| R-154 | `presentation-pagination-release-contract` | 발표 조판의 실측 단위와 기존 설정을 보존하는 출시 조건 | complete | 2026-12-17 | 2027-03-17 | [open](reports/R-154.md) |
 <!-- research-register:end -->
 
 자동 생성 구간은 직접 수정하지 않는다. 보고서 frontmatter를 수정한 뒤 `npm run research:sync`를 실행한다.

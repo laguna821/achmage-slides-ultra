@@ -74,6 +74,27 @@ The weight of Cotton and Linen was 12 kg and 18 kg, respectively.
 const channel = "archival";
 \`\`\`
 `;
+// Keep the exported comparison corpus stable. These structured inputs belong to this view check.
+const viewFixture=fixture+`
+## 공정별 예산
+
+| 구역 | 예산 |
+|---|---|
+| 동관 | 30억 원 |
+| 서관 | 20억 원 |
+
+## 목표와 실적
+
+| 항목 | 실적(명) | 목표(명) |
+|---|---:|---:|
+| 서울 | 84 | 95 |
+| 부산 | 121 | 120 |
+| 대전 | 70 | 90 |
+
+---
+
+**어디에서 달라졌을까?**
+`;
 export async function harness(root=process.cwd()){
 const bundle = await build({
   stdin: {
@@ -257,14 +278,14 @@ async function verify(){
      if(!r.width||!r.height||r.left<bounds.left-1||r.top<bounds.top-1||r.right>bounds.right+1||r.bottom>bounds.bottom+1)issue.push([i,el.tagName]);
     }
     for(const el of area.querySelectorAll("table"))sizes.push(parseFloat(win.getComputedStyle(el).fontSize));
-    if(area.querySelector(".v4-board, .measured-table, .chart-context, .s52-axis") && area.querySelector("figure"))renders.push(i);
-    if(area.querySelector(".v5-anchor"))samples.push(Math.round(parseFloat(win.getComputedStyle(area.querySelector(".v5-anchor")).fontSize)));
+    if(area.querySelector(".v4-board, .measured-table, .chart-context, .s52-axis, table") && area.querySelector("figure"))renders.push(i);
+    for(const focus of area.querySelectorAll(".v5-anchor,.asu-focus"))samples.push(Math.round(parseFloat(win.getComputedStyle(focus).fontSize)));
    }
    for(let i=1;i<cards.length;i++)doc.getElementById("prev").click();
    const text=doc.getElementById("stage").textContent;
    const kept=["동관의 예산은 30억 원이고 서관의 예산은 20억 원이다.","F-225","F-200","R3","검토 일지",'const channel = "archival";'].every(s=>text.includes(s));
    return {theme,tone,density,kept,issue,charts:renders.length,frames:cards.length,small:Math.min(...sizes),display:samples,brand:doc.body.dataset.brand,contours:!!doc.querySelector(".v5-plate"),table:cards.findIndex(c=>c.querySelector("table"))};
-  },{theme,tone,density,md:fixture,extra});
+  },{theme,tone,density,md:viewFixture,extra});
   // Browser touch arbitration can emit pointercancel even when the
   // synthetic event dispatch above has a correct down/move/up timeline.
   const session=await page.context().newCDPSession(page);
@@ -370,7 +391,7 @@ async function verify(){
     coverage.push(deck.slideCount);
    }
    return {hashes:new Set(keys).size,frames:coverage};
-  },fixture);
+  },viewFixture);
   assert.equal(audit.hashes,1);
   console.log("Repeated layout",audit);
   assert.deepEqual(errors,[]);assert.deepEqual(requests,[]);
