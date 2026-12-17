@@ -73,7 +73,20 @@ export async function checkRoutes(page, output) {
       fig
         .locator(".pele-edge[data-trace]")
         .evaluateAll((es) => es.map((x) => x.getAttribute("data-id")).sort());
-    const box = await node("A").boundingBox();
+    // The new drawing may still be scaling when its first mark appears.
+    // Compare the same view at rest before and after pointer inspection.
+    const rest = async () => {
+      await p.evaluate(async () => {
+        await document.fonts.ready;
+        await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+        const finite=document.getAnimations().filter(a=>Number.isFinite(a.effect?.getComputedTiming().endTime));
+        await Promise.allSettled(finite.map(a=>a.finished));
+      });
+      await p.waitForFunction(()=>!document.querySelector(".slide:not([hidden]) [data-motion-part]"));
+      await node("A").hover({trial:true});
+      return node("A").boundingBox();
+    };
+    const box = await rest();
     const slide = p.locator(".slide:visible").first();
     assert.deepEqual(
       await slide.evaluate((el) => {
@@ -139,7 +152,7 @@ export async function checkRoutes(page, output) {
     assert.ok((await traced()).includes("pipe"));
     await node("E").hover();
     assert.ok(!(await traced()).includes("L_D_F_0"));
-    assert.deepEqual(await node("A").boundingBox(), box);
+    assert.deepEqual(await rest(), box);
     await node("C").click();
     const zoom = p.locator("#picture");
     assert.equal(

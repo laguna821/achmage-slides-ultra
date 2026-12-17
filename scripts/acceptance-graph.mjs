@@ -212,7 +212,8 @@ const vault = {
 };
 const release = attachMediaEvents(vault);
 for (const [layoutEngine, raw] of [["semantic", "# Heading ![[a.png|x|320x180]]"], ["v2", "![[a.png|x|320x180]]"]]) {
-  const s = {...DEFAULT_SETTINGS, layoutEngine, cacheLayouts: true};
+  // The Node fixture supplies storage and vault events, with no document or fonts.
+  const s = {...DEFAULT_SETTINGS, layoutEngine, semanticSelection:"baseline", cacheLayouts: true};
   const lookup = (cache) => cache.lookup(raw, vault, s, {}, {sourcePath:"sample.md"});
   const save = async () => {
     const cache = new LayoutCache();
