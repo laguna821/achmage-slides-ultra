@@ -1,6 +1,6 @@
 import {arm as variant, type DocumentGroup} from "../../studies/document/ownership";
 import {options as candidates50} from "../../studies/document/projection";
-import {agrees,replayComponents,tableTrack} from "../../studies/reading/physical";
+import {agrees,openTail,preservesJoin,replayComponents,tableTrack} from "../../studies/reading/physical";
 import type {Edge as ReadingEdge} from "../../studies/document/planner";
 import {footprint} from "../../studies/reading/spread";
 import {pace} from "../../studies/reading/pace";
@@ -2996,6 +2996,8 @@ export async function paginate(
         return start;
       }
       let observing:ReadingEdge|undefined;
+      const separate=new Set<number>();
+      const observedSheets=()=>pages.slice(observedAt).map(p=>({foot:p.direction52,verdict:p.slideReview!}));
       // The first realization is a transaction, never a duplicate render
       // request. It uses native list/table splitting, real headers, bitmap
       // sizes and the actual FigureBook. A protected region is not reopened.
@@ -3078,10 +3080,14 @@ export async function paginate(
           if(pending){commit(pending);pending=""}
           section=undefined;
         }
-        if(observing&&i===observing.end){
+        // Closing every observed run here would turn a measurement into
+        // an artificial break. Stage a still-open tail with its successor.
+        const join=observing&&i===observing.end&&held&&!separate.has(i)&&through===i-1
+          ?openTail(observing.sheets!,observedSheets(),firstBlock,selected50.get(i),rollbackFences):undefined;
+        if(!join&&observing&&i===observing.end){
           flush(true);
           if(pending){commit(pending);pending=""}
-          const actual=pages.slice(observedAt).map(p=>({foot:p.direction52,verdict:p.slideReview!}));
+          const actual=observedSheets();
           const same=actual.every(s=>s.verdict)&&agrees(observing.sheets!,actual);
           observing=undefined;
           if(!same){
@@ -3095,10 +3101,10 @@ export async function paginate(
           if(priceNative()){i=-1;continue;}
           break;
         }
-        if(checkpoint&&(i>=checkpoint.end||rollbackFences.has(i)))checkpoint=undefined;
+        if(!join&&checkpoint&&(i>=checkpoint.end||rollbackFences.has(i)))checkpoint=undefined;
         const until=windows.get(i);
-        if(until!==undefined)checkpoint=journal(i,until);
-        if(replay.has(i)){observedAt=pages.length;observing=replay.get(i)}
+        if(!join&&until!==undefined)checkpoint=journal(i,until);
+        if(!join&&replay.has(i)){observedAt=pages.length;observing=replay.get(i)}
         while(bounds50[boundary50]<i)boundary50++;
         const limit=bounds50[boundary50]===i&&!selected50.has(i)?bounds50[boundary50+1]:bounds50[boundary50];
         // Native lookahead may consume the run of skipped blocks, but cannot
@@ -3116,7 +3122,7 @@ export async function paginate(
         if(picked?.html){
           if(held){
             if(ledger52[i])ledger52[i].carry++;
-            if(!trial(held+pending+picked.html))carryHeading();
+            if(!join&&!trial(held+pending+picked.html))carryHeading();
           }
           const batch=await stageTask(picked,selected50,recoveryGaps,rollbackFences,
             {book,markup:"",first:firstBlock,prefix:""},async(picked,previous,offset)=>{
@@ -3165,16 +3171,23 @@ export async function paginate(
             }
             markup=transform(markup,swaps)??"";if(markup&&account)account.final++;
             if(markup&&trial(prefix+markup)&&verifiedGrid(area)&&insideBoard(area)&&geometry(area)&&receipts.every(valid=>valid())&&(picked.shape!=="s52-matrix"||onScale(area,scales))&&
-                (!assessment||!reader||first===picked.start||!assessment.measuredOnly)){
+                (!assessment||!reader||first===picked.start||!assessment.measuredOnly||join&&!offset)){
               if(assessment&&reader){
-                const final=assessSlide(reader.intent(first,picked.end),area,facetProofs,staticOutput);
+                const final=assessSlide(pageIntent(first,picked.end),area,facetProofs,staticOutput);
+                if(join&&!offset&&(!picked.verdict||!preservesJoin(join,picked.verdict,final)))return;
                 if(final.status==="violation"||picked.verdict?.satisfied?.some(id=>!final.satisfied?.includes(id)))return;
               }
               return {book:staged,markup,first,prefix};
             }
             return undefined;
           });
+          if(join&&batch.failed){
+            // The trial book was never accepted. Close and verify the old
+            // page on re-entry, then try the successor alone exactly once.
+            separate.add(i);activeBlock=through=i-1;i--;continue;
+          }
           if(!batch.failed){
+            if(join)observing=undefined;
             for(const {edge,value} of batch.ready){
               const {markup,prefix,first,book:staged}=value;
               const account=ledger52[edge.start];
