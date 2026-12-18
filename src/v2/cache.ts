@@ -49,14 +49,14 @@ async function fontMetrics(host:Document,d:ReturnType<typeof design>){
   }finally{plane.remove()}
 }
 const SCHEMA = {
-  parser: 14,
+  parser: 15,
   document: 2,
   lex: LEX_VERSION,
   relations: 30,
-  reading: 12,
+  reading: 13,
   representation: 7,
-  measurement: 54,
-  grammar: 42,
+  measurement: 55,
+  grammar: 43,
   typography: 8,
   atlas: 6,
   fonts: 2,

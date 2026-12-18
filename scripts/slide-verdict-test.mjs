@@ -8,6 +8,7 @@ import path from "node:path";
 const source = await build({stdin:{resolveDir:process.cwd(),contents:[
   'export {selection,allocate,stageTask,reopenWindows} from "./studies/reading/search"',
   'export {taskGaps} from "./studies/reading/task-tree"',
+  'export {sequenceInk} from "./studies/reading/physical"',
   'export {slideIntent} from "./studies/reading/slide-intent"',
   'export {nativeSurfaces,prefixSurfaces} from "./studies/reading/reserve"',
   'export {readPath,footprint} from "./studies/reading/spread"',
@@ -22,6 +23,19 @@ function check(name,test){
 }
 const one=(key,extra={})=>({start:0,end:1,cost:0,benefit:1,shape:"same",html:"same",intent:{key,purpose:"comparison",status:"resolved",keep:[],boundaries:[],reasons:[],primary:[]},...extra});
 const a=one("both"),b=one("last");
+check("only ordered visible words can restore a sequence spread across tracks",()=>{
+  const words=["Open the signed document from the archive.","Check the figures for this fiscal year.","Send the complete report to the editor."];
+  const row=words.map((text,i)=>({kind:"text",text,box:{x:260*i,y:30,w:240,h:20},size:30,weight:600,flow:i}));
+  const seen=items=>api.sequenceInk(words.join(" "),items);
+  assert.ok(seen(row));
+  assert.ok(!seen([row[0],row[2]]));
+  assert.ok(!seen(row.slice(0,-1)));
+  assert.ok(!seen([row[0],row[1],{...row[2],cropped:true}]));
+  assert.ok(!seen([row[0],row[2],row[1]]));
+  assert.ok(!seen([row[0],{...row[1],box:row[2].box},{...row[2],box:row[1].box}]));
+  assert.ok(!seen([row[0],{...row[1],cropped:true},row[2]]));
+  assert.ok(!seen([row[0],{...row[1],contrast:1},row[2]]));
+});
 check("a measured licensed page may consume a plain prefix only under the same authority",()=>{
   const figure={license:{ok:true,sourceOccurrenceId:"source-event"}};
   const row=one("graphic",{html:"<figure></figure>",figure,start:1,end:2});

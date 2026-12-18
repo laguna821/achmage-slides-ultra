@@ -47,6 +47,32 @@ export function readingGroups(g:DocumentGroup,scope:ReturnType<typeof editorialS
   return groups;
 }
 
+// A split sequence needs its entire sentence in contiguous, visible,
+// physically ordered runs, including the last step.
+// Never extend lookup, numbers, qualifiers or ownership across tracks.
+export function sequenceInk(anchor:string,items:readonly VisibleText[]){
+  const clean=(s:string)=>visibleName(s).replace(/\s+/gu,"");
+  const key=clean(anchor);
+  if(key.length<10||!/[\p{L}]/u.test(key))return false;
+  for(let i=0;i<items.length;i++){
+    let text="";
+    for(let j=i;j<Math.min(items.length,i+16);j++){
+      const item=items[j],b=item.box;
+      if(item.kind!=="text"||item.cropped||(item.contrast??21)<1.5||b.w<=0||b.h<=0)break;
+      if(j>i){
+        const prev=items[j-1],a=prev.box;
+        const below=b.y>=a.y+a.h-2;
+        const right=b.x>=a.x+a.w-2&&Math.max(a.y,b.y)<Math.min(a.y+a.h,b.y+b.h);
+        if(!below&&!right&&!(item.flow!==undefined&&item.flow===prev.flow&&b.y>=a.y-2&&b.x>=a.x))break;
+      }
+      text+=clean(item.text);
+      if(j>i&&text===key)return true;
+      if(!key.startsWith(text)||text.length===key.length)break;
+    }
+  }
+  return false;
+}
+
 // Full rendered text runs in document order. IDs, styling classes and
 // candidate assertions do not attest that an occurrence actually survived.
 export function provedGroups(groups:readonly ReadingGroup[],items:readonly VisibleText[]){

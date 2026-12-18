@@ -8,7 +8,7 @@ export function installInteractions(
   const stage = doc.getElementById("stage")!;
   const win = doc.defaultView!;
   const query =
-    ".v4-poster,.v5-anchor,.v4-cell,.v4-story>div,.v4-notes,.v4-copy,.v4-plot,.hero,.headline,.item,.running,.folio,.bar,th,td,tr,blockquote,.table-note,.prose>div,.prose.solo,pre,.area img,mark,.area a,.area>h3,.preface>h3,.diagram,.area>p,li,.lead,.evidence";
+    ".v4-poster,.v5-anchor,.v4-cell,.v4-story>div,.v4-notes,.v4-copy,.v4-plot,.hero,.headline,.item,.running,.folio,.bar,th,td,tr,blockquote,.table-note,.prose>div,.prose.solo,pre,.area img,mark,.area a,.area>h3,.preface>h3,.diagram,.area>p,li,.lead,.evidence,.asu-voice-layout .asu-introduction>p,.asu-voice-layout .asu-utterance,.asu-coda .asu-example-intro,.asu-coda .asu-expression,.asu-coda .asu-insight,.asu-prose-view [data-prose-part],.asu-linked-list>p,.asu-measure>div>p,.asu-measure aside,.asu-passages>p,.asu-sequence>div,.asu-passage:not(.asu-sequence)>p,.asu-lead>p,.asu-editorial>p,.schema-map>[role=listitem]";
   let last: HTMLElement | undefined,
     timer = 0,
     tick = 0,
@@ -67,6 +67,12 @@ export function installInteractions(
     if (e.matches(".table-note")) mark(e.previousElementSibling);
     if (e.matches(".headline,.area>h3,.preface>h3")) mark(e.nextElementSibling);
     if (e.matches(".hero")) mark(e.closest(".sheet")?.querySelector(".scene"));
+    if(e.matches("[data-prose-part=step],[data-prose-part=member]"))
+      mark(e.closest(".asu-prose-view")?.querySelector("[data-prose-part=actor],[data-prose-part=parent]"));
+    if(e.matches(".asu-linked-list li"))mark(e.closest(".asu-linked-list")?.querySelector("p"));
+    if(e.matches(".asu-measure .bar"))mark(e.closest(".asu-measure")?.querySelector("p"));
+    if(e.matches(".asu-expression"))mark(e.closest(".asu-coda")?.querySelector(".asu-emphasis"));
+    if(e.matches(".asu-introduction>p"))mark(e.closest(".asu-voice-layout")?.querySelector(".asu-utterance"));
     if (!e.matches(".diagram")) return;
     if (e.querySelector("svg[data-network]")) return;
     const g = node.closest(
@@ -215,6 +221,8 @@ body.reactive .sheet.energy.dark{--pulse:var(--shine)}
 .reactive .sheet td.motion-peer{background-color:var(--soft)}
 .reactive .sheet th.motion-peer{box-shadow:inset 0 -7px 0 var(--pulse)}
 .reactive .sheet table tr td[data-point],.reactive .sheet table tr th[data-point]{box-shadow:inset 0 0 0 4px var(--pulse)}
+.reactive .sheet :is(.asu-voice-layout .asu-introduction>p,.asu-voice-layout .asu-utterance,.asu-coda .asu-example-intro,.asu-coda .asu-expression,.asu-coda .asu-insight,.asu-prose-view [data-prose-part],.asu-linked-list>p,.asu-measure>div>p,.asu-measure aside,.asu-passages>p,.asu-sequence>div,.asu-passage:not(.asu-sequence)>p,.asu-lead>p,.asu-editorial>p,.schema-map>[role=listitem])[data-point]{box-shadow:inset 0 -5px var(--pulse);background-image:radial-gradient(ellipse 68% 120% at var(--mx) var(--my),var(--soft),transparent)}
+.reactive .sheet :is(.asu-emphasis,.asu-utterance,[data-prose-part],.asu-measure p,.asu-linked-list>p).motion-peer{color:var(--accent);text-decoration:underline;text-underline-offset:.12em}
 .reactive .sheet .bar:is(.linked,[data-point]) i{filter:drop-shadow(0 0 11px var(--pulse))}
 .reactive .sheet .bar:is(.linked,[data-point]) strong{color:var(--accent);text-decoration:underline}
 .reactive .sheet .diagram .motion-peer{filter:drop-shadow(0 0 7px var(--pulse))}

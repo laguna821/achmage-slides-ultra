@@ -204,9 +204,13 @@ export function verify(l:License,labels:string[],values:string[],title:string,qu
 // A verbatim contrast has no numerical scale. Both displayed fragments must
 // be independently located in the same unguarded passage, in reading order.
 // Every numeral must remain on its own side, including a stated delta.
-export function verbatimPair(raw:string,f:import("../../src/v4/evidence").RelationEvidence,p:import("../../src/v4/binding").Passage){
+export function verbatimPair(raw:string,f:import("../../src/v4/evidence").RelationEvidence,p:import("../../src/v4/binding").Passage,asText=false){
   const proof=f.proof;
-  if(!proof||f.kind!=="comparison"||f.status!=="confirmed"||f.partition||f.measure||f.through||
+  // A suggested numeric *encoding* with no values cannot be a chart. Its
+  // two verbatim, bound clauses can still be read as a textual contrast.
+  const literal=asText&&f.status==="suggested"&&f.binding?.state==="bound"&&
+    f.option?.spec.family==="bar"&&!f.option.spec.values?.length&&!/\p{N}/u.test(raw);
+  if(!proof||f.kind!=="comparison"||(!literal&&f.status!=="confirmed")||f.partition||f.measure||f.through||
     f.condition!==undefined||f.slots?.length||f.witness||f.observations?.length!==0||proof.values.length||
     proof.labels.length!==2||f.labels.length!==2||p.guard||p.voice||p.fenced||p.task===false)return false;
   const [left,right]=proof.labels;

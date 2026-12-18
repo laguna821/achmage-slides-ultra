@@ -1,5 +1,5 @@
 import {readingGroups,type ReadingGroup} from "../../studies/reading/physical";
-import {editorialChoices,editorialScope,structured} from "../../studies/reading/editorial";
+import {editorialChoices,editorialScope,introducesList,introducesVoice,structured} from "../../studies/reading/editorial";
 import {slideIntent,type SlideIntent} from "../../studies/reading/slide-intent";
 import {taskObligations} from "../../studies/reading/task-tree";
 import type { Block } from "../v2/source";
@@ -139,7 +139,10 @@ export function readingPolicy(g:DocumentGroup,saved:ReadonlySet<string>=new Set(
   // A question may face its supporting list on the same page. Only exact
   // source links, heading bodies, observations and their conditions must
   // remain on the same track. Page obligations still cover every join.
+  for(const b of blocks)if(introducesVoice(g,b.index))link(b.index+1,"quoted-reply");
   const columnTies=new Set(links.keys());
+  for(const b of blocks)if(blocks[b.index+1]?.kind==="list"&&introducesList(g,b.index))
+    link(b.index+1,"list-introduction");
   for(const s of scope.spans)if(s.role==="qualifier"&&s.block>0)columnTies.add(s.block);
   for(const gap of scope.joins)link(gap,"meaning-group");
   const together=[...links.keys()].sort((a,b)=>a-b);

@@ -43,6 +43,25 @@ const cases=[
  ["branches","## 보관 순서\n\n- 첫째 묶음\n  - 원고\n  - 표지\n  - 목록\n  - 색인\n  - 부록\n  - 번역\n- 둘째 묶음\n  - 사진\n  - 자료"],
  ["owners","## Decisions\n\n### North\n\nRiver access.\n\nOnly on weekdays.\n\n### South\n\nRail access.\n\nOnly in winter."],
 ];
+cases.push(
+ ["guarded","## Working notes\n\n> A draft says the east budget was 30 USD and the west budget was 20 USD.\n\n이것은 확정된 수치가 아니다."],
+ ["short-quote","> The question changes everything."],
+ ["short-callout","> [!quote]\n> **수십 번 연습한 사람이 무대에 섰다. 이제 청중에게 가장 먼저 들려줄 한 문장을 생각했다. 그가 첫마디를 꺼내기 전까지는 아무도 입을 열지 않았다.**"],
+ ["paired-voice","## 현장에서 무엇을 발견했는가?\n\n> [!quote] 현장 일지\n> 처음에는 규모만 기록하고 필요한 내용은 이어서 적었다.\n\n기록을 다시 읽은 `담당자`가 다음과 같이 답했다:\n\n*“가장 선명한 자국이 작업자가 처음에 보고한 위치와 전혀 다른 곳에서 나왔습니다. 저는 그때부터 큰 종이를 다루는 방식과 종이를 보관하는 방식이 서로 어떤 영향을 주는지 알아보기 시작했습니다.”*"],
+ ["examples","현장에서 반복해서 나온 말이 있었다. 기록을 보면 `처음부터` 또는 `원래부터` 혹은 `오래전부터` 같은 단어들이 등장한다. 사람들은 같은 장소를 기억하면서도 그곳이 언제부터 자신에게 특별했는지 다른 방식으로 설명했다. **시작을 기억하는 방식도 사람마다 달랐다.**"],
+ ["inline-body","연구팀은 \u0060가설\u0060이라는 말을 썼다. 그 말을 어떻게 이해했는지는 사람마다 달랐다. 손으로 기록한 노트를 관찰하다 보면 흥미로운 흔적이 나타난다. 한 사람이 직접 확인한 정보를 다른 사람이 읽을 때는 문맥을 살펴야 한다. 한 번의 확인으로 모든 문제가 풀릴 수 있겠는가? 답은 남은 자료를 얼마나 잘 보존했느냐에 달려 있다."],
+ ["chorus","> [!quote] 첫 번째 기록\n> 긴 겨울이 지나고 봄이 왔다.\n\n> [!quote] 두 번째 기록\n> 아침에는 새가 날고 있었다.\n\n> [!quote] 세 번째 기록\n> 귀를 기울여 보면 개울 소리가 들린다."],
+ ["chronology","## 변화의 기록\n\n2021년 개관, 2022년 장서 이전, 2024년 재개관."],
+ ["arrows","## 처리 안내\n\n절차는 신청 → 확인 → 대출."],
+ ["tree","## 우리 조직\n\n업무는 접수, 검토, 통지, 보관으로 구성된다."],
+ ["disabled","## 자동 표현 끄기\n\n2021년 개관, 2022년 장서 이전, 2024년 재개관.\n\n동관의 예산은 30억 원이고 서관의 예산은 20억 원이다."],
+ ["actions","## 실행\n\n사이트 실험을 시작했다. 에이전트는 웹사이트에 로그인하고, 참고 자료를 검색한 후 글을 작성해 문서를 제출했다. 몇 분이면 충분했다."],
+ ["members","## 분류\n\n**사업**은 교육, 연구, 봉사로 구성된다."],
+ ["sides","## 검토\n\n종이 서류는 보관이 쉬운 반면 전자 서류는 검색이 쉽다."],
+ ["because","검증 기록을 남겼다.\n\n따라서 절차를 채택했다."],
+ ["attached","## 판단의 기준\n\n우리가 직접 검토해야 하는 세 가지 기준은 다음과 같다.\n\n- 정확성\n- 책임 소재\n- 재현 가능성"],
+ ["units","## 기준\n\n동관의 면적은 30㎡이고 서관의 길이는 20m이다."]
+);
 const errorsSeen=[],results=[];
 const {browser,page,errors,requests}=await harness(root);
 const screen=await browser.newPage({viewport:{width:1920,height:1080}});
@@ -61,12 +80,33 @@ try {
  });
  // The layout-only branch predates schema 15. On upgrade, also check the
  // restored schema-14 file cover through the production settings migration.
- const expected=await page.evaluate(()=>defaults.settingsVersion>=15?"0,1,1,1,1,1":"0,1,1,1,1,0");
+ const expected="1,1,1,1,1,1";
+ const openings=await page.evaluate(async()=>{
+   const failures=[];
+   for(const density of ["sparse","adaptive","dense"])for(const [origin,md,title] of [
+     ["file","---\ntitle: Metadata\n---\n## Section\n\nBody.","File title"],
+     ["file","# Authored\n\nBody.\n\nMore.","Authored"],
+     ["file","Authored\n========\n\nBody.","Authored"],
+     ["file","# File title\n\nBody.","File title"],
+     ["file","Body.","File title"],
+     ["explicit","# File title\n\nBody.","File title"],
+     ["explicit","## Section\n\nBody.","File title"]]){
+     const r=await compose(md,{}, {...defaults,density,cacheLayouts:false,externalImages:false}, {},
+       {title:"File title",titleOrigin:origin,sourcePath:"File title.md",livePreview:true,editable:true});
+     const text=r.preview.pages.map(p=>new DOMParser().parseFromString(p.html,"text/html").querySelector(".area")?.textContent.trim());
+     if(text[0]!==title||text.join("").split(title).length!==2||text.join("").split("Body.").length!==2||
+        title!=="File title"&&text.join("").includes("File title"))failures.push([density,title,text]);
+   }
+   return failures;
+ });
+ if(openings.length)errorsSeen.push(["opening",openings]);
  if(titles.join(",")!==expected)errorsSeen.push(["semantic","title","file, explicit, authored, blocks, document, restored",titles]);
  for(const density of ["adaptive","dense","sparse"])for(const [id,md] of cases){
   const deck=await page.evaluate(async({md,density,id})=>{
    const s={...defaults,layoutEngine:"semantic",semanticSelection:"combined",externalImages:false,density,motion:"reduce",cacheLayouts:false};
    if(id==="passages")s.baseFontSize=18;
+   if(id==="disabled"){s.autoDiagrams=false;s.autoChart=false}
+   if(["short-callout","attached","paired-voice","examples","inline-body","chorus"].includes(id))s.baseFontSize=16;
    const r=await compose(md,{},s,{},{editable:true,livePreview:true,sourcePath:"public.md"});
    return {css:r.preview.css,pages:r.preview.pages.map(p=>p.html),tracks:r.preview.pages.map(p=>p.direction52)};
   },{md,density,id});
@@ -106,7 +146,15 @@ try {
       return {text:e.innerText.trim(),x:r.x,y:r.y,w:r.width,h:r.height,size:parseFloat(s.fontSize),weight:s.fontWeight};
     }).filter(x=>x.w>0&&x.h>0);
     const accents=rects("strong,mark"),voices=rects("[data-callout]"),items=rects('[role="listitem"],li');
-    return {lines,columns,broken,tracks,accents,voices,items,branchCount:originalText.split("첫째 묶음").length-1,figures:area.querySelectorAll("figure").length,svg:area.querySelectorAll("svg").length};
+    const ink=[...area.querySelectorAll('svg text,figure text,figure span,figure strong')].filter(x=>x.getBoundingClientRect().width>0).map(x=>x.textContent.trim());
+    const parts=[...area.querySelectorAll("[data-prose-part]")].map(e=>{
+      range.selectNodeContents(e);
+      const r=range.getBoundingClientRect();
+      return {text:e.innerText.trim(),x:r.x,y:r.y,w:r.width,h:r.height,size:parseFloat(getComputedStyle(e).fontSize)};
+    });
+    const bars=rects("figure .bar .track i");
+    const groups=rects(".asu-sequence > div");
+    return {lines,codes:rects("code"),columns,broken,tracks,accents,voices,items,ink,parts,bars,groups,branchCount:originalText.split("첫째 묶음").length-1,figures:area.querySelectorAll("figure").length,svg:area.querySelectorAll("svg").length};
    },id==="columns");
    if(id==="owners"){
     // Independently specified ground truth. Use the nearest preceding heading
@@ -151,8 +199,12 @@ try {
     for(const p of record.pages){
       const a=p.lines;
       check(a.length<=3,"independent prose piled on one page");
-      if(a.length>1)check(a.every((x,i)=>a.every((y,j)=>i===j||x.x+x.w<=y.x-12||y.x+y.w<=x.x-12)),
-        "paragraphs sharing a slide need separate reading columns");
+      if(a.length>1){
+        const columns=a.every((x,i)=>a.every((y,j)=>i===j||x.x+x.w<=y.x-12||y.x+y.w<=x.x-12));
+        const levels=p.groups.length===2&&a.length===2&&a[1].y-a[0].y-a[0].h>=Math.min(a[0].size,a[1].size)/2&&
+          a.every((line,i)=>line.y>=p.groups[i].y-1&&line.y+line.h<=p.groups[i].y+p.groups[i].h+1);
+        check(columns||levels,"paragraphs sharing a slide need separate reading tracks");
+      }
       check(a.every(x=>x.size>=26&&x.x>=0&&x.x+x.w<=1921&&x.y>=0&&x.y+x.h<=1081),"tiny or clipped body");
       check(a.every(x=>x.weight<700||x.h<3.6*x.size),"multi-sentence paragraph enlarged as a headline");
     }
@@ -201,7 +253,38 @@ try {
     check(texts.filter(t=>t.includes("복제조와 검수조")).length===1,"missing hierarchy text");
     check(!record.pages.some(p=>p.figures||p.svg),"unapproved hierarchy inference");
   }
-  if(id==="prose")check(!record.pages.some(p=>p.figures||p.svg),"unrequested visual");
+  if(id==="prose")check(record.pages.some(p=>p.figures&&["동관","서관","30억 원","20억 원"].every(s=>p.ink.some(x=>x.includes(s)))&&p.lines.some(l=>l.text.includes("공사비"))),"comparison and its exception must be visible together");
+  if(["chronology","arrows","tree"].includes(id)){
+    const marks={chronology:["개관","장서 이전","재개관"],arrows:["신청","확인","대출"],tree:["접수","검토","통지","보관"]}[id];
+    check(record.pages.some(p=>p.figures&&p.svg&&marks.every(word=>p.ink.some(t=>t.includes(word)))),"original interactive diagram and its marks");
+  }
+  if(id==="disabled")check(record.pages.every(p=>!p.figures&&!p.parts.length),"automatic controls not respected");
+  if(id==="prose")check(record.pages.some(p=>p.bars.length===2&&p.bars[1].w>50&&Math.abs(p.bars[0].w/p.bars[1].w-1.5)<.03),"painted bar scale");
+  if(id==="paired-voice"){
+    const pair=record.pages.find(p=>p.lines.some(l=>l.text.includes("담당자"))&&p.lines.some(l=>l.text.includes("선명한 자국")));
+    check(pair&&pair.lines.find(l=>l.text.includes("선명한 자국")).size>=36,"quoted reply must be visible with its introduction at reading scale");
+    check(all.some(l=>l.text.includes("현장에서 무엇")&&l.size>=40)&&all.some(l=>l.text.includes("처음에는 규모")&&l.size>=28),"short source board kept a miniature heading or note");
+  }
+  if(id==="examples"){
+    const norm=x=>x.replace(/\s/gu,"");
+    const page=record.pages.find(p=>p.codes.length===3&&p.accents.length===1);
+    check(page&&page.codes.every((r,i,a)=>!i||r.y>=a[i-1].y+a[i-1].h-2)&&page.accents[0].size>=48&&page.accents[0].size>1.18*page.codes[0].size,"marked examples or source emphasis collapsed into one line");
+    check(norm(texts.join(""))===norm(md.replace(/[*\x60]/gu,"")),"inline evidence changed or repeated");
+  }
+  if(id==="inline-body")check(all.some(l=>l.text.includes("가설")&&l.size>=30),"small two-line body at a low base size");
+  if(id==="chorus")check(all.length===3&&all.every(l=>l.size>=24),"small voices or lost attribution");
+  if(id==="short-callout")check(all.some(l=>l.text.includes("청중")&&l.size>=36&&l.h>60),"tiny isolated quote callout");
+  if(id==="actions"||id==="members"||id==="sides"||id==="because"){
+    const expected={actions:["로그인","검색한 후","작성해","제출했다"],members:["교육","연구","봉사"],sides:["보관","검색"],because:["기록","채택"]}[id];
+    check(record.pages.some(p=>{
+      const nodes=expected.map(word=>p.parts.find(x=>x.text.includes(word)));
+      return nodes.every((x,i)=>x&&x.size>=26&&x.x>=0&&x.y>=0&&x.x+x.w<=1921&&x.y+x.h<=1081&&
+        (i===0||nodes[i-1].x+nodes[i-1].w<=x.x-8||nodes[i-1].y+nodes[i-1].h<=x.y-8));
+    }),"separate visible evidence in reading order");
+  }
+  if(id==="guarded"||id==="units")check(!record.pages.some(p=>p.figures||p.svg),"unsafe or mixed units");
+  if(id==="attached")check(record.pages.some(p=>p.lines.some(l=>l.text.includes("세 가지"))&&["정확성","책임 소재","재현 가능성"].every(s=>p.items.some(x=>x.text.includes(s))||p.lines.some(x=>x.text.includes(s)))),"intro and evidence list");
+  if(id==="short-quote")check(all.some(l=>l.text==="The question changes everything."&&l.size>=42),"unreadable isolated quote");
   if(id==="repeat"){check(!record.pages.some(p=>p.broken),"Workshop split");check(texts.filter(t=>t==="Again.").length===2,"literal repetition")}
   if(id==="ending"){
    const evidence=["The first","The second","Therefore","Only if"];

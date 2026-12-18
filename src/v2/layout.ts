@@ -12,7 +12,9 @@ import {measuredDecisions} from "../v3/decision";
 import {assessSlide,finalReview,type PageReview} from "../../studies/reading/review";
 import {chartQuestion,slideIntent} from "../../studies/reading/slide-intent";
 import {nativeSurfaces,prefixSurfaces,proseCost} from "../../studies/reading/reserve";
-import {paragraphPages,fitParagraphs} from "../../studies/reading/paragraphs";
+import {nativeRelation,proseViews} from "../../studies/reading/proseViews";
+import {comparisonPage,linkedList,linkedVoice} from "../../studies/reading/editorial";
+import {paragraphPages,paragraphChoices,fitParagraphs,fitIsolated,fitVoices,fitCompactBoard} from "../../studies/reading/paragraphs";
 import {taskGaps} from "../../studies/reading/task-tree";
 import {allocate as search,stageTask,reopenWindows,type ReviewSearch} from "../../studies/reading/search";
 import {allocate,geometry} from "../../studies/section/measure";
@@ -478,6 +480,8 @@ export async function paginate(
           }else if(await saved(pick.spec)){editedFigures.add(j);continue}
         }
         if(approved)continue;
+        if(editorial&&s.autoDiagrams!==false&&!pref?.pinned&&!pref?.alternate&&!pref?.hideAuto&&
+            pick?.mode==="paired"&&pick.spec&&nativeRelation(original,j,pick.evidence))continue;
         choices.set(b,{mode:"text",reason:"원문 문장과 강조 유지",proposals:pick?.proposals});
       }
       let section:ReturnType<typeof sectionCosts>|undefined;
@@ -629,6 +633,22 @@ export async function paginate(
           if (text && text.length <= 172)
             html = measureFocus(html, focalRole(text) ?? "body", "") ?? html;
         }
+        if(editorial&&kind==="body"&&canSize&&s.tier3BodyPolishing&&!g.semantic?.provisional&&
+            !policy.pref.hideAuto&&!recovery&&!typePlan&&only?.kind==="flow"&&
+            !listSlices.has(firstBlock)&&!choices.get(only)?.spec&&!hasApproval(only)&&
+            !reader?.together.some(k=>k===firstBlock||k===firstBlock+1))
+          html=fitIsolated(area,html,only,d.base,trial)??html;
+        if(editorial&&kind==="body"&&canSize&&s.tier3BodyPolishing&&!g.semantic?.provisional&&
+           !policy.pref.hideAuto&&!typePlan&&!recovery&&firstBlock<last&&html.includes("asu-quote")){
+          const sources=original.blocks.slice(firstBlock,last+1);
+          if(sources.every((b,i)=>!choices.get(b)?.spec&&!hasApproval(b)&&!listSlices.has(firstBlock+i)))
+            html=fitVoices(area,html,sources,d.base,trial)??html;
+        }
+        if(editorial&&kind==="body"&&canSize&&s.tier3BodyPolishing&&!g.semantic?.provisional&&
+           !policy.pref.hideAuto&&!typePlan&&!recovery&&last>=firstBlock&&last-firstBlock<=5&&
+           original.blocks.slice(firstBlock,last+1).every((b,i)=>!b.restricted&&!b.superseded&&!b.media?.length&&
+             !b.clips?.length&&!hasApproval(b)&&!choices.get(b)?.spec&&!listSlices.has(firstBlock+i)))
+          html=fitCompactBoard(area,html,x=>trial(x)&&verifiedGrid(area)&&insideBoard(area)&&!!geometry(area))??html;
         if (!trial(html))
           throw new Error(
             "Slide " + (pages.length + 1) + " exceeds its safe area.",
@@ -877,7 +897,7 @@ export async function paginate(
           ...(review?{slideReview:review}:{}),
           allocation52:pages.length===startPage?ledger52:undefined,
           direction52:(editorial&&review?tableTrack(original,review.first,review.end,area):undefined)??
-            (variant(s)==="E"&&kind==="body"?footprint(area,!!reader):undefined),
+            (variant(s)==="E"&&kind==="body"?footprint(area,!!reader,editorial?review:undefined):undefined),
           plan,
           key: "",
           chapter,
@@ -1122,10 +1142,21 @@ export async function paginate(
         else split(g.heading);
         continue;
       }
+      // The opening H1 stands at the document boundary even at dense settings.
+      // Consume only its heading. All authored body blocks keep their offsets.
+      if(editorial&&opening&&canSize&&!g.headingClips&&!g.headingMedia?.length&&pending){
+        if(!focus(g.heading,"title","")){
+          const hero='<div class="hero">'+g.heading+'</div>';
+          if(trial(hero))commit(hero,"cover",-1);
+          else if(trial(pending))commit(pending,"cover",-1);
+          else split(pending,"cover");
+          pending="";
+        }
+      }
       const subtitle = g.blocks[0];
       if (
         canSize &&
-        !g.headingClips && g.blocks.length === 1 &&
+        pending && !g.headingClips && g.blocks.length === 1 &&
         /^<h1>/.test(g.heading) &&
         subtitle?.kind === "flow" && !subtitle.clips && !subtitle.superseded &&
         isParagraph(subtitle.html) &&
@@ -1148,7 +1179,7 @@ export async function paginate(
       // itself. Leave all body blocks, including the first, for the planner.
       if (
         canSize &&
-        opening && !g.headingClips &&
+        pending && opening && !g.headingClips &&
         g.blocks.length > 1 &&
         (policy.pref.density ?? s.density) !== "dense"
       ) {
@@ -2878,6 +2909,16 @@ export async function paginate(
         const projected=b.kind!=="table"&&length===1&&structure?.charts.some(p=>p.first===i&&p.last===i);
         return {kind:manual?"approved":projected?"competing":"paired",length};
       };
+      // A lock belongs to the full interval, including the continuation
+      // blocks that have no proposal of their own.
+      const reservedSource=new Set<number>(),manualSource=new Set<number>();
+      if(reader&&canSize)for(const [i,b] of original.blocks.entries()){
+        const lease=locked51(b,i);
+        if(lease)for(let j=i;j<Math.min(original.blocks.length,i+lease.length);j++){
+          reservedSource.add(j);
+          if(lease.kind!=="competing")manualSource.add(j);
+        }
+      }
       const tableSlots=new Map<number,{tag:string;graphic:string;custom?:boolean}>();
       let textOnly51=new Set<number>();
       const prepareSlot=async(i:number,editing:typeof book,position=pages.length)=>{
@@ -2900,10 +2941,13 @@ export async function paginate(
           !g.semantic?.provisional&&!policy.pref.hideAuto?
         paragraphPages(original,reader,density,d.base,width,j=>locked51(original.blocks[j],j)?.length??0):undefined;
       const forced=new Set(reader&&canSize?reader.boundaries:[]);
-      for(const k of passages?.fences??[])forced.add(k);
+      const passageChoices=passages&&reader?paragraphChoices(passages,d.base,d.width,areaHeight,density,reader.together,forced):undefined;
+      // Only the native fallback observes the old paragraph packing. A
+      // presentation proof can cross a suggested cut, never an author's turn.
+      const fallbackCuts=[...passages?.fences??[]].filter(k=>!reader?.columnTies.has(k));
       const assessment:ReviewSearch|undefined=reader&&canSize?{
         keep:new Set(reader.together),obligations:reader.obligations,fences:forced,measuredOnly:editorial,
-        track:editorial?(start,end,node)=>tableTrack(original,start,end,node):undefined,
+        track:editorial?(start,end,node)=>tableTrack(original,start,end,node)??footprint(node,true,reader.intent(start,end)):undefined,
         assess:(choice,node)=>assessSlide(choice.intent??reader.intent(choice.start,choice.end),node,facetProofs,staticOutput),
       }:undefined;
       const paths50=(()=>{
@@ -2925,7 +2969,7 @@ export async function paginate(
             return reader?.rank(rows)??rows;
           const portions=g.blocks.map((b,j)=>{
             if(b.kind!=="flow"||b.restricted||b.superseded||b.media?.length||b.clips?.length||
-                b.semantics?.graph?.callout||listMembers.has(j)||locked51(original.blocks[j],j)||
+                b.semantics?.graph?.callout||listMembers.has(j)||reservedSource.has(j)||
                 (!editorial&&(b.node?.proposals?.length||b.semantics?.relations.some(r=>r.status==="confirmed")))||
                 (j&&g.blocks[j-1].readWithNext&&g.blocks[j-1].kind!=="flow")||
                 !/^(?:<p\b|<h[1-6]\b)/i.test(b.html)||/<(?:img|math|figure|table|video|svg)\b/i.test(b.html))return;
@@ -2934,17 +2978,29 @@ export async function paginate(
           const runs=nativeSurfaces(portions,forced,reader.obligations);
           const combinations=prefixSurfaces(rows,portions,forced);
           const treatments=reader.editorial(portions,forced,d.base);
+          const relations=s.autoDiagrams!==false?proseViews(original,portions,forced,d.base):undefined;
           return reader.rank(rows.map((row,i)=>{
             const list=s.tier2Layouts&&listChoice(original.blocks[i],row);
             if(list)treatments[i].push(list);
             const plain=runs[i].filter(x=>!rows.slice(i,x.end).some(xs=>xs.some(c=>c.figure||c.claims?.length)));
-            // A measured paragraph page owns the source interval through
-            // selection, replay and native fallback. Do not let another
-            // proposal collect the same paragraphs into a text wall.
-            return [...treatments[i],...plain,...row,...combinations[i]].filter(c=>{
-              if(passages?.owned.size)for(let k=c.start;k<c.end;k++)if(passages.owned.has(k))return false;
-              return true;
-            });
+            const linked=portions[i]&&s.tier2Layouts&&!forced.has(i+1)&&!listMembers.has(i+1)&&
+              original.blocks[i+1]?.kind==="list"&&!reservedSource.has(i+1)?
+              linkedList(original,i,d.base):[];
+            const visual=s.autoChart===false||s.autoDiagrams===false?[]:
+              comparisonPage(original,allowed[i],d.base,portions)
+                .filter(c=>!original.blocks.slice(i,c.end).some((_,j)=>manualSource.has(i+j)));
+            const voice=s.tier2Layouts?linkedVoice(original,i,d.base,
+              j=>!reservedSource.has(j)&&!listMembers.has(j)&&(!(j>i)||!forced.has(j))):[];
+            const candidates=[...visual,...voice,...linked,...(relations?.[i]??[]),...(passageChoices?.[i]??[])];
+            for(const c of [...treatments[i],...plain,...row,...combinations[i]]){
+              // Long paragraphs need independent tracks. Keep alternatives
+              // that prove an actual relation or deliver a licensed mark.
+              if(!c.figure&&!c.claims?.length&&passages?.owned.size&&
+                 c.shape!=="editorial-series"&&
+                 original.blocks.slice(c.start,c.end).some((_,j)=>passages.owned.has(c.start+j)))continue;
+              candidates.push(c);
+            }
+            return candidates;
           }));
         };
         if(!original.sectionIndex||variant(s)!=="E")
@@ -3010,7 +3066,7 @@ export async function paginate(
         }else windows=reopenWindows(path,recoveryGaps,rollbackFences);
       }
       const recoveredEnds=new Set<number>();
-      const stops=()=>[...new Set([...selected50.keys(),...replay.keys(),...recoveredEnds,...forced,full50.blocks.length])].sort((a,b)=>a-b);
+      const stops=()=>[...new Set([...selected50.keys(),...replay.keys(),...recoveredEnds,...forced,...fallbackCuts,full50.blocks.length])].sort((a,b)=>a-b);
       let bounds50=stops();
       let boundary50=0;
       // If replay diverges, keep the unaffected prefix and suffix. Never
@@ -3145,7 +3201,7 @@ export async function paginate(
         g=limit>i&&limit<full50.blocks.length?{...full50,blocks:full50.blocks.slice(0,limit)}:full50;
         const b = g.blocks[i];
         activeBlock = through = i;
-        if(forced.has(i)&&held)flush();
+        if((forced.has(i)||passages?.fences.has(i)&&!reader?.columnTies.has(i))&&held)flush();
         if (!held && !pending.includes('class="evidence"')) firstBlock = i;
         const id = blockId(i);
         const nextBlock = g.blocks[i + 1];
@@ -3249,7 +3305,10 @@ export async function paginate(
           const next=bounds50[boundary50+1];
           if(next<full50.blocks.length){section=undefined;g={...full50,blocks:full50.blocks.slice(0,next)}}
         }
-        const passage=passages?.pages.get(i);
+        const fallback=passages?.pages.get(i);
+        const remaining=passages?.owned.has(i)&&passages.parts[i];
+        const passage=fallback&&fallback.end<=g.blocks.length?fallback:
+          remaining&&!assessment?.keep.has(i+1)&&!assessment?.keep.has(i)?{end:i+1,parts:[remaining]}:undefined;
         if(passage&&!held&&passage.end<=g.blocks.length){
           // The same physical trial and commit as the rest of the deck.
           // A grid that fails at reading size yields to individual paragraphs.

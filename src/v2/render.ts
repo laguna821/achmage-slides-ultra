@@ -1,6 +1,8 @@
 import {resolvedPrefix} from "../../studies/reading/ready";
 import {arm as variant} from "../../studies/document/ownership";
 import {prepare} from "../../studies/document/projection";
+import {proseViewCss} from "../../studies/reading/proseViews";
+import {compositionCss} from "../../studies/reading/editorial";
 import {spreadStyle} from "../../studies/reading/spread";
 import {readingStyle} from "../../studies/reading/transaction";
 import {sourceGridCss} from "../../studies/reading/sourcegrid";
@@ -84,7 +86,7 @@ export async function compose(
     s.externalImages,path,options.title,options.titleOrigin]):"";
   if(snapshot&&!snapshot.matches(markdown,vault,parseKey))throw Error("Incompatible source snapshot");
   if (s.layoutEngine !== "v2") d.css += semanticCss + atlasCss;
-  d.css += videoCss + calloutCss(presetFor(s.defaultTheme));if(variant(s)!=="A")d.css+=variant(s)==="B"?style50.slice(style50.indexOf(".sheet .doc-board{")):style50;d.css+=sectionCss+reading52+sourceGridCss+excerptCss+readingStyle+spreadStyle;
+  d.css += videoCss + calloutCss(presetFor(s.defaultTheme));if(variant(s)!=="A")d.css+=variant(s)==="B"?style50.slice(style50.indexOf(".sheet .doc-board{")):style50;d.css+=sectionCss+reading52+sourceGridCss+excerptCss+readingStyle+spreadStyle+compositionCss+proseViewCss;
   if (automatic(s))
     d.css += ".sheet{--direct-body-floor:" + bodyMinimum(d.base) + "px}";
   const live = !!(

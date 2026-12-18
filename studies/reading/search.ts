@@ -1,3 +1,4 @@
+import {projectedRelation} from "./proseViews";
 import {focusLoss} from "./editorial";
 import {preferLedger} from "./sourcegrid";
 import {reserveProbes,proseCost} from "./reserve";
@@ -33,6 +34,12 @@ export function selection(input:Choice[],rows?:Choice[][],semantic=false,limit=6
   const ranges=semantic?distinct(ranked,x=>JSON.stringify([x.end,x.intent?.hierarchy?.scope?.obligations?.map(o=>o.id)])):[];
   const native=ranked.filter(c=>c.shape==="native-source").slice(0,2);
   const inPlace=semantic?ranked.filter(x=>x.shape.startsWith("editorial-")):[];
+  const relations=semantic?[
+    inPlace.find(c=>c.shape==="editorial-comparison"),
+    ranked.find(c=>c.shape.startsWith("prose-")),
+    inPlace.find(c=>c.shape==="editorial-linked-list")
+  ].filter((c):c is Choice=>!!c):[];
+  const passages=semantic?distinct(ranked.filter(c=>c.shape.startsWith("passage-")),c=>c.shape):[];
   const keyRanges=distinct([...inPlace,...native,...ranges],x=>x.end);
   // Give a whole, legible proof a trial before spending the budget on
   // partial variants. The selector never grants itself a passing verdict.
@@ -43,7 +50,8 @@ export function selection(input:Choice[],rows?:Choice[][],semantic=false,limit=6
   // Give one distinct, source-preserving composition a real fit test.
   // Keep the remaining slots for other ends, sizes and licensed marks.
   const neutral=semantic?ranked.find(c=>!c.figure&&/^s51-(even|siblings|first|last|split|preface|pair|mix|board|stack)$/.test(c.shape)):undefined;
-  const prioritySeats=[...saved,...inPlace.slice(0,1),...proofSeats,...native.slice(0,1),...(neutral?[neutral]:[]),...keyRanges.slice(0,3),...inPlace.slice(1,3)];
+  const prioritySeats=[...saved,...relations,...inPlace.slice(0,1),...proofSeats,...native.slice(0,1),
+    ...(neutral?[neutral]:[]),...passages,...keyRanges.slice(0,3),...inPlace.slice(1,3)];
   const bounded=[...new Set([...prioritySeats,...families,...rights,...protectedChoices,...ranges,...native,...whole,...purposes,...distinct(ranked,x=>x.end),...distinct(ranked,x=>x.shape),...ranked])].slice(0,limit).sort(priority);
   const bonded=semantic?distinct(bounded.filter(c=>c.shape.startsWith("s51-message")),c=>c.shape).slice(0,2):[];
   const representatives=[...prioritySeats,...families,...rights,...protectedChoices,...ranges.slice(0,3),...native.slice(0,1),...floors,...bonded];
@@ -114,6 +122,8 @@ export function allocate(rows:Choice[][],history:string[],probe:(html:string,sta
       ledger?.count(c,"probed");
       const fill=probe(c.html,i);if(fill===undefined||!Number.isFinite(fill))continue;
       const live=geometry(area);if(!live)continue;
+      const readable=review?.measuredOnly?projectedRelation(c,area):undefined;
+      if(readable===false)continue;
       const verdict=review?.assess(c,area);
       if(verdict?.status==="violation"){
         const excluded=receipt.excluded??={};
@@ -122,13 +132,19 @@ export function allocate(rows:Choice[][],history:string[],probe:(html:string,sta
       }
       ledger?.count(c,"fit");
       const desired=density==="dense"?.53:density==="sparse"?.19:.38;
-      const voidCost=c.shape==="editorial-turn"?0:Math.round(145*Math.max(0,desired-fill));
+      const voidCost=c.shape==="editorial-turn"||readable?0:Math.round(145*Math.max(0,desired-fill));
       const boundary=(coupled.includes(c.end)?86:0)-(breaks.includes(c.end)?8:0);
       const emphasis=density==="sparse"&&c.end-i>3?16*(c.end-i-3):0;
       const reading=review?.measuredOnly?proseCost(area):0;
-      const cost=139+live.cost+c.cost+boundary+voidCost+emphasis+reading-Math.min(c.benefit,138);
+      // Count the reading quality of each source block once. A flat
+      // per-slide reward would favour splitting an identical treatment.
+      // Credit only a proved relation whose separate targets survived
+      // measurement. Equal spans of styled text get no automatic credit.
+      const quality=live.cost+c.cost+voidCost+emphasis-Math.min(c.benefit,138)-(readable?48:0);
+      const cost=(review?quality*(c.end-i):139+quality)+boundary+reading;
       const aligned=c.shape.startsWith("record")||c.shape.startsWith("registry")||c.shape==="table";
-      options.push({...c,cost,measured:probes.length,considered,foot:review?.track?.(c.start,c.end,area)??footprint(area,!!review),aligned,
+      const foot=review?.track?.(c.start,c.end,area)??footprint(area,!!review,review?.measuredOnly?c.intent:undefined);
+      options.push({...c,cost,measured:probes.length,considered,foot,aligned,
         ...(review?{verdict,pageEnds:[c.end],focusLoss:c.intent?focusLoss(c.intent,area):0}:{})});
     }
     const tested=receipt.probes+(receipt.nativeTrials??0);
@@ -148,9 +164,11 @@ export function allocate(rows:Choice[][],history:string[],probe:(html:string,sta
     const fixed=new Map(active.filter(x=>x.end<=restart).map(x=>[x.start,x]));
     const complete=!restart||[...fixed.values()].some(x=>x.end===restart);
     const options=restart&&complete?graph.map((r,i)=>i<restart?[fixed.get(i)].filter((e):e is Edge=>!!e):r):graph;
+    const protectUncertain=review?.measuredOnly||review?.obligations!==undefined&&density!=="sparse";
     const path=readPath(options,complete?history:prior,complete?0:restart,{
       ...(restart&&complete?{resume:{at:restart,prior}}:{}),
-      documentRhythm:!review,measuredOnly:review?.measuredOnly,compact:!!review?.measuredOnly||review?.obligations!==undefined&&density!=="sparse",
+      documentRhythm:!review,measuredOnly:review?.measuredOnly,
+      ...(protectUncertain?{}:{compact:false}),
       keep:review?.keep,obligations:review?.obligations,fences:review?.fences,
       requireReceipt:!!review?.obligations?.length,
       summary:r=>{const row=receipts[restart];if(row){row.route=incomplete||receipts.some(c=>c.unmeasured)?{...r,exact:false}:r;row.states=Math.max(row.states??0,r.states)}}
@@ -177,7 +195,7 @@ export function allocate(rows:Choice[][],history:string[],probe:(html:string,sta
         r.shortlist++;
         r.nativeTrials=(r.nativeTrials??0)+1;
         if(verdict.status==="violation"){r.rejected++;continue}
-        const measured={start,end,shape:"native-measured",cost:139*pageEnds.length+(run.proseCost??0),
+        const measured={start,end,shape:"native-measured",cost:run.proseCost??0,
           continuation:run.continuation,foot:run.sheets?.at(-1)?.foot,sheets:run.sheets,verdict,pageEnds,focusLoss:run.focusLoss??0};
         graph[start].push(measured);
       }
@@ -229,7 +247,7 @@ export function allocate(rows:Choice[][],history:string[],probe:(html:string,sta
             reasons:[...new Set(pieces.flatMap(x=>x.reasons))],
             satisfied:pieces.length===1?pieces[0].satisfied:[]
           }:run.verdict;
-          const next={start:from,end:to,pageEnds:pageEnds.slice(first,j),cost:139*(j-first),shape:"native-measured",
+          const next={start:from,end:to,pageEnds:pageEnds.slice(first,j),cost:(run.proseCost??0)*(to-from)/(end-start),shape:"native-measured",
             continuation:run.continuation,foot:run.sheets?.[j-1]?.foot,verdict};
           const signature=JSON.stringify(next);
           if(signature!==JSON.stringify(row[slot])){

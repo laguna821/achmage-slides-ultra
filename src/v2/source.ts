@@ -221,15 +221,14 @@ export async function parseNote(
   // not accidentally promote a later heading. Keep legacy covers intact.
   const leadingTitle =
     modern &&
-    titleOrigin === "file" &&
-    s.headingDivider.includes(1) &&
     tokens[0]?.type === "heading_open" &&
     tokens[0].tag === "h1" &&
     tokens[1]?.type === "inline" &&
-    tokens[1].content.trim().length > 0;
-  const presentation = modern && s.layoutEngine === "semantic" &&
-    (s.semanticSelection === "combined" || s.semanticSelection === "rules");
-  if (title && !leadingTitle && !(presentation && titleOrigin === "file" && tokens.length))
+    tokens[1].content.trim().length > 0 &&
+    (s.headingDivider.includes(1) || variant(s)==="E" && s.semanticSelection!=="baseline") &&
+    (titleOrigin==="file" || titleOrigin==="explicit" &&
+      plain(md.renderer.renderInline(tokens[1].children??[],md.options,{})).trim()===title.trim());
+  if (title.trim() && !leadingTitle)
     groups.push({
       name: title,
       heading: "<h1>" + escape(title) + "</h1>",
@@ -377,7 +376,7 @@ export async function parseNote(
       } else if (
         t.type === "heading_open" &&
         !from &&
-        s.headingDivider.includes(Number(t.tag.slice(1)))
+        ((i===0&&leadingTitle)||s.headingDivider.includes(Number(t.tag.slice(1))))
       ) {
         flush();
         group.heading = render(i, end);

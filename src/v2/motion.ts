@@ -176,6 +176,17 @@ export function motionEngine() {
       border(e, "left", t);
       add(e, "subhead", t + 32, 380);
     });
+    // The same entry plan drives live playback, replay and video. Target
+    // each meaningful part once, never a parent and a child together.
+    const readings = all(".asu-voice-layout .asu-introduction>p,.asu-voice-layout .asu-utterance,.asu-coda .asu-example-intro,.asu-coda .asu-expression,.asu-coda .asu-insight,.asu-prose-view [data-prose-part],.asu-linked-list>p,.asu-linked-list li,.asu-measure>div>p,.asu-measure aside,.asu-passages>p,.asu-sequence>div,.asu-passage:not(.asu-sequence)>p,.asu-lead>p,.asu-editorial>p,.schema-map>[role=listitem]");
+    readings.forEach((e,i,a)=>{
+      const kind=e.dataset.prosePart;
+      const role=kind==="step"?"step":kind==="member"||kind==="left"||kind==="right"?"card":
+        e.matches("li,[role=listitem]")?"bullet":e.matches("aside")?"note":"block";
+      const t=intro+gap(i,a.length,365);
+      for(const edge of ["left","top"] as const)border(e,edge,t);
+      add(e,role,t+22,role==="step"?320:390,box(e),{sign:kind==="left"?-1:kind==="right"?1:0});
+    });
     const cards = all(".tiles>.item");
     const pivot = cards.find((e) => e.matches(".key")) ?? cards[0];
     const order = cards.slice().sort((a, b) => {
@@ -207,7 +218,7 @@ export function motionEngine() {
       );
     });
     all(
-      ".v5-dense>.v4-cell:not(.v4-tab),.v4-poster,.v4-sub,.v4-story>div,.v4-copy>div,.v4-notes,.v4-values>div,.prose>div,.area>.prose.solo,.area>.prose.basic,.lead,.evidence,.area>p,.preface>p,.long-item,.area>ul>li,.area>ol>li,.record",
+      ".v5-dense>.v4-cell:not(.v4-tab),.v4-poster,.v4-sub,.v4-story>div,.v4-copy>div,.v4-notes,.v4-values>div,.prose>div,.area>.prose.solo,.area>.prose.basic,.lead,.evidence,.area>p:not(.asu-coda),.preface>p,.long-item,.area>ul>li,.area>ol>li,.record",
     )
       .filter(
         (e) =>

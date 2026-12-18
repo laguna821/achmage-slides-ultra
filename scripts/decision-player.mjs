@@ -182,6 +182,42 @@ try {
    for(const [key,delay] of rows)assert.equal(rows.filter(([k,t])=>k===key&&t===delay).length,2);
  }
  assert.equal(evidence.pair.read,0);assert(paired.review?.every(r=>r.status==="pass"));
+ // Trigger the public player, not a synthetic invocation of the effect.
+ const activeText=await page.evaluate(async()=>{
+   const md=["## 처리 순서","담당자는 사내 도구에 접속하고 문서를 읽고 목록을 정리한 뒤 청구서를 발송했다.",
+     "## 검토 기준","세 가지 기준은 다음과 같다.","- 공개성\n- 일관성\n- 완전성",
+     "## 사업비","동관의 예산은 30억 원이고 서관의 예산은 20억 원이다.","단, 공사비는 제외한다."].join("\n\n");
+   const deck=await compose(md,{}, {...defaults,cacheLayouts:false,externalImages:false,motion:"auto",autoHideControls:false}, {},{sourcePath:"Active.md"});
+   return deck.html;
+ });
+ const actionFile=path.join(out,"actions.html");
+ fs.writeFileSync(actionFile,activeText);
+ const action=await browser.newPage({viewport:{width:1440,height:850},reducedMotion:"no-preference"});
+ await action.route(/^https?:/,r=>{requests.push("external");return r.abort()});
+ action.on("pageerror",e=>errors.push(e.message));
+ await action.goto(pathToFileURL(actionFile).href);
+ const steps='[data-prose-part="step"]';
+ for(const mode of ["entry","replay"]){
+   if(mode==="replay")await action.evaluate(()=>document.getElementById("replay").click());
+   await action.waitForFunction(q=>document.querySelectorAll(q+'[data-motion-part="step"]').length>=2,steps,{timeout:5000});
+ }
+ await action.waitForFunction(()=>!document.querySelector(".entry-fx"));
+ const target=action.locator(steps).nth(1);
+ await target.hover();
+ await action.waitForFunction(()=>document.querySelector('[data-prose-part="step"][data-point]')&&
+   document.querySelector('[data-prose-part="actor"].motion-peer'),null,{timeout:3200});
+ await action.evaluate(()=>document.getElementById("next").click());
+ await action.waitForFunction(()=>document.querySelector(".asu-linked-list li[data-motion-part]"));
+ await action.evaluate(()=>document.getElementById("read").click());
+ await action.setViewportSize({width:390,height:840});
+ evidence.activeText=await action.evaluate(()=>{
+   const nodes=[...document.querySelectorAll(".asu-linked-list,.asu-measure,.asu-prose-view")];
+   return {roles:nodes.length,stacked:nodes.every(n=>n.getBoundingClientRect().width<=390&&
+      n.getBoundingClientRect().width>=220&&getComputedStyle(n).gridTemplateColumns.trim().split(/ +/).length===1),
+     stopped:!document.querySelector(".entry-fx,[data-motion-part]")};
+ });
+ save();assert.deepEqual(evidence.activeText,{roles:3,stacked:true,stopped:true});
+ await action.close();
  const prose=await page.evaluate(async()=>{
   const text=["## 사업별 참여 인원","동관의 참여자는 120명이고 서관의 참여자는 85명이다.","### 현장 실습","참여 기관은 신청서를 제출한다.","### 결과 확인","담당자는 출석 기록을 확인한다.","## Workshop","In 2025, enrollment was 80 people in Seoul and 95 people in Busan.","> The original claim is retained.","- First group","- Second group",
     "## 항목별 예산","| 구역 | 예산 |\n|---|---|\n| 동관 | 30억 원 |\n| 서관 | 20억 원 |"].join("\n\n");
@@ -196,8 +232,8 @@ try {
  evidence.prose=prose;save();
  assert(prose.deterministic&&prose.repeatedProof&&prose.kinds.includes("paragraph")&&prose.kinds.includes("quote")&&prose.kinds.includes("list"));
  const obligations=prose.traces.flatMap(t=>t.path?[t.path]:[]);
- assert(obligations.some(p=>p.kind==="prose"&&p.authorization==="licensed"&&!p.shown&&!p.chosen));
- assert(!obligations.some(p=>p.kind==="prose"&&p.shown));
+ assert(obligations.some(p=>p.kind==="prose"&&p.authorization==="licensed"&&p.stage==="visible"&&p.shown));
+ assert(obligations.filter(p=>p.kind==="prose"&&p.shown).every(p=>p.authorization==="licensed"&&p.generated&&p.probed&&p.fit&&p.chosen));
  assert(obligations.some(p=>p.kind==="table"&&p.stage==="visible"&&p.authorization==="licensed"&&p.chosen&&p.fit&&p.probed&&p.generated));
  assert(obligations.some(p=>p.authorization==="refused"&&!p.shown&&!p.chosen));
  assert.deepEqual(errors,[]);assert.deepEqual(requests,[]);

@@ -3,7 +3,7 @@ import type {Box,Point,VisibleStructure,VisibleText} from "../section/visible-st
 import {observedPlots} from "../section/visible-structure";
 import {visibleName} from "./visible-name";
 
-import {provedGroups} from "./physical";
+import {provedGroups,sequenceInk} from "./physical";
 import {checkHierarchy} from "../section/visible-hierarchy";
 
 export interface SlideVerdict {
@@ -238,7 +238,8 @@ export function slideVerdict(intent:SlideIntent,visible:VisibleStructure):SlideV
   const find=locate(visible.items);
   const read=(s:string)=>find(s).filter(legible);
   const focus=[...intent.primary,...intent.peers];
-  const matched=focus.filter(s=>read(s).length);
+  const matched=focus.filter(s=>read(s).length||
+    intent.purpose==="sequence"&&intent.peers.length===1&&!intent.primary.length&&sequenceInk(s,visible.items));
   metrics.matched=matched.length;
   if(!matched.length){
     flag("primary-unobserved","source");

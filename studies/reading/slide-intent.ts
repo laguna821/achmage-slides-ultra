@@ -497,7 +497,8 @@ function reading(g:DocumentGroup,rows:Located[],intent:SlideIntent,title:string)
     intent.peers=content.map(r=>anchor(r.text)).filter(Boolean);
   }else if(content.some(r=>r.role==="sequence")){
     intent.purpose="sequence";
-    intent.peers=content.filter(r=>r.role==="sequence").flatMap(r=>r.entries??[r.text]).filter(Boolean).map(anchor);
+    const steps=content.filter(r=>r.role==="sequence").flatMap(r=>r.entries??[r.text]).filter(Boolean);
+    intent.peers=steps.length===1?steps:steps.map(anchor);
   }else if(content.some(r=>r.role==="comparison"||r.role==="lookup")){
     intent.purpose=content.some(r=>r.role==="comparison")?"comparison":"lookup";
     intent.peers=content.filter(r=>r.role==="comparison"||r.role==="lookup").flatMap(r=>r.entries??[r.text]).filter(Boolean).map(anchor);

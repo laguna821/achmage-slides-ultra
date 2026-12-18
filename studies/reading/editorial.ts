@@ -1,7 +1,7 @@
 import type {DocumentGroup,Projection} from "../document/ownership";
 import type {Choice} from "../document/planner";
 import type {SlideIntent} from "./slide-intent";
-import {ask,conclusion,plain,sourceFlags,symmetry,withdrawnGoals} from "./task-tree";
+import {ask,conclusion,guarded,plain,qualification,quotation,sourceFlags,symmetry,withdrawnGoals} from "./task-tree";
 
 // A single Markdown paragraph can still be a passage. Use the same
 // sentence segmentation as the source collector, before offering a poster.
@@ -31,12 +31,176 @@ export function listChoice(b:DocumentGroup["blocks"][number],row:readonly Choice
   if(grid&&html)return {start:grid.start,end:grid.end,shape:"editorial-list",html,benefit:74,cost:0};
 }
 
-// Permission is a property of the original occurrence. A parser's flattened
-// paragraph, an automatic suggestion, or a sibling heading cannot grant it.
+// A license proves the numbers. Admission also needs the same sentence,
+// measure, units and actor in a visible, unambiguous source interval.
+function witnessedComparison(g:DocumentGroup,p:Projection){
+  const l=p.license,t=p.reading;
+  if(!l?.ok||!p.assertion||p.card||p.tableBound||p.siblings||g.semantic?.provisional||
+     t.status!=="confirmed"||t.scope!=="body"||l.scope!=="body"||!l.metric||
+     t.rows.length<2||t.rows.length>8||t.rows.length!==l.labels.length||
+     l.values.length!==l.labels.length||!l.evidenceIds?.length||
+     t.rows.map(r=>r.value.start+"-"+r.value.end).join("_")!==l.sourceOccurrenceId)return false;
+  const run=g.blocks.slice(p.first,p.last+1);
+  const unit=t.rows[0].unit?.text;
+  if(!unit||run.some((b,i)=>{
+    if(b.kind!=="flow"||!b.node?.source||b.node.source.token!=="paragraph_open"||
+       b.semantics?.graph?.callout||sourceFlags(b).fixed||sourceFlags(b).quoted||
+       !/^<p>[\s\S]+<\/p>$/iu.test(b.html)||/<(?:br|s|code|math|del|img)\b/iu.test(b.html))return true;
+    const text=plain(b.html);
+    return guarded.test(text)||quotation.test(text)||ask.test(text)||withdrawnGoals(g).has(i+p.first);
+  }))return false;
+  const owns=(ref:{start:number;end:number;text:string})=>run.some(b=>{
+    const s=b.node!.source;
+    return s.start<=ref.start&&ref.start<ref.end&&ref.end<=s.end&&
+      b.kind==="flow"&&plain(b.html).includes(ref.text);
+  });
+  return t.rows.every((r,i)=>r.axis&&owns(r.axis)&&owns(r.value)&&r.unit?.text===unit&&owns(r.unit)&&
+    r.field&&owns(r.field)&&r.field.text===t.rows[0].field?.text&&
+    l.labels[i].split(" · ")[0]===r.axis.text&&l.values[i].includes(r.value.text)&&
+    l.evidenceIds.includes("axis@"+r.axis.start+"-"+r.axis.end)&&
+    l.evidenceIds.includes("value@"+r.value.start+"-"+r.value.end));
+}
+
+// An authored list belongs to its introductory clause even when a long
+// paragraph precedes it. Only attach an open clause or an explicit lead-in.
+export function introducesList(g:DocumentGroup,i:number){
+  const a=g.blocks[i],b=g.blocks[i+1];
+  if(a?.kind!=="flow"||b?.kind!=="list"||a.node?.source.token!=="paragraph_open"||
+    a.media?.length||a.clips?.length||b.media?.length||b.clips?.length||
+    sourceFlags(a).fixed||sourceFlags(b).fixed||a.semantics?.graph?.callout||
+    !/^<p>[\s\S]+<\/p>$/iu.test(a.html)||/<(?:img|svg|math|code|del|s|br)\b/iu.test(a.html))return false;
+  const end=plain(a.html);
+  return !!end&&end.length<=320&&(!/[.!。…！]["'”’)]?$/u.test(end)||
+    /(?:다음과\s*같(?:다|습니다)|아래와\s*같(?:다|습니다)|as follows|the following)[.。]$/iu.test(end));
+}
+
+// A lead ending in a colon introduces the following quotation. It cannot
+// be spent as the final cell of the preceding board. Keep the exact speaker,
+// lead and utterance, including inline markup, in their source order.
+export function introducesVoice(g:DocumentGroup,i:number){
+  const a=g.blocks[i],b=g.blocks[i+1];
+  if(a?.kind!=="flow"||b?.kind!=="flow"||a.node?.source.token!=="paragraph_open"||
+    !/^<p>[\s\S]+<\/p>$/iu.test(a.html)||!/[：:]$/u.test(plain(a.html).trim())||
+    plain(a.html).length>190||[a,b].some(x=>x.restricted||x.superseded||x.media?.length||x.clips?.length||
+    sourceFlags(x).fixed||/<(?:img|pre|table|video|a|br|math|del|s)\b/iu.test(x.html)))return false;
+  const text=plain(b.html).trim();
+  return text.length>=8&&text.length<=440&&b.node?.source.token==="paragraph_open"&&
+    /^(?:“[\s\S]+”|‘[\s\S]+’|"[\s\S]+"|「[\s\S]+」|『[\s\S]+』)[.!?。]?$/.test(text);
+}
+
+// Body size is tied to the whole reading surface. Try a descending set
+// of physical sizes and retain the author's minimum at every level.
+export function readingScales(length:number,base:number){
+  const floor=Math.max(28,base);
+  const high=Math.min(60,Math.round(790/Math.sqrt(Math.max(1,length))));
+  return [...new Set([high,Math.round(.88*high),Math.round(.76*high),floor].map(x=>Math.max(x,floor)))];
+}
+export function linkedVoice(g:DocumentGroup,i:number,base:number,available:(j:number)=>boolean):Choice[]{
+  const first=g.blocks[i];
+  if(first?.kind!=="flow"||!available(i))return [];
+  const note=first.node?.source.token==="blockquote_open"&&first.html.startsWith("<blockquote")&&
+    first.html.includes("asu-quote")&&!first.restricted&&!first.superseded&&!first.media?.length&&!first.clips?.length&&
+    !sourceFlags(first).fixed&&!/<(?:img|math|pre|ol|ul|table|figure|video|br|a)\b/iu.test(first.html)&&
+    (first.html.match(/<p\b/g)??[]).length===1&&plain(first.html).length<=165;
+  const start=i+Number(note);
+  if(!introducesVoice(g,start)||!available(start)||!available(start+1))return [];
+  const a=g.blocks[start],b=g.blocks[start+1];
+  if(a.kind!=="flow"||b.kind!=="flow")return [];
+  const markup=(note?first.html:"")+a.html+b.html;
+  const size=readingScales(plain(markup).length,base);
+  return size.map((px,k)=>({start:i,end:start+2,shape:"editorial-voice",benefit:(note?205:157)-k*9,cost:0,
+    html:'<article class="asu-voice-layout" style="font-size:'+px+'px"><div class="asu-introduction">'+
+      (note?first.html:"")+a.html+'</div><div class="asu-utterance">'+b.html+'</div></article>'}));
+}
+
+export function linkedList(g:DocumentGroup,start:number,base:number):Choice[]{
+  if(!introducesList(g,start))return [];
+  const a=g.blocks[start],b=g.blocks[start+1];
+  if(a.kind!=="flow"||b.kind!=="list"||b.branches||b.items.length<2||b.items.length>8||
+     b.items.some(x=>!plain(x)||/<(?:img|svg|video|ul|ol|figure|table|math|pre|code)\b/iu.test(x)))return [];
+  const tag=b.start===null?"ul":"ol",attr=b.start===null?"":' start="'+b.start+'"';
+  const list="<"+tag+attr+">"+b.items.map(x=>"<li>"+x+"</li>").join("")+"</"+tag+">";
+  const length=b.items.reduce((n,x)=>n+plain(x).length,plain(a.html).length);
+  const px=Math.max(base,Math.min(52,Math.round(530/Math.sqrt(length))));
+  return [...new Set([px,Math.max(28,base)])].map((size,j)=>({
+    start,end:start+2,shape:"editorial-linked-list",benefit:132-10*j,cost:0,
+    html:'<article class="asu-linked-list" style="font-size:'+size+'px">'+a.html+list+'</article>'
+  }));
+}
+
+export function comparisonPage(g:DocumentGroup,row:readonly Choice[],base:number,
+    portions:readonly (string|undefined)[]):Choice[]{
+  const direct=row.find(c=>c.shape==="observations"&&c.figure?.license?.ok);
+  if(!direct?.figure)return [];
+  const f=direct.figure;
+  const proof=g.structure50?.charts.find(p=>p.first===direct.start&&p.last+1===direct.end&&
+    p.reading.kind==="prose"&&p.license?.sourceOccurrenceId===f.license?.sourceOccurrenceId);
+  if(!proof||!structured(g,proof))return [];
+  let end=direct.end;
+  const note=g.blocks[end];
+  if(note?.kind==="flow"&&portions[end]===note.html&&qualification.test(plain(note.html))&&!sourceFlags(note).fixed&&
+     !note.media?.length&&!note.clips?.length&&/^<p>[^]*<\/p>$/iu.test(note.html)&&
+     !/<(?:img|math|code|br|svg|video)\b/iu.test(note.html)&&!note.semantics?.graph?.callout)end++;
+  const body=g.blocks.slice(direct.start,direct.end).map(b=>b.kind==="flow"?b.html:"").join("");
+  const aside=end>direct.end&&note.kind==="flow"?'<aside>'+note.html+'</aside>':"";
+  return [...new Set([Math.max(base,38),Math.max(base,28)])].map((size,i)=>({
+    start:direct.start,end,figure:f,shape:"editorial-comparison",benefit:138-i*9,cost:0,
+    html:'<article class="asu-measure" style="font-size:'+size+'px"><div>'+body+aside+'</div>'+f.markup+'</article>'
+  }));
+}
+
+export const compositionCss=`
+.sheet .area>.asu-coda,.sheet .asu-voice-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.12fr);gap:5.2%;width:100%;align-items:center;letter-spacing:-.025em;line-height:1.42;word-break:keep-all;overflow-wrap:anywhere;text-wrap:pretty;margin:0}
+.sheet .asu-coda .asu-context,.sheet .asu-coda .asu-insight,.sheet .asu-voice-layout>div{display:block;min-width:0}
+.sheet .asu-coda .asu-context{border-top:.14em solid var(--accent);padding-top:.65em}
+.sheet .asu-coda .asu-example-intro{display:block;margin:0 0 .72em;font-weight:650;text-wrap:balance}
+.sheet .asu-coda .asu-expression{display:block;padding:.48em 0;border-top:2px solid var(--border);font-size:.83em}
+.sheet .asu-coda .asu-expression code{color:var(--key);font-family:inherit;font-weight:740;background:transparent;font-size:1.18em;white-space:normal;letter-spacing:-.02em;padding:0}
+.sheet .asu-coda .asu-insight{align-self:center}
+.sheet .asu-coda .asu-emphasis{display:block;margin-top:.52em;line-height:1.21;font-size:1.52em;letter-spacing:-.04em;text-wrap:balance}
+.sheet .asu-coda .asu-emphasis:first-child{margin-top:0}
+.sheet .asu-coda .asu-emphasis strong{font-size:1em;color:var(--accent);font-weight:800}
+.sheet .asu-voice-layout{grid-template-columns:minmax(0,.86fr) minmax(0,1.54fr);align-items:stretch;padding-block:.38em}
+.sheet .asu-voice-layout .asu-introduction{display:flex;flex-direction:column;gap:.86em;justify-content:center}
+.sheet .asu-voice-layout .asu-introduction code{font-family:inherit;font-weight:690;display:inline-block;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.sheet .asu-voice-layout .asu-introduction p{margin:0;line-height:1.4;font-size:1em}
+.sheet .asu-voice-layout .asu-introduction .asu-callout{padding:.62em .78em;background:var(--card);margin:0;font-size:1em}
+.sheet .asu-voice-layout .asu-introduction .asu-callout p{font-size:.84em}
+.sheet .asu-voice-layout .asu-introduction .asu-callout-title{margin-bottom:.25em;display:flex;align-items:center;gap:.36em;color:var(--key);font-size:.95em}
+.sheet .asu-voice-layout .asu-introduction .asu-callout-title svg{width:1em;height:1em}
+.sheet .asu-voice-layout .asu-utterance{display:flex;align-items:center;padding-left:.96em;border-left:.11em solid var(--accent)}
+.sheet .asu-voice-layout .asu-utterance p{margin:0;font-size:1.16em;line-height:1.36;font-weight:650;letter-spacing:-.028em;text-wrap:pretty}
+.sheet .asu-voice-layout .asu-utterance p em{font-style:normal}
+.sheet .area:has(>.asu-voice-layout)>.headline :is(h1,h2,h3,h4,h5,h6){font-size:max(50px,1em);text-wrap:balance;line-height:1.18}
+@media(max-width:840px){
+ #stage.reading .sheet .area>.asu-coda,#stage.reading .sheet .asu-voice-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:1em;font-size:clamp(18px,4.2vw,26px)!important}
+ #stage.reading .sheet .asu-voice-layout .asu-utterance{padding-left:.72em}
+ #stage.reading .sheet .area:has(>.asu-voice-layout)>.headline :is(h1,h2,h3,h4,h5,h6){font-size:1.45em!important}
+ #stage.reading .sheet .asu-coda .asu-emphasis{font-size:1.36em}
+}
+.sheet .asu-measure,.sheet .asu-linked-list{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:5%;align-items:center;width:100%;line-height:1.37;word-break:keep-all;overflow-wrap:anywhere}
+.sheet .asu-measure>div>p,.sheet .asu-linked-list>p{font-size:1.14em;font-weight:740;letter-spacing:-.025em;text-wrap:balance;color:var(--key);margin:0}
+.sheet .asu-measure aside{border-top:2px solid var(--border);margin-top:1em;padding-top:.6em}
+.sheet .asu-measure aside p{font-size:.77em;font-weight:450;margin:0;line-height:1.45}
+.sheet .asu-measure>figure.chart{width:100%;min-width:0;margin:0;font-size:1em;box-sizing:border-box}
+.sheet .asu-measure figure.chart .bar{min-height:2.15em}
+.sheet .asu-linked-list>:is(ol,ul){padding:0;margin:0;list-style-position:inside}
+.sheet .asu-linked-list li{font-size:1em;line-height:1.33;border-top:2px solid var(--border);padding:.56em 0;margin:0}
+.sheet .asu-linked-list li:first-child{border-top:5px solid var(--accent)}
+.sheet .asu-linked-list li::marker{color:var(--accent);font-weight:760}
+@media(max-width:840px){
+  #stage.reading .sheet :is(.asu-measure,.asu-linked-list){grid-template-columns:minmax(0,1fr);gap:1em;font-size:clamp(18px,4.2vw,26px)!important}
+  #stage.reading .sheet :is(.asu-measure aside p,.asu-linked-list li){font-size:1em}
+  #stage.reading .sheet .asu-sequence>div{font-size:clamp(18px,4.2vw,26px)!important}
+  #stage.reading .sheet .asu-quote p{display:block!important;font-size:clamp(18px,4.2vw,26px)!important}
+}
+`;
+
 export function structured(g:DocumentGroup,p:Projection){
   if(!p.license?.ok||p.item!==undefined||p.first<0||p.last<p.first||p.last>=g.blocks.length)return false;
   const run=g.blocks.slice(p.first,p.last+1),b=run.at(-1);
   if(!b||run.some(part=>part.restricted||part.superseded||part.media?.length||part.clips?.length))return false;
+  if(p.reading.kind==="prose")return witnessedComparison(g,p);
   // The ledger builder checks every tab cell and the rendered paragraph.
   if(p.reading.kind==="table")return run.length===1&&(b.kind==="table"?!b.tableProtected:b.kind==="flow"&&!!p.card);
   if(p.reading.kind!=="list"||b.kind!=="list"||b.branches||b.start!==null||
