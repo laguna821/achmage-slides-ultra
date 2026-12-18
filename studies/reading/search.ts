@@ -1,3 +1,6 @@
+import {measureSurface,type MeasureContext,type Optics} from "./surface";
+import {flexSlots,retainPeers} from "./prose/rhythm";
+import {resolution} from "./prose/resolution";
 import {projectedRelation} from "./proseViews";
 import {focusLoss} from "./editorial";
 import {preferLedger} from "./sourcegrid";
@@ -50,7 +53,9 @@ export function selection(input:Choice[],rows?:Choice[][],semantic=false,limit=6
   // Give one distinct, source-preserving composition a real fit test.
   // Keep the remaining slots for other ends, sizes and licensed marks.
   const neutral=semantic?ranked.find(c=>!c.figure&&/^s51-(even|siblings|first|last|split|preface|pair|mix|board|stack)$/.test(c.shape)):undefined;
-  const prioritySeats=[...saved,...relations,...inPlace.slice(0,1),...proofSeats,...native.slice(0,1),
+  const readingForms=semantic?distinct(ranked.filter(x=>x.composition||x.shape==="editorial-examples"),
+    x=>x.shape==="editorial-examples"?x.shape:x.composition?.source??"").slice(0,3):[];
+  const prioritySeats=[...saved,...relations,...readingForms,...inPlace.slice(0,1),...proofSeats,...native.slice(0,1),
     ...(neutral?[neutral]:[]),...passages,...keyRanges.slice(0,3),...inPlace.slice(1,3)];
   const bounded=[...new Set([...prioritySeats,...families,...rights,...protectedChoices,...ranges,...native,...whole,...purposes,...distinct(ranked,x=>x.end),...distinct(ranked,x=>x.shape),...ranked])].slice(0,limit).sort(priority);
   const bonded=semantic?distinct(bounded.filter(c=>c.shape.startsWith("s51-message")),c=>c.shape).slice(0,2):[];
@@ -98,8 +103,10 @@ export async function stageTask<T>(first:Edge,selected:Map<number,Edge>,keep:Rea
   return {ready,failed:undefined};
 }
 
-export type SurfaceCost={states?:number;nativeTrials?:number;resumes?:number;unmeasured?:number;route?:RouteSummary;excluded?:Record<string,number>;generated:number;shortlist:number;probes:number;rejected:number;carry:number;final:number;committed:number};
+export type SurfaceCost={domTrials?:number;states?:number;nativeTrials?:number;resumes?:number;unmeasured?:number;route?:RouteSummary;excluded?:Record<string,number>;generated:number;shortlist:number;probes:number;rejected:number;carry:number;final:number;committed:number};
 export type ReviewSearch=Pick<RoutePolicy,'obligations'|'fences'|'measuredOnly'>&{
+  refine?:MeasureContext["refine"];
+  observe?:(start:number,end:number,node:HTMLElement)=>Optics[];
   assess:(choice:Choice,area:HTMLElement)=>NonNullable<Edge["verdict"]>;
   track?:(start:number,end:number,node:HTMLElement)=>string|undefined;
   keep:Set<number>;
@@ -111,16 +118,21 @@ export type ReviewSearch=Pick<RoutePolicy,'obligations'|'fences'|'measuredOnly'>
 export function allocate(rows:Choice[][],history:string[],probe:(html:string,start:number)=>number|undefined,
   breaks:number[],coupled:number[],area:HTMLElement,density:string,receipts:SurfaceCost[]=[],semantic=false,ledger?:import("./intent").ReadingLedger,review?:ReviewSearch){
   const graph=rows.map((row,i)=>{
-    const {probes,considered,bounded}=selection(row,density==="dense"?rows:undefined,semantic,review?.measuredOnly?63:64);
+    const {probes:stock,considered:originalCount,bounded}=selection(row,density==="dense"?rows:undefined,semantic,review?.measuredOnly?63:64);
+    const probes=review?.measuredOnly?flexSlots(stock,Math.min(7,stock.length+63-originalCount)):stock;
+    const considered=originalCount+probes.length-stock.length;
     const options:(Edge & {foot?:string;aligned?:boolean})[]=[];
-    const receipt:SurfaceCost={generated:row.length,shortlist:considered,probes:0,rejected:0,carry:0,final:0,committed:0};
+    const receipt:SurfaceCost={generated:row.length+probes.length-stock.length,shortlist:considered,probes:0,rejected:0,carry:0,final:0,committed:0};
     receipts[i]=receipt;
     // The last slot belongs to the real native layout and its continuation sheets.
-    for(const c of review?.measuredOnly?probes.slice(0,7):density==="dense"?feedback(probes,bounded,()=>options.length):probes){
-      if(c.shape==="native-source")receipt.nativeTrials=(receipt.nativeTrials??0)+1;
+    for(const proposal of review?.measuredOnly?probes.slice(0,7):density==="dense"?feedback(probes,bounded,()=>options.length):probes){
+      if(proposal.shape==="native-source")receipt.nativeTrials=(receipt.nativeTrials??0)+1;
       else receipt.probes++;
-      ledger?.count(c,"probed");
-      const fill=probe(c.html,i);if(fill===undefined||!Number.isFinite(fill))continue;
+      ledger?.count(proposal,"probed");
+      const surface=measureSurface(proposal,{area,probe,observe:review?.observe,refine:review?.refine,
+        count:()=>{receipt.domTrials=(receipt.domTrials??0)+1}});
+      if(!surface)continue;
+      const {choice:c,fill,optics}=surface;
       const live=geometry(area);if(!live)continue;
       const readable=review?.measuredOnly?projectedRelation(c,area):undefined;
       if(readable===false)continue;
@@ -144,7 +156,7 @@ export function allocate(rows:Choice[][],history:string[],probe:(html:string,sta
       const cost=(review?quality*(c.end-i):139+quality)+boundary+reading;
       const aligned=c.shape.startsWith("record")||c.shape.startsWith("registry")||c.shape==="table";
       const foot=review?.track?.(c.start,c.end,area)??footprint(area,!!review,review?.measuredOnly?c.intent:undefined);
-      options.push({...c,cost,measured:probes.length,considered,foot,aligned,
+      options.push({...c,cost,optics,measured:probes.length,considered,foot,aligned,
         ...(review?{verdict,pageEnds:[c.end],focusLoss:c.intent?focusLoss(c.intent,area):0}:{})});
     }
     const tested=receipt.probes+(receipt.nativeTrials??0);
@@ -153,7 +165,7 @@ export function allocate(rows:Choice[][],history:string[],probe:(html:string,sta
     for(const edge of options)edge.measured=tested;
     if(!review?.measuredOnly)options.push({start:i,end:i+1,shape:"",cost:options.some(x=>x.figure)?215:options.length?112:0,
       ...(review?{verdict:{status:"unknown" as const,risk:0,reasons:["native-pending"]}}:{})});
-    return preferLedger(options);
+    return preferLedger(resolution(retainPeers(options),density));
   });
   let active:Edge[]=[];
   let incomplete=false;

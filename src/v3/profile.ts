@@ -136,11 +136,15 @@ export interface DataProfile {
   candidates: VisualizationSpec[];
 }
 export function numeric(raw: string) {
-  const m = raw
-    .trim()
-    .match(
-      /^([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*(%p|%|₩|\$|배|만?명|원|건|개|회|초|분|시간|일|억|만원|백만원|억원|톤|kg|km|ms|px|GB|MB|점|달러|m³|㎥|L|kWh|ha|m²|°C|℃|mm|cm|m)?$/i,
-    );
+  const cleaned = raw.trim();
+  // Support prefix currency symbols ($1,200, ₩50,000, €20, ¥500)
+  const prefix = /^([₩$€¥])\s*([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*(만|억|조|K|M|B)?$/i.exec(cleaned);
+  if (prefix && Number.isFinite(+prefix[2].replaceAll(",", ""))) {
+    return { n: +prefix[2].replaceAll(",", ""), unit: prefix[1] + (prefix[3] ?? "") };
+  }
+  const m = cleaned.match(
+    /^([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*(%p|%|₩|\$|배|×|x|만?명|원|건|개|회|편|장|쪽|초|ms|s|분|시간|일|주|개월|년|억|만|조|만원|백만원|억원|톤|kg|km|px|KB|MB|GB|TB|점|달러|m³|㎥|L|kWh|ha|m²|°C|℃|mm|cm|m)?$/i,
+  );
   return m && Number.isFinite(+m[1].replaceAll(",", ""))
     ? { n: +m[1].replaceAll(",", ""), unit: m[2] || "" }
     : undefined;
@@ -328,13 +332,54 @@ export function analyzeTable(
     )
       metrics.push(i);
     if (role !== "ignore" && role !== "metric") {
-      if (cols[role] != null) return;
-      cols[role] = i;
+      if (cols[role] != null) {
+        // Real Markdown tables frequently include descriptive/note text columns
+        // alongside a primary label column. Promote a repeating category column
+        // to `group` if available, otherwise treat extra text columns as `ignore`
+        // (they remain 100% visible in the paired table!).
+        if (!override && role === "label") {
+          const uniq = new Set(rows.map((r) => r[i])).size;
+          if (cols.group == null && uniq >= 2 && uniq <= Math.min(8, Math.floor(rows.length / 2))) {
+            role = "group";
+            cols.group = i;
+          } else {
+            role = "ignore";
+          }
+        } else {
+          return;
+        }
+      } else {
+        cols[role] = i;
+      }
     }
     types.push(role);
   }
   const n = rows.length,
     c = cols;
+  // Promote 2 same-unit numeric columns with a unique label column (e.g. Before/After,
+  // 2024 vs 2025, Local vs Cloud) into a paired comparison (`before` + `value`)
+  // so dumbbell/slope charts unlock naturally alongside scatter.
+  if (
+    !override &&
+    c.before == null &&
+    c.time == null &&
+    c.target == null &&
+    c.x == null &&
+    c.y == null &&
+    metrics.length === 2 &&
+    (c.label != null || c.region != null) &&
+    numbers[metrics[0]].length === n &&
+    numbers[metrics[1]].length === n &&
+    unit[metrics[0]] === unit[metrics[1]] &&
+    n >= 2 &&
+    n <= 12 &&
+    new Set(rows.map((r) => r[(c.label ?? c.region)!])).size === n
+  ) {
+    c.before = metrics[0];
+    c.value = metrics[1];
+    types[metrics[0]] = "before";
+    types[metrics[1]] = "value";
+  }
   if (c.value == null) c.value = c.delta ?? metrics[0];
   const v = c.value;
   const has = (...keys: Role[]) => keys.every((k) => c[k] != null);

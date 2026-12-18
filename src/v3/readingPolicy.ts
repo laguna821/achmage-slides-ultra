@@ -1,3 +1,5 @@
+import {samePassage} from "../../studies/reading/prose/visible-passage";
+import {resolveFocus} from "../../studies/reading/relations";
 import {readingGroups,type ReadingGroup} from "../../studies/reading/physical";
 import {editorialChoices,editorialScope,introducesList,introducesVoice,structured} from "../../studies/reading/editorial";
 import {slideIntent,type SlideIntent} from "../../studies/reading/slide-intent";
@@ -93,7 +95,7 @@ export function readingPolicy(g:DocumentGroup,saved:ReadonlySet<string>=new Set(
     const {start,end}=current.scope;
     const complete=groups.filter(o=>o.start>=start&&o.end<=end&&
       !current.slices?.some(s=>o.required.includes(s.block)));
-    return complete.length?{...current,readingGroups:complete}:current;
+    return complete.length?samePassage<SlideIntent>(current,{...current,readingGroups:complete}):current;
   }
   function intent(start:number,end:number){
     const key=start+"/"+end;
@@ -157,9 +159,10 @@ export function readingPolicy(g:DocumentGroup,saved:ReadonlySet<string>=new Set(
   }
   function rank(rows:Choice[][]){
     return rows.map(row=>row.flatMap(c=>{
-      const goal=c.intent?bind(c.intent):intent(c.start,c.end);
+      const task=c.intent?bind(c.intent):intent(c.start,c.end);
+      const goal=c.links?.length?samePassage<SlideIntent>(task,{...task,focus:resolveFocus(task,c.links)}):task;
       const ids=claimsOf(c).map(x=>x.license?.sourceOccurrenceId);
-      const k=JSON.stringify([c.start,c.end,c.shape,goal.key,ids,c.extent?.em,c.extent?.floor,c.html.includes("<blockquote")]);
+      const k=JSON.stringify([c.start,c.end,c.shape,goal.key,c.links,c.composition?.rule,goal.slices,ids,c.extent?.em,c.extent?.floor,c.html.includes("<blockquote")]);
       let result=cache.get(k);
       if(!result){
         result=judge(blocks,c);

@@ -1,3 +1,5 @@
+import {focusDebt,references} from "./surface";
+import {adjacentChoice} from "./prose/rhythm";
 import {physicalEvidence} from "./physical";
 import type {Edge} from "../document/planner";
 
@@ -153,6 +155,7 @@ function indexDuties(n:number,policy:RoutePolicy){
 }
 export function readPath<T extends Profile>(lines:T[][],prior:string[],start=0,policy:RoutePolicy={}){
  const {gaps,byId,nextFence}=indexDuties(lines.length,policy);
+ const standalone=references(lines);
  const paths=Array.from({length:lines.length+1},()=>new Map<string,Path<T>>());
  paths[start].set("",{cost:0,rhythm:0,retained:0,focusLoss:0,broken:0,unresolved:0,uncertainCuts:0,pages:0,risk:0,last:prior.slice(-2),
    split:[],doubt:[],anonymous:false,pending:false,deferred:0,generic:false,genericRisk:0});
@@ -170,6 +173,7 @@ export function readPath<T extends Profile>(lines:T[][],prior:string[],start=0,p
      if(ends.at(-1)!==e.end||ends.some((k,j)=>!Number.isInteger(k)||k<=i||j>0&&k<ends[j-1]))continue;
      const observed=e.sheets&&physicalEvidence(e.sheets,i,e.end,ends);
      if(e.sheets&&!observed)continue;
+     const lost=standalone.size?focusDebt(e,standalone,n=>!!gaps[n].length):0;
      const review=e.verdict;
      const uncertainty=review?.status==="unknown";
      const pending=uncertainty&&review.reasons?.[0]==="native-pending";
@@ -199,6 +203,7 @@ export function readPath<T extends Profile>(lines:T[][],prior:string[],start=0,p
        const anonymous=(pending||generic)&&!affected.length&&(!continuing||p.anonymous);
        const replaceAnonymous=continuing&&p.anonymous&&!!affected.length;
        const history=policy.resume?.at===i?policy.resume.prior.slice(-2):p.last;
+       if(!adjacentChoice(e,history,rhythmCost))continue;
        let last=history,shift=0,rhythm=p.rhythm;
        if(!joined)for(const f of tracks){
          if(policy.documentRhythm){
@@ -222,13 +227,14 @@ export function readPath<T extends Profile>(lines:T[][],prior:string[],start=0,p
        // At the end of a run only unfinished dependencies affect a suffix.
        const open=(s:Set<string>)=>[...s].filter(id=>byId.get(id)!.end>e.end).sort();
        const candidate:Path<T>={
-         retained:p.retained+(e.retained??0),focusLoss:p.focusLoss+(e.focusLoss??0),
+         retained:p.retained+(e.retained??0),focusLoss:p.focusLoss+(e.focusLoss??0)+lost,
          from:p,last,edge:e,split:open(split),doubt:open(doubt),generic,pending,anonymous,
          genericRisk:generic?Math.max(mergeGeneric?p.genericRisk:0,review?.risk??0):0,
          broken:p.broken+opened+Number(!!e.breaksObligation&&!policy.keep),
          unresolved:p.unresolved+missing-Number(replaceAnonymous)+Number(uncertainty&&!affected.length&&!joined&&!mergeGeneric),
          uncertainCuts:p.uncertainCuts+Number(!!p.edge&&!joined&&!(policy.measuredOnly&&mergeGeneric)&&!policy.fences?.has(i)&&
-           (uncertainty||p.edge.verdict?.status==="unknown")),
+           (uncertainty||p.edge.verdict?.status==="unknown")&&
+           !(p.generic&&review?.status==="pass"&&!gaps[i].length&&!policy.keep?.has(i)&&e.composition?.independent)),
          deferred:p.deferred+Number(pending&&!joined),
          pages:p.pages+ends.length-Number(joined),
          risk:p.risk+(pending?0:mergeGeneric?

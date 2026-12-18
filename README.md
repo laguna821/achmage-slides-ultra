@@ -1,18 +1,24 @@
 # Achmage Slides Ultra 1920
 
-**5.2.1** · [Install or update](#install-or-update) · [Release notes · 한국어 안내](docs/release/5.2.1.md) · [Earlier releases](docs/release) · [Research](docs/research/REGISTER.md)
+**5.3.0 · Release candidate** · [Install or update](#install-or-update) · [Release notes · 한국어 안내](docs/release/5.3.0.md) · [Earlier releases](docs/release) · [Research](docs/research/REGISTER.md)
 
-Open a Markdown note in Obsidian and run **Open slide preview**. The new default, **Presentation · 5.2**, can give a short line between two `---` breaks a page of its own. When two figures support one conclusion, it tries to keep both figures and any qualifying sentence on the same slide. It measures each slide separately and leaves the note untouched.
+> **Release blocked / 정식 배포 보류** · The editing, media permission and updated-text checks failed. 카드 편집, 외부 요청 권한과 추가 문장 표시 검사를 통과하지 못했습니다. [Verification / 검증 기록](docs/execution/E-068.md)
 
-**발표 · 5.2**가 새 기본값입니다. 노트에서 **Open slide preview**를 실행해 보세요. 두 구분선(`---`) 사이에 따로 쓴 한마디는 한 장에 크게 보여 줄 수 있습니다. 두 수치가 하나의 결론을 뒷받침한다면 ‘단, 시범 운영 기간에 한함’ 같은 조건까지 한 장에 담을 수 있는지 장마다 따로 실측합니다. 원본 마크다운은 그대로 둡니다.
+**5.3.0 / Antigravity** · The selector still says **Presentation · 6.0**. Check for missing text after a short opener, lost breaks, grouped card edits and stale layouts. Review network preferences before opening untrusted notes. See the [known limitations](docs/release/5.3.0.md).
 
-Version 5.2.1 restores emphasis within a sentence, side-by-side accounts and list layouts. A shorter deck no longer wins every tie in reading quality. The layout can change without changing the source text.
+**5.3.0 / Antigravity** · 선택 화면에는 **발표 · 6.0**으로 표시됩니다. 짧은 도입 뒤 원문 누락, 구분선 무시, 여러 카드의 동시 편집과 캐시 차이를 확인하세요. 외부 이미지 기본값과 [알려진 제한](docs/release/5.3.0.md)을 먼저 확인하세요.
 
-5.2.1에서는 문장 안의 강조, 여러 인용문의 나란한 배치와 목록 구성을 복구했습니다. 같은 근거를 담은 배치끼리는 본문이 한 줄 폭으로 길게 이어지는지도 비교합니다. 원문을 줄이지 않고도 장수가 달라질 수 있습니다.
+Open a Markdown note in Obsidian and run **Open slide preview**. The new default, **Presentation · 6.0**, can give a short line between two `---` breaks a page of its own. When two figures support one conclusion, it tries to keep both figures and any qualifying sentence on the same slide. It measures each slide separately and leaves the note untouched.
 
-Choose **Layout → Composition** to switch to **Document · 5.1** or **Blocks · 5.0**. Set density separately with **Adaptive**, **Dense** or **Sparse**. Presentation uses your [external image and video poster setting](#images-and-network-access). A fresh installation starts with remote media off in Presentation.
+**발표 · 6.0**가 새 기본값입니다. 노트에서 **Open slide preview**를 실행해 보세요. 두 구분선(`---`) 사이에 따로 쓴 한마디는 한 장에 크게 보여 줄 수 있습니다. 두 수치가 하나의 결론을 뒷받침한다면 ‘단, 시범 운영 기간에 한함’ 같은 조건까지 한 장에 담을 수 있는지 장마다 따로 실측합니다. 원본 마크다운은 그대로 둡니다.
 
-**슬라이드 구성 → 조판 방식**에서 **문서 · 5.1**이나 **블록 · 5.0**을 선택할 수 있습니다. 밀도는 **혼합형**, **고밀도형**, **저밀도형** 중에서 따로 고릅니다. 발표 조판에서도 [외부 이미지와 동영상 표지](#images-and-network-access) 설정이 적용됩니다. 새로 설치하면 발표 모드에서는 꺼져 있습니다.
+In Presentation, a paragraph can show several actions beside their respective outcomes or lead into parallel questions. The plugin keeps the original language, checks the text against the space on the slide, and keeps unsupported conclusions out. The conversion runs locally. Source images still follow your existing network setting.
+
+발표 모드에서는 한 문단 안에서도 각 행동과 결과를 같은 행에 놓거나, 한 가지 전제에 이어지는 여러 질문을 나란히 놓을 수 있습니다. 화면에 들어갈 크기와 원문 순서를 확인하며 원문에 없는 결론은 쓰지 않습니다. 조판은 로컬에서 처리하고 링크 이미지는 기존 네트워크 설정을 따릅니다.
+
+Choose **Layout → Composition** to switch to **Document · 5.1** or **Blocks · 5.0**. Set density separately with **Adaptive**, **Dense** or **Sparse**. Presentation uses your [external image and video poster setting](#images-and-network-access). New installations can request remote media by default.
+
+**슬라이드 구성 → 조판 방식**에서 **문서 · 5.1**이나 **블록 · 5.0**을 선택할 수 있습니다. 밀도는 **혼합형**, **고밀도형**, **저밀도형** 중에서 따로 고릅니다. 발표 조판에서도 [외부 이미지와 동영상 표지](#images-and-network-access) 설정이 적용됩니다. 새 설치에서는 외부 요청이 기본으로 켜질 수 있습니다.
 
 | Short transition · 짧은 전환 | Parallel evidence and conclusion · 병렬 근거와 결론 |
 | --- | --- |
@@ -37,7 +43,7 @@ Follow a branch in a Mermaid flowchart. Hover a node, tap to zoom, or focus the 
 
 Turn an ordinary Obsidian note into a 1920 × 1080 presentation. The desktop plugin reads the note, measures its text, and lays out cards, passages, tables and diagrams. It leaves the source file untouched. You can make presentation-only edits directly in the preview.
 
-Requires Obsidian desktop 1.13.4 or later. The sample videos above use a fictional report and show an earlier build. Page breaks and controls may differ in 5.2.
+Requires Obsidian desktop 1.13.4 or later. The sample videos above use a fictional report and show an earlier build. Page breaks and controls may differ in 5.3.
 
 ## Install or update
 
@@ -65,9 +71,9 @@ Use **Playback → Settings and edit backup → Swap with backup** to exchange t
 4. Move to the upper edge for type, background, refresh and export. Change the three image sliders while looking at your slide.
 5. Select a block to reposition it or change its size or emphasis. Double-click editable text or press F2 to change the displayed wording. Undo, redo or reset with the contextual controls. Click a diagram for zoom and use the figure editor for labels, direction, custom diagram source or hiding a figure.
 
-In **Presentation · 5.2**, the plugin checks which parts of the source are visible on each slide. It favors a consistent layout across related tables and can emphasize a conclusion where you wrote it. If the evidence needs more space, it can continue on another slide. Numbers in prose alone do not trigger a chart. Tables and structured lists can support automatic comparisons. The plugin can miss a comparison or group unrelated evidence. Check labels, units and exceptions against the note before presenting.
+In **Presentation · 6.0**, the plugin checks which parts of the source are visible on each slide. It favors a consistent layout across related tables and can emphasize a conclusion where you wrote it. If the evidence needs more space, it can continue on another slide. Numbers in prose alone do not trigger a chart. Tables and structured lists can support automatic comparisons. The plugin can miss a comparison or group unrelated evidence. Check labels, units and exceptions against the note before presenting.
 
-**발표 · 5.2**는 각 장에 실제로 보이는 원문 범위를 확인합니다. 관련된 표가 이어지면 앞 장과 비슷한 구도를 우선하고, 결론은 원래 쓴 자리에서 강조할 수 있습니다. 근거가 길면 다음 장으로 이어질 수 있습니다. 본문에 숫자가 등장한다는 이유만으로 차트를 만들지 않습니다. 비교할 항목을 놓치거나 서로 다른 근거를 묶을 수 있습니다. 표와 목록에서 자동으로 비교한 항목과 단위, 예외 조건은 발표 전에 원문과 대조하세요.
+**발표 · 6.0**는 각 장에 실제로 보이는 원문 범위를 확인합니다. 관련된 표가 이어지면 앞 장과 비슷한 구도를 우선하고, 결론은 원래 쓴 자리에서 강조할 수 있습니다. 근거가 길면 다음 장으로 이어질 수 있습니다. 본문에 숫자가 등장한다는 이유만으로 차트를 만들지 않습니다. 비교할 항목을 놓치거나 서로 다른 근거를 묶을 수 있습니다. 표와 목록에서 자동으로 비교한 항목과 단위, 예외 조건은 발표 전에 원문과 대조하세요.
 
 In **Dense**, nearby paragraphs, lists and tables can share a single page. For small evidence, hover or hold a touch over the table or note. Tab to a target and press Enter to open the lens, arrow keys to pan and Escape to close. The lens is available in preview and exported HTML. Supporting evidence can be as small as 10 px in the presentation and video. Use reading view for longer inspection. MP4 keeps the same timing and excludes the lens.
 
@@ -85,7 +91,7 @@ In **Dense**, nearby paragraphs, lists and tables can share a single page. For s
 
 ### Images and network access
 
-In **Presentation · 5.2**, use **Playback → External images and video posters** to load linked images, including images in quotes and callouts. An upgrade carries forward a saved 5.1 permission, including a 5.1 backup made by 5.2.0. A saved off setting stays off. Fresh installs and 5.2.0 installs without that history start with requests off in Presentation. **Rules · Saved setting** stays offline. **Document · 5.1** and **Blocks · 5.0** still use the saved preference, which defaults to on. Check it before opening an untrusted note. Local vault images work offline.
+In **Presentation · 6.0**, review **Playback → External images and video posters** before opening untrusted notes. New installations or missing preferences can allow requests by default. An explicitly saved off value stays off. **Rules · Saved setting** stays offline. Local vault images work offline.
 
 When allowed, the plugin requests HTTP(S) image URLs in your note and YouTube thumbnails from `i.ytimg.com` through Obsidian. A host can see your IP address and the requested URL, including its query string. The plugin does not send the rest of the note to that host.
 
@@ -93,9 +99,9 @@ Every layout keeps each original image or diagram in place. Click or press Enter
 
 모든 조판에서 그림과 도식은 원고에 넣은 자리에 한 번씩 표시합니다. 클릭하거나 Enter를 누르면 확대되고 Esc를 누르면 같은 장으로 돌아옵니다. 확대용 장표가 자동으로 추가되지 않습니다. 같은 그림을 원고에 두 번 넣었다면 두 번 모두 표시합니다.
 
-Successfully decoded images and posters can be included in the local layout cache, standalone HTML and video output. Check the deck before sharing it. A missing image uses its alternative text or a placeholder. YouTube playback loads a player from `www.youtube-nocookie.com` and requires internet access. It is never downloaded for offline playback.
+Successfully decoded images and posters can be included in the local layout cache, standalone HTML and video output. Check the deck before sharing it. HTML may retain a remote link if an image could not be embedded. Opening the export can cause another request. YouTube playback loads a player from `www.youtube-nocookie.com` and requires internet access. It is never downloaded for offline playback.
 
-**발표 · 5.2**에서도 **발표·저장 → 외부 이미지와 동영상 표지**를 켜면 본문과 인용문, 콜아웃의 링크 이미지가 표시됩니다. 5.1에서 저장한 허용 설정은 5.2.0의 업그레이드 백업을 거쳐도 이어집니다. 꺼 둔 설정은 그대로 유지합니다. 새로 설치했거나 5.1 허용 이력이 없는 5.2.0 설치본은 발표 모드에서 직접 켜야 합니다. **판단 기준 · 이전 설정**은 항상 차단합니다. **문서 · 5.1**과 **블록 · 5.0**은 기존 설정을 따르며 저장한 값이 없으면 켜져 있습니다. 허용하면 이미지 서버에 IP 주소와 요청 URL이 전달될 수 있습니다. 공유 전에 내보낸 파일의 이미지를 확인하세요. YouTube 영상은 재생을 선택할 때만 열립니다.
+**발표 · 6.0**에서는 새 설치이거나 저장된 값이 없으면 외부 이미지와 동영상 표지 요청이 켜질 수 있습니다. 신뢰할 수 없는 노트를 열기 전에 **발표·저장 → 외부 이미지와 동영상 표지**를 끄세요. 저장한 꺼짐 값은 유지됩니다. **판단 기준 · 이전 설정**은 외부 요청을 차단합니다. 이미지 서버에 IP 주소와 요청 URL이 전달될 수 있습니다. 내보낸 HTML에 외부 링크가 남으면 파일을 열 때 다시 요청할 수 있습니다.
 
 ## Visual styles
 
@@ -138,9 +144,9 @@ npm run scorecard:preflight
 npm run review:stage
 ```
 
-The full suite includes `npm run acceptance:52`. To run that check on its own, run `npm run build` first. It exercises pagination, settings upgrades and the rendered slides at all three densities with synthetic examples. `npm run review:stage` rebuilds the plugin and verifies the three files in `build/v5/review` against the exact sizes and SHA-256 hashes in the [release notes](docs/release/5.2.1.md).
+The full suite includes `npm run acceptance:52`. To run that check on its own, run `npm run build` first. It exercises pagination, settings upgrades and the rendered slides at all three densities with synthetic examples. Review the three installation files together and compare their SHA-256 hashes with the clean production build.
 
-Follow the [contribution and release checklist](CONTRIBUTING.md) and run `npm run governance:check -- --base <merge-base>` with the actual comparison commit. The repository owner must author the release PR or approve its current head when it changes `package.json`. After Governance succeeds on the reviewed `main` commit, the annotated `5.2.1` tag must point directly to that commit. The workflow creates a draft. Before publishing, the owner rechecks the tag and `main` head, clean build, downloaded files, hashes, attestations, bilingual notes, quality checks and candidate Community Scorecard.
+Follow the [contribution and release checklist](CONTRIBUTING.md) and run `npm run governance:check -- --base <merge-base>` with the actual comparison commit. The repository owner must author the release PR or approve its current head when it changes `package.json`. After Governance succeeds on the reviewed `main` commit, the annotated `5.3.0` tag must point directly to that commit. The workflow creates a draft. Before publishing, the owner rechecks the tag and `main` head, clean build, downloaded files, hashes, attestations, bilingual notes, quality checks and candidate Community Scorecard.
 
 The deployed files are `main.js`, `manifest.json` and `styles.css`. Preserve `THIRD_PARTY_NOTICES.md` and `licenses/MPL-2.0.txt` with redistributed builds. The repository keeps the 1.x engine as a regression fixture. See [presentation composition](studies/reading), [document composition](studies/section) and [chart selection](src/v3/panels.ts) for the layout and evidence checks.
 

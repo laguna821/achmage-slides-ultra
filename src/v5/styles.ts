@@ -16,21 +16,28 @@ export const compositionCss=`
 .sheet .v4-poster[data-focal=question]:before{background:linear-gradient(90deg,var(--energy-a) 0 67%,transparent 67% 74%,var(--energy-b) 74%)}
 .sheet .v4-board .v4-values strong{font-weight:840;font-variant-numeric:tabular-nums;color:var(--accent)}
 .sheet.signature .v4-copy{border-radius:0 var(--radius-outer) var(--radius-outer) 0}
-.sheet.signature :is(.hero,.headline):before{background:linear-gradient(to right,var(--accent) 0 74%,transparent 74% 82%,var(--key) 82%)}
+.sheet.signature :is(.hero,.headline,.asu-topic):before{background:linear-gradient(to right,var(--accent) 0 74%,transparent 74% 82%,var(--key) 82%)}
 .sheet.hallym .hero{position:relative}
 .sheet.hallym .hero:after{position:absolute;content:"";top:0;left:-24px;height:112px;width:14px;background:var(--accent)}
 .sheet.hallym .area :is(.v4-cell,.v4-copy,.v4-media,.item){border-radius:0}
-.sheet.hallym .headline{box-shadow:inset 0 -3px var(--key)}
-.sheet.energy .area :is(.hero,.v4-poster,.headline):before{background:linear-gradient(112deg,var(--energy-a),var(--wave),var(--energy-b))}
+.sheet.hallym :is(.headline,.asu-topic){box-shadow:inset 0 -3px var(--key)}
+.sheet.energy :is(.hero,.v4-poster,.headline,.asu-topic):before{background:linear-gradient(112deg,var(--energy-a),var(--wave),var(--energy-b))}
 .sheet.energy .v4-board .v4-media{background:linear-gradient(151deg,var(--card),color-mix(in srgb,var(--card) 89%,var(--energy-a)))}
 .sheet.spectrum .v4-copy{border-radius:48px 48px 48px 8px}
 .sheet.bloom .v4-copy{border-radius:60px 18px 60px 18px}
-.sheet.mono :is(.hero,.headline,.v4-poster):before{border-radius:0;background:repeating-linear-gradient(90deg,var(--ink) 0 18px,transparent 18px 24px)}
+.sheet.mono :is(.hero,.headline,.asu-topic,.v4-poster):before{border-radius:0;background:repeating-linear-gradient(90deg,var(--ink) 0 18px,transparent 18px 24px)}
 .sheet.mono .hero :is(h1,h2),.sheet.mono .v4-poster p{font-weight:875;letter-spacing:-.058em}
-.sheet.mono :is(.v4-media,.v4-cell,.item,.v4-copy,.prose>div){box-shadow:inset 0 0 0 2px var(--ink)}
+.sheet.mono :is(.v4-media,.v4-cell,.item,.v4-copy,.prose:not(.v4-story)>div){box-shadow:inset 0 0 0 2px var(--ink)}
+.sheet.mono .v4-story.opening>div:first-child{border-inline-start:6px solid var(--ink);padding-inline-start:.82em}
+.sheet.mono .v4-story.strata>div:first-child{border-bottom:4px solid var(--ink)}
+.sheet.mono .v4-story.strata>div:not(:first-child){background:transparent;border-top:2px solid var(--ink);border-radius:0;padding:.72em .1em 0}
+.sheet.mono .v4-story.columns>div{padding:.82em .2em 0;border-top:4px solid var(--ink)}
+.sheet.mono .v4-story.three>div{background:color-mix(in srgb,var(--card) 75%,transparent);border-top:5px solid var(--ink);border-radius:0;padding:.86em 1em}
+.sheet.mono .v4-story.ledger>div{background:transparent;border-bottom:1.5px solid var(--ink);border-radius:0}
+.sheet.mono .v4-story.verdict>div:last-child{border-block:4px solid var(--ink);padding:.7em .2em}
 .sheet.mono .area :is(.v4-media,.v4-cell,.item,.v4-copy,.prose>div,th,pre,blockquote){border-radius:0}
-.sheet.mono .headline,.sheet.mono table{border-color:var(--ink)}
-.sheet.oxide :is(.hero,.headline,.v4-poster):before{border-radius:0;background:repeating-linear-gradient(112deg,var(--accent) 0 8px,transparent 8px 14px)}
+.sheet.mono :is(.headline,.asu-topic),.sheet.mono table{border-color:var(--ink)}
+.sheet.oxide :is(.hero,.headline,.asu-topic,.v4-poster):before{border-radius:0;background:repeating-linear-gradient(112deg,var(--accent) 0 8px,transparent 8px 14px)}
 .sheet.oxide :is(.v4-media,.v4-cell,.item,.v4-copy){box-shadow:inset 0 0 0 1.5px var(--border-strong);background-image:linear-gradient(135deg,var(--accent) 0 12px,transparent 12px)}
 .sheet.oxide .area th{box-shadow:inset 0 -3px var(--accent)}
 .sheet.oxide .folio{color:var(--accent)}
@@ -55,7 +62,8 @@ export const compositionCss=`
 .sheet.energy .area>.v5-dense .v4-cell:not(.v4-tab){border-radius:var(--radius-outer) var(--radius-inner)}
 .sheet.oxide .area>.v5-dense .v4-cell:not(.v4-tab){background-image:linear-gradient(135deg,var(--accent) 0 11px,transparent 11px)}
 .sheet.mono .area>.v5-dense .v4-cell.note{background:var(--paper)}
-.sheet.hallym .area>.v5-dense .v4-cell.note{border-left:4px solid var(--key)}
+.sheet.hallym:where(:not([data-ultra-type])) .area>.v5-dense .v4-cell.note{border-left:4px solid var(--key)}
+.sheet.hallym[data-ultra-type] .area>.v5-dense .v4-cell.note{box-shadow:inset 3px 0 var(--key),inset 0 3px var(--accent)}
 .sheet .area>.v5-passage.prose,.sheet .area>.v5-passage.lead{font-size:var(--reading-size)}
 .sheet .area>.v5-passage.columns{grid-template-columns:var(--flow-tracks);gap:.55em}
 .sheet .area>.v5-passage.columns>div{font-size:inherit;padding:.65em .6em;line-height:1.37;background-color:var(--card);justify-content:center;overflow-wrap:anywhere}

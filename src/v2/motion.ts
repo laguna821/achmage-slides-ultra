@@ -13,6 +13,8 @@ type Role =
   | "cell"
   | "row"
   | "card"
+  | "metric"
+  | "poster"
   | "step"
   | "bullet"
   | "block"
@@ -41,6 +43,7 @@ export type Part = {
   start: number;
   ms: number;
   sign?: number;
+  together?: boolean;
   edge?: string;
   color?: string;
   diagram?: Diagram;
@@ -98,22 +101,27 @@ export function motionEngine() {
       extra: Partial<Part> = {},
     ) {
       if (!rect.every(Number.isFinite) || rect[2] <= 0 || rect[3] <= 0) return;
+
+      if (role === "block" && (e.closest("[data-r6-line]") || e.matches("[data-r6-body]") ||
+          e.querySelector(":scope > p[data-r6-body]") || e.matches("p[data-r6-whole]") || e.querySelector("p[data-r6-whole]"))) {
+        start = 70; ms = 265; extra = {...extra,together:true};
+      }
       start = Math.min(810, Math.round(start));
       ms = Math.min(1200 - start, Math.round(ms));
       targets.push(e);
       parts.push({ role, box: rect, start, ms, ...extra });
       plan.duration = Math.max(plan.duration, start + ms);
     }
-    const gap = (i: number, n: number, span = 380) =>
-      Math.round(i * Math.min(95, span / Math.max(1, n - 1)));
-    const hasTitle = !!sheet.querySelector(".headline,.hero");
-    const intro = hasTitle ? 150 : 45;
-    for (const e of all(".hero,.headline,.running,.folio")) {
+    const gap = (i: number, n: number, span = 220) =>
+      Math.round(i * Math.min(64, span / Math.max(1, n - 1)));
+    const hasTitle = !!sheet.querySelector(".headline,.asu-topic,.hero");
+    const intro = hasTitle ? 75 : 30;
+    for (const e of all(".hero,.headline,.asu-topic,.running,.folio")) {
       const [x, y, w, h] = box(e),
         style = css(e, "::before"),
         s = css(e);
       const f = e.offsetWidth ? w / e.offsetWidth : 1;
-      const cap = e.matches(".hero,.headline"),
+      const cap = e.matches(".hero,.headline,.asu-topic"),
         folio = e.matches(".folio");
       if (style.display !== "none" && style.content !== "none") {
         const width = parseFloat(style.width) * f,
@@ -122,20 +130,29 @@ export function motionEngine() {
         add(
           e,
           cap ? "cap" : folio ? "folio" : "section",
-          folio ? 415 : 0,
-          cap ? 510 : 365,
+          folio ? 180 : 0,
+          cap ? 255 : 230,
           [left, cap ? y : y + (h - height) / 2, width, height],
           { edge: "before", color: accent, sign: e.matches(".hero") ? 1 : 0 },
         );
       }
-      if (e.matches(".headline")) {
+      if (e.matches(".headline,.asu-topic,.running")) {
         const t = parseFloat(s.borderBottomWidth) * f;
-        add(e, "rule", hallym ? 0 : 74, 485, [x, y + h - t, w, t], {
-          edge: "bottom",
-          color: s.borderBottomColor,
-        });
+        if (t >= 0.8) {
+          add(
+            e,
+            "rule",
+            e.matches(".running") ? 0 : hallym ? 0 : 32,
+            e.matches(".running") ? 210 : 270,
+            [x, y + h - t, w, t],
+            {
+              edge: "bottom",
+              color: s.borderBottomColor,
+            },
+          );
+        }
       }
-      if (e.matches(".hero")) add(e, "cover", 66, 785);
+      if (e.matches(".hero")) add(e, "cover", 25, 520);
     }
     // Preserve real rules. Only their paint is replaced while growing.
     function border(
@@ -147,53 +164,67 @@ export function motionEngine() {
         s = css(e),
         f = e.offsetWidth ? w / e.offsetWidth : 1;
       const t = parseFloat(s.getPropertyValue("border-" + side + "-width")) * f;
-      if (t < 2.5) return;
+      if (t < 2.2) return;
       add(
         e,
         side === "left" ? "rail" : "spine",
         start,
-        405,
+        265,
         side === "left"
           ? [x, y, t, h]
           : [x, side === "bottom" ? y + h - t : y, w, t],
         { edge: side, color: s.getPropertyValue("border-" + side + "-color") },
       );
     }
-    const atom = ".item,blockquote,.table-note,.diagram,pre,table,.prose";
-    all("blockquote,.table-note")
+    const atom = ".item,.cluster,.asu-case-card,.asu-code-card,.asu-bento-card,.asu-callout-anchor,blockquote,.table-note,.diagram,pre,table,.prose";
+    all("blockquote,.table-note,.asu-cluster-note,.asu-gallery-note,.asu-case-intro,.asu-gallery-intro")
       .filter((e) => !e.parentElement!.closest(atom))
       .forEach((e, i, a) => {
-        const note = e.matches(".table-note"),
-          t = note ? 515 : intro + gap(i, a.length);
+        const note = e.matches(".table-note,.asu-cluster-note,.asu-gallery-note"),
+          t = note ? 190 : intro + gap(i, a.length, 160);
         border(e, "left", t);
-        add(e, note ? "note" : "quote", t + 84, 460);
+        add(e, note ? "note" : "quote", t + 36, 285);
       });
     const headings = all(
       ".area>h1,.area>h2,.area>h3,.area>h4,.area>h5,.area>h6,.preface> :is(h1,h2,h3,h4,h5,h6)",
     );
     headings.forEach((e, i, a) => {
-      const t = gap(i, a.length, 200);
+      const t = gap(i, a.length, 130);
       border(e, "left", t);
-      add(e, "subhead", t + 32, 380);
+      add(e, "subhead", t + 20, 245);
     });
     // The same entry plan drives live playback, replay and video. Target
     // each meaningful part once, never a parent and a child together.
     const readings = all(".asu-voice-layout .asu-introduction>p,.asu-voice-layout .asu-utterance,.asu-coda .asu-example-intro,.asu-coda .asu-expression,.asu-coda .asu-insight,.asu-prose-view [data-prose-part],.asu-linked-list>p,.asu-linked-list li,.asu-measure>div>p,.asu-measure aside,.asu-passages>p,.asu-sequence>div,.asu-passage:not(.asu-sequence)>p,.asu-lead>p,.asu-editorial>p,.schema-map>[role=listitem]");
+
+    // A premise and a qualifier share one appearance. Only separately
+    // readable rows are staggered. Text is never clipped mid-negation.
+    const revealGroups=readings.map(e=>{
+      const surface=e.closest<HTMLElement>('.r6[data-r6-sync]');
+      if(!surface)return e;
+      if(surface.matches('.r6-between,.r6-limits,.r6-range,.r6-modifiers,.r6-relay,.r6-turn,.r6-exception,.r6-reported,.r6-questions,.r6-pivot,.r6-continuity,.r6-amounts,.r6-actions,.r6-activities')||
+         surface.querySelector('.tail,.closing,.head'))return surface;
+      return e.closest<HTMLElement>('.r6-record,.r6-exchange,.r6-set,.r6-two,.r6-example-field,.r6-bunch,.r6-lines,.r6-staves')??e;
+    });
+    const groupOrder=[...new Set(revealGroups)];
     readings.forEach((e,i,a)=>{
       const kind=e.dataset.prosePart;
       const role=kind==="step"?"step":kind==="member"||kind==="left"||kind==="right"?"card":
         e.matches("li,[role=listitem]")?"bullet":e.matches("aside")?"note":"block";
-      const t=intro+gap(i,a.length,365);
+
+      const together=!!e.closest('.r6[data-r6-sync],.asu-prose-view[data-r6-whole-sequence]');
+      const t=together?intro+gap(groupOrder.indexOf(revealGroups[i]),groupOrder.length,180):intro+gap(i,a.length,220);
       for(const edge of ["left","top"] as const)border(e,edge,t);
-      add(e,role,t+22,role==="step"?320:390,box(e),{sign:kind==="left"?-1:kind==="right"?1:0});
+      add(e,role,t+16,together?220:role==="step"?240:275,box(e),{...(together?{together:true}:{}),sign:kind==="left"?-1:kind==="right"?1:0});
     });
-    const cards = all(".tiles>.item");
-    const pivot = cards.find((e) => e.matches(".key")) ?? cards[0];
+    for (const strip of all(".asu-kpi-strip")) border(strip, "top", intro);
+    const cards = all(".tiles>.item,.clusters>.cluster,.branch-list>div,.asu-bento>.asu-bento-card,.asu-kpi-strip>.asu-kpi,.asu-versus>.asu-versus-col,.asu-timeline>.asu-step,.asu-ledger>.asu-ledger-row,.asu-case-grid>.asu-case-card,.asu-code-grid>.asu-code-card,.asu-callout-layout>[data-role],.asu-code-split>.asu-code-copy,.asu-code-split>.asu-code-frame");
+    const pivot = cards.find((e) => e.matches(".key,.is-key,.is-focus")) ?? cards[0];
     const order = cards.slice().sort((a, b) => {
       if (a === b) return 0;
       if (a === pivot) return -1;
       if (b === pivot) return 1;
-      if (!bloom || a.closest(".steps,.entries,.flat")) return 0;
+      if (!bloom || a.closest(".steps,.entries,.flat,.asu-timeline,.asu-ledger,.asu-versus,.asu-code-split")) return 0;
       const distance = (e: HTMLElement) =>
         Math.hypot(
           e.offsetLeft - pivot.offsetLeft,
@@ -202,52 +233,94 @@ export function motionEngine() {
       return distance(a) - distance(b);
     });
     order.forEach((e, i, a) => {
-      const kind =
-        e.closest(".flat,.entries") && !e.closest(".ordered")
-          ? "bullet"
-          : e.closest(".steps,.ordered,.flat")
-            ? "step"
-            : "card";
+      const kind: Role =
+        e.matches(".asu-kpi")
+          ? "metric"
+          : e.matches(".asu-ledger-row") || (e.closest(".flat,.entries") && !e.closest(".ordered"))
+            ? "bullet"
+            : e.matches(".asu-step") || e.closest(".steps,.ordered,.flat")
+              ? "step"
+              : e.matches(".asu-callout-anchor")
+                ? "quote"
+                : e.matches(".asu-code-frame")
+                  ? "code"
+                  : "card";
+      const t = intro + gap(i, a.length, kind === "step" || kind === "bullet" ? 210 : 225);
+      if (e.matches(".cluster,.asu-case-card,.asu-code-card,.asu-versus-col,.asu-step")) {
+        border(e, "top", t);
+      } else if (e.matches(".asu-code-copy,.asu-callout-anchor")) {
+        border(e, "left", t);
+      }
+      const versusLeft = e.matches(".asu-versus-col:first-child,.asu-code-copy");
+      const versusRight = e.matches(".asu-versus-col:last-child,.asu-code-frame");
       add(
         e,
         kind,
-        intro + gap(i, a.length, 440),
-        kind === "card" ? 515 : 385,
+        t,
+        kind === "card" ? 315 : kind === "metric" ? 300 : kind === "code" ? 305 : 255,
         box(e),
-        { sign: e.matches(".key") ? 1 : 0 },
+        {
+          sign: versusLeft
+            ? -1
+            : versusRight || e.matches(".key,.is-key,.is-focus,.is-accent")
+              ? 1
+              : 0,
+        },
       );
     });
+    for (const poster of all(".v4-poster")) {
+      const [px, py, pw] = box(poster),
+        pStyle = css(poster, "::before"),
+        pBox = css(poster);
+      const f = poster.offsetWidth ? pw / poster.offsetWidth : 1;
+      if (pStyle.display !== "none" && pStyle.content !== "none") {
+        const bw = parseFloat(pStyle.width) * f,
+          bh = parseFloat(pStyle.height) * f;
+        add(
+          poster,
+          "cap",
+          20,
+          280,
+          [px + parseFloat(pBox.paddingLeft) * f, py, bw, bh],
+          { edge: "before", color: accent, sign: 1 },
+        );
+      }
+      border(poster, "left", 30);
+      add(poster, "poster", 55, 390);
+    }
     all(
-      ".v5-dense>.v4-cell:not(.v4-tab),.v4-poster,.v4-sub,.v4-story>div,.v4-copy>div,.v4-notes,.v4-values>div,.prose>div,.area>.prose.solo,.area>.prose.basic,.lead,.evidence,.area>p:not(.asu-coda),.preface>p,.long-item,.area>ul>li,.area>ol>li,.record",
+      ".v5-dense>.v4-cell:not(.v4-tab),.v4-sub,.v4-story>div,.v4-copy>div,.v4-notes,.v4-values>div,.prose>div,.area>.prose.solo,.area>.prose.basic,.lead,.evidence,.area>p:not(.asu-coda),.preface>p,.long-item,.area>ul>li,.area>ol>li,.record",
     )
       .filter(
         (e) =>
-          !e.closest(".item") &&
+          !e.closest(".item,.cluster,.asu-case-card,.asu-code-card,.asu-bento-card,.asu-callout-anchor,.asu-callout-main") &&
+          !e.closest(".r6[data-r6-sync],.asu-prose-view[data-r6-whole-sequence]") &&
           !e.parentElement?.matches(".prose.solo,.prose.basic") &&
-          !e.querySelector("img,blockquote,pre,table,.diagram,.table-note"),
+          !e.querySelector("img,blockquote,pre,table,.diagram,.table-note,.asu-arch"),
       )
       .forEach((e, i, a) => {
         const parent = e.parentElement!,
           idx = Array.from(parent.children).indexOf(e);
+        const strataBody = parent.matches(".v4-story.strata") && idx > 0;
+        const turnBeat =
+          idx > 0 &&
+          parent.matches(".resolve,.thesis,.afterword,.continuation,.pivot,.verdict");
         const t =
           intro +
-          gap(i, a.length, 360) +
-          (idx > 0 &&
-          parent.matches(".resolve,.thesis,.afterword,.continuation")
-            ? 112
-            : 0);
+          gap(i, a.length, 210) +
+          (strataBody ? 70 : turnBeat ? 75 : 0);
         const reverse = parent.matches(".contrast") && idx === 0;
         for (const edge of ["left", "top", "bottom"] as const)
           border(e, edge, t);
-        const role = e.matches("li,.long-item")
+        const role: Role = e.matches("li,.long-item")
           ? "bullet"
-          : parent.matches(".facts,.ask,.resolve,.v4-values,.ledger,.strata")
+          : parent.matches(".facts,.ask,.resolve,.v4-values,.ledger,.three") || strataBody
             ? "card"
-            : parent.matches(".thesis,.afterword") && idx > 0
+            : parent.matches(".thesis,.afterword,.focus") && (idx > 0 || parent.matches(".focus"))
               ? "quote"
               : "block";
-        add(e, role, t + 32, 430, box(e), {
-          sign: reverse ? -1 : parent.matches(".contrast") ? 1 : 0,
+        add(e, role, t + 20, 305, box(e), {
+          sign: reverse ? -1 : parent.matches(".contrast,.pivot,.verdict") && idx > 0 ? 1 : 0,
         });
       });
     for (const table of all(".area table").filter(
@@ -267,7 +340,7 @@ export function motionEngine() {
       if (!continued)
         Array.from(table.querySelectorAll<HTMLElement>("thead th")).forEach(
           (e, i) => {
-            add(e, "header", Math.round((i * 94) / Math.max(1, cols - 1)), 202);
+            add(e, "header", Math.round((i * 65) / Math.max(1, cols - 1)), 165);
           },
         );
       rows.forEach((row, i) => {
@@ -285,14 +358,14 @@ export function motionEngine() {
             add(
               child as HTMLElement,
               "cell",
-              95 + Math.round(247 * phase),
-              243,
+              60 + Math.round(180 * phase),
+              195,
               box(child),
               { sign: j % 2 ? -1 : 1 },
             );
           });
         } else {
-          const t = (continued ? 5 : 127) + gap(i, rows.length, 267);
+          const t = (continued ? 5 : 85) + gap(i, rows.length, 195);
           const r = box(row);
           // A repeated key column in a split panel stays readable throughout.
           if (continued && cols > 1 && row.firstElementChild) {
@@ -300,13 +373,13 @@ export function motionEngine() {
             r[0] += dx;
             r[2] -= dx;
           }
-          add(row, "row", t, 240, r, { sign: continued && cols > 1 ? 1 : 0 });
+          add(row, "row", t, 195, r, { sign: continued && cols > 1 ? 1 : 0 });
         }
       });
     }
     all(".track i").forEach((e, i, a) => {
       const zero = e.parentElement?.querySelector<HTMLElement>("b");
-      add(e, "bar", intro + gap(i, a.length, 365), 575, box(e), {
+      add(e, "bar", intro + gap(i, a.length, 210), 360, box(e), {
         sign:
           zero && parseFloat(e.style.left) < parseFloat(zero.style.left)
             ? -1
@@ -314,11 +387,11 @@ export function motionEngine() {
       });
     });
     all(".area pre,.area img")
-      .filter((e) => !e.parentElement?.closest(atom))
-      .forEach((e) => add(e, e.matches("img") ? "photo" : "code", intro, 536));
+      .filter((e) => !e.parentElement?.closest(atom) && !e.closest(".asu-code-frame"))
+      .forEach((e) => add(e, e.matches("img") ? "photo" : "code", intro, 330));
     all(".area mark,.area>p>strong,.lead strong")
       .filter((e) => !e.closest(atom) && e.getClientRects().length === 1)
-      .forEach((e, i, a) => add(e, "mark", 395 + gap(i, a.length, 255), 335));
+      .forEach((e, i, a) => add(e, "mark", 215 + gap(i, a.length, 160), 220));
     for (const e of all(".area .diagram,.area .viz")) {
       const r = box(e),
         svg = e.querySelector("svg");
@@ -365,7 +438,7 @@ export function motionEngine() {
               d.nodeTimes.push(round(.62*fraction));
             }
           }
-          add(e, "diagram", intro, 1000, r, { diagram: d });
+          add(e, "diagram", intro, 640, r, { diagram: d });
           continue;
         }
         const nodes = Array.from(
@@ -400,7 +473,7 @@ export function motionEngine() {
           // A cycle or an undirected graph has no unambiguous playback order.
           const depth = Number(svg.getAttribute("data-depth"));
           if (svg.hasAttribute("data-network") && !depth) {
-            add(e, "diagram", intro, 939, r, { diagram: d });
+            add(e, "diagram", intro, 640, r, { diagram: d });
             continue;
           }
           d.kind = kind;
@@ -454,7 +527,7 @@ export function motionEngine() {
           else trace();
         }
       }
-      add(e, "diagram", intro, 939, r, { diagram: d });
+      add(e, "diagram", intro, 640, r, { diagram: d });
     }
     return { plan, targets };
   }
@@ -578,6 +651,10 @@ export function motionEngine() {
       }
     } else if (role === "diagram" && diagram) {
       path = diagramPath(diagram, u, w, h);
+    } else if (part.together) {
+      // The accent is animated by paint(). The argument itself must be
+      // complete from frame zero, in the player and in exported video.
+      opacity=1;
     } else if (role === "cell" || role === "header" || role === "row") {
       opacity = clamp(p * 2.5);
       const inset = (1 - p) * Math.min(8, h * 0.16, w * 0.1);
@@ -589,14 +666,27 @@ export function motionEngine() {
       width = w - x * 2;
       height = h - y * 2;
       radius = bloom ? inset * 3 : 0;
+    } else if (role === "metric") {
+      const k = 1 - p;
+      opacity = clamp(u * 4.5);
+      dy = Math.round(k * 20);
+      y = k * h * 0.22;
+      height = h - y;
+    } else if (role === "poster") {
+      const k = 1 - p;
+      opacity = 0.22 + 0.78 * p;
+      dy = Math.round(k * 16);
     } else if (role === "card" || role === "photo") {
       const k = 1 - p;
-      x = k * w * (bloom ? 0.5 : academy ? 0.14 : spectrum ? 0.32 : 0);
-      y = k * h * (bloom ? 0.5 : academy ? 0.5 : spectrum ? 0.32 : 0);
+      if (sign === -1 || sign === 1) {
+        dx = Math.round(k * (sign === -1 ? -18 : 18));
+      }
+      x = k * w * (bloom ? 0.42 : academy ? 0.12 : spectrum ? 0.26 : sign === 1 ? 0.14 : 0);
+      y = k * h * (bloom ? 0.42 : academy ? 0.42 : spectrum ? 0.26 : 0);
       width =
-        w * (1 - (bloom ? 1 : academy ? 0.28 : spectrum ? 0.64 : 0.97) * k);
-      height = h * (1 - (bloom ? 1 : academy ? 1 : spectrum ? 0.64 : 0.18) * k);
-      radius = bloom ? k * Math.min(w, h) * 0.72 : spectrum ? 34 * k : 0;
+        w * (1 - (bloom ? 0.84 : academy ? 0.24 : spectrum ? 0.52 : 0.78) * k);
+      height = h * (1 - (bloom ? 0.84 : academy ? 0.84 : spectrum ? 0.52 : 0.14) * k);
+      radius = bloom ? k * Math.min(w, h) * 0.56 : spectrum ? 28 * k : 0;
       opacity = clamp(u * 6);
     } else if (role === "bar") {
       width = w * p;
@@ -633,7 +723,13 @@ export function motionEngine() {
   // One painting path for canvas in the player and the MP4. The settled
   // pixels always come from the original frame, including repeated headers.
   function paint(c: Paint, plan: MotionPlan, part: Part, s: Sample) {
+
     if (!s.u || s.u === 1) return;
+    if(part.together){
+      const [x,y,,h]=part.box;
+      c.save();c.globalAlpha=.48*Math.sin(s.u*Math.PI);c.fillStyle=colors(plan)[0];
+      c.fillRect(x-6,y+1,2,Math.max(0,(h-2)*s.p));c.restore();return;
+    }
     const {
       role,
       box: [x, y, w, h],
@@ -765,6 +861,12 @@ export function motionEngine() {
       }
       line(0, h - 1, at, h - 1, role === "header" ? 5 : 3, power * 0.89);
       if (energy && u > 0.22) glint(at, h - 1, role === "row" ? 32 : 23, 0.7);
+    } else if (role === "metric") {
+      line(0, 3, w * p, 3, sign ? 6 : 4, power * 0.95);
+      if (sign || energy) glint(w * p, 3, sign ? 48 : 30, 0.82);
+    } else if (role === "poster") {
+      line(0, h - 2, w * p, h - 2, 3, power * 0.55);
+      if (energy) glint(w * p, h * 0.5, 110, 0.34);
     } else if (role === "card" || role === "photo") {
       const a = s.x + s.width,
         b = s.y + s.height;
@@ -895,9 +997,16 @@ export function stageMotion(
     // order puts edges first, so the generic mark sequence is wrong here.
     const depth = Number(svg.dataset.depth);
     if (svg.hasAttribute("data-network") && Number.isInteger(depth) && depth > 0 && marks.length <= 190) {
-      const vertices = marks.filter(m => m.matches(".pele-node"));
-      const links = marks.filter(m => m.matches(".pele-edge"));
-      const labels = new Map(marks.filter(m => m.matches(".pele-edge-label")).map(m => [m.dataset.id, m]));
+      // Each node belongs to at most one layer. Do not re-run three CSS
+      // selectors per mark every time a diagram re-enters the viewport.
+      const vertices:SVGElement[]=[],links:SVGElement[]=[];
+      const labels=new Map<string | undefined,SVGElement>();
+      for(const m of marks){
+        const c=m.classList;
+        if(c.contains("pele-node"))vertices.push(m);
+        else if(c.contains("pele-edge"))links.push(m);
+        else if(c.contains("pele-edge-label"))labels.set(m.dataset.id,m);
+      }
       if (vertices.length && vertices.length <= 32 && links.length && links.length <= 48 &&
           vertices.length + links.length + labels.size === marks.length) {
         const levels = new Map(vertices.map(n => [n.dataset.id, Number(n.dataset.level)]));
@@ -1074,7 +1183,9 @@ export function stageMotion(
               e.style.clipPath = s.path
                 ? "path('" + (part.diagram?.circle ? s.path : path) + "')"
                 : "none";
-            } else if (part.role !== "cover") {
+            } else if (part.together) {
+              e.style.removeProperty("clip-path");
+            } else if (part.role !== "cover" && part.role !== "poster") {
               const radius = s.radius ? " round " + s.radius + "px" : "";
               const sticky = part.role === "row" && part.sign;
               const left = sticky ? 0 : pct(s.x, w);

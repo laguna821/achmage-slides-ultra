@@ -231,8 +231,8 @@ for (const lang of ["ko-KR", "en-US"]) {
   test(lang + " presents one version selector and the effective media policy, including undo", async () => {
     const kr = lang === "ko-KR";
     const ui = panel(lang, migrate({ ...fixture(), externalImages: true }));
-    const labels = kr ? ["발표 · 5.2", "문서 · 5.1", "블록 · 5.0"] :
-      ["Presentation · 5.2", "Document · 5.1", "Blocks · 5.0"];
+    const labels = kr ? ["발표 · 6.0", "문서 · 5.1", "블록 · 5.0"] :
+      ["Presentation · 6.0", "Document · 5.1", "Blocks · 5.0"];
     assert.deepEqual(Object.values(ui.composition().options), labels);
     assert.equal(ui.composition().value, "combined");
     assert.equal(ui.media().value, true);

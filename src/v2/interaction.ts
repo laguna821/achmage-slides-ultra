@@ -8,7 +8,7 @@ export function installInteractions(
   const stage = doc.getElementById("stage")!;
   const win = doc.defaultView!;
   const query =
-    ".v4-poster,.v5-anchor,.v4-cell,.v4-story>div,.v4-notes,.v4-copy,.v4-plot,.hero,.headline,.item,.running,.folio,.bar,th,td,tr,blockquote,.table-note,.prose>div,.prose.solo,pre,.area img,mark,.area a,.area>h3,.preface>h3,.diagram,.area>p,li,.lead,.evidence,.asu-voice-layout .asu-introduction>p,.asu-voice-layout .asu-utterance,.asu-coda .asu-example-intro,.asu-coda .asu-expression,.asu-coda .asu-insight,.asu-prose-view [data-prose-part],.asu-linked-list>p,.asu-measure>div>p,.asu-measure aside,.asu-passages>p,.asu-sequence>div,.asu-passage:not(.asu-sequence)>p,.asu-lead>p,.asu-editorial>p,.schema-map>[role=listitem]";
+    "[data-role],.gd-chip,.v4-poster,.v5-anchor,.v4-cell,.v4-story>div,.v4-notes,.v4-copy,.v4-plot,.hero,.headline,.asu-topic,.item,.cluster,.branch-list>div,.asu-callout,.running,.folio,.bar,th,td,tr,blockquote:not(.asu-case-body blockquote,.asu-cluster-note blockquote),.table-note,.prose>div,.prose.solo,pre:not(.asu-code-card-pre,.asu-case-code),.area img,mark,.area a,.area>h3,.preface>h3,.diagram,.area>p,li:not(.cluster li,.asu-case-body li,.asu-versus-body li),.lead,.evidence,.asu-voice-layout .asu-introduction>p,.asu-voice-layout .asu-utterance,.asu-coda .asu-example-intro,.asu-coda .asu-expression,.asu-coda .asu-insight,.asu-prose-view [data-prose-part],.asu-linked-list>p,.asu-measure>div>p,.asu-measure aside,.asu-passages>p,.asu-sequence>div,.asu-passage:not(.asu-sequence)>p,.asu-lead>p,.asu-editorial>p,.schema-map>[role=listitem]";
   let last: HTMLElement | undefined,
     timer = 0,
     tick = 0,
@@ -31,7 +31,7 @@ export function installInteractions(
     }
     last = undefined;
     for (const e of touched) {
-      e.classList.remove("motion-peer");
+      e.classList.remove("motion-peer", "contrast-peer");
       if (e.matches(".scene")) {
         (e as HTMLElement).style.removeProperty("--zoom-x");
         (e as HTMLElement).style.removeProperty("--zoom-y");
@@ -66,7 +66,57 @@ export function installInteractions(
     }
     if (e.matches(".table-note")) mark(e.previousElementSibling);
     if (e.matches(".headline,.area>h3,.preface>h3")) mark(e.nextElementSibling);
+    if (e.matches(".asu-topic")) mark(e.closest(".sheet")?.querySelector(".area > *"));
     if (e.matches(".hero")) mark(e.closest(".sheet")?.querySelector(".scene"));
+    if (e.matches(".asu-step")) {
+      mark(e.querySelector(".asu-step-rail"));
+      mark(e.querySelector(".asu-step-badge"));
+      mark(e.previousElementSibling?.querySelector(".asu-step-rail"));
+    }
+    if (e.matches(".asu-versus-col")) {
+      for (const peer of Array.from(e.parentElement?.children ?? [])) {
+        if (peer !== e) {
+          touched.add(peer);
+          peer.classList.add("contrast-peer");
+        }
+      }
+    }
+    if (e.matches(".asu-code-copy")) mark(e.closest(".asu-code-split")?.querySelector(".asu-code-frame pre"));
+    if (e.matches(".asu-code-frame,pre") && e.closest(".asu-code-split")) {
+      mark(e.closest(".asu-code-split")?.querySelector(".asu-code-copy"));
+    }
+    if (e.matches(".asu-code-card")) {
+      mark(e.querySelector(".asu-code-card-pre"));
+      mark(e.querySelector(".asu-case-idx"));
+    }
+    if (e.matches(".cluster")) {
+      mark(e.querySelector("header"));
+      mark(e.closest(".asu-cluster-wrap")?.querySelector(".asu-cluster-note"));
+    }
+    if (e.matches(".asu-kpi")) {
+      mark(e.querySelector(".asu-kpi-val"));
+      mark(e.querySelector(".asu-kpi-unit"));
+    }
+    if (e.matches(".asu-callout")) mark(e.querySelector(".asu-callout-title svg"));
+    if (e.matches(".asu-callout-anchor")) mark(e.closest(".asu-callout-layout")?.querySelector(".asu-callout-main"));
+    if (e.matches(".asu-ledger-row")) mark(e.querySelector(".asu-ledger-term"));
+
+    const pane=node.closest<HTMLElement>('.r6[data-r6-sync]');
+    if(pane){
+      const part=node.closest<HTMLElement>('[data-prose-part]');
+      const same=part?.closest<HTMLElement>('.r6-record,.r6-exchange,.r6-sides,.r6-bound,.r6-address,.r6-change,.r6-reprise,.r6-queries,.r6-together,.r6-quantity,.r6-governed');
+      if(part&&same){
+        for(const q of Array.from(same.querySelectorAll<HTMLElement>('[data-prose-part]'))){
+          if(q===part)continue;
+          if(same.matches('.r6-bound')&&part.matches('.modifier')&&q.matches('.modifier'))continue;
+          mark(q);
+        }
+        if(pane.matches('.r6-amounts,.r6-actions'))mark(pane.querySelector('.closing'));
+        if(pane.matches('.r6-continuity'))mark(pane.querySelector('.context-source'));
+        if(pane.matches('.r6-examples'))mark(pane.querySelector('[data-prose-part=lead]'));
+        if(pane.matches('.r6-limits,.r6-range,.r6-between'))mark(pane.querySelector('[data-prose-part=tail]'));
+      }
+    }
     if(e.matches("[data-prose-part=step],[data-prose-part=member]"))
       mark(e.closest(".asu-prose-view")?.querySelector("[data-prose-part=actor],[data-prose-part=parent]"));
     if(e.matches(".asu-linked-list li"))mark(e.closest(".asu-linked-list")?.querySelector("p"));
@@ -202,12 +252,12 @@ body.reactive .sheet{--pulse:var(--accent);--soft:color-mix(in srgb,var(--pulse)
 body.reactive .sheet.hallym{--pulse:#00b5ad}
 body.reactive .sheet.energy{--pulse:var(--wave)}
 body.reactive .sheet.energy.dark{--pulse:var(--shine)}
-.reactive .sheet :is(.hero,.headline,.item,.prose>div,blockquote,td,th,img,mark,.bar,.track i,pre,.table-note,.running,.folio,.lead,.evidence){transition:filter .19s ease,box-shadow .18s,border-radius .32s cubic-bezier(.22,1.45,.45,1),transform-origin .22s,background-color .16s}
-.reactive .sheet :is(.headline,.hero,.running,.folio,.item)::before{transition:transform .25s cubic-bezier(.16,1.44,.32,1),filter .2s;transform-origin:left}
-.reactive .sheet :is(.headline,.hero,.running,.folio)[data-point]::before{transform:scaleX(1.55) scaleY(1.18);filter:drop-shadow(0 0 9px var(--lit))}
-.reactive .sheet .headline[data-point]{background:radial-gradient(ellipse 20% 4px at var(--mx) 100%,var(--pulse),transparent)}
+.reactive .sheet :is(.hero,.headline,.asu-topic,.item,.cluster,.branch-list>div,.prose>div,blockquote,td,th,img,mark,.bar,.track i,pre,.table-note,.running,.folio,.lead,.evidence){transition:filter .16s ease,box-shadow .16s ease-out,border-radius 165ms cubic-bezier(0,0,.2,1),transform 165ms cubic-bezier(0,0,.2,1),transform-origin .18s,background-color .16s}
+.reactive .sheet :is(.headline,.asu-topic,.hero,.running,.folio,.item)::before{transition:transform 185ms cubic-bezier(0,0,.2,1),filter 165ms;transform-origin:left}
+.reactive .sheet :is(.headline,.asu-topic,.hero,.running,.folio)[data-point]::before{transform:scaleX(1.55) scaleY(1.18);filter:drop-shadow(0 0 9px var(--lit))}
+.reactive .sheet :is(.headline,.asu-topic)[data-point]{background:radial-gradient(ellipse 22% 4px at var(--mx) 100%,var(--pulse),transparent)}
 .reactive .sheet .hero[data-point]{text-shadow:0 4px 34px var(--lit)}
-.reactive .sheet .scene{transition:transform .48s cubic-bezier(.18,.82,.21,1),filter .25s}
+.reactive .sheet .scene{transition:transform 250ms cubic-bezier(.18,.82,.21,1),filter 180ms}
 .reactive .slide .sheet:is(.cover,.divider) .scene.motion-peer{transform:translate(var(--zoom-x,0%),var(--zoom-y,0%)) scale(1.045);filter:saturate(1.15)}
 .reactive .sheet :is(.item,.prose.facts>div,.prose.resolve>div:last-child,.prose.ask>div:first-child)[data-point]{box-shadow:inset 0 0 0 3px var(--pulse),0 12px 35px var(--soft);background-image:radial-gradient(ellipse 56% 83% at var(--mx) var(--my),var(--soft),transparent)}
 .reactive .sheet.energy .item[data-point]{border-radius:18px 54px 18px 54px}

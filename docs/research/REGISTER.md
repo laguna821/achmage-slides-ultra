@@ -49,7 +49,7 @@
 | R-042 | `interactive-atlas` | 원문 기반 인터랙티브 도식 79종 | complete | 2026-12-13 | 2027-03-13 | [open](reports/R-042.md) |
 | R-043 | `representation-sequence` | 문서 근거와 정보 면적을 이용한 표현 및 순서 결정 | complete | 2026-12-13 | 2027-03-13 | [open](reports/R-043.md) |
 | R-044 | `evidence-first-visuals` | 문법과 독립적인 의미 관계와 원문 보존 | complete | 2026-12-14 | 2027-03-14 | [open](reports/R-044.md) |
-| R-045 | `semantic-type-pagination` | 의미 역할에 따른 글자 크기와 페이지 경계 공동 결정 | complete | 2026-12-14 | 2027-03-14 | [open](reports/R-045.md) |
+| R-045 | `semantic-type-pagination` | 의미 역할에 따른 글자 크기와 페이지 경계 공동 결정 | complete | 2026-12-18 | 2027-03-14 | [open](reports/R-045.md) |
 | R-046 | `observed-preview-latency` | 미리보기 응답성과 검토 빌드의 승격 조건 | complete | 2026-12-14 | 2027-03-14 | [open](reports/R-046.md) |
 | R-047 | `clause-evidence-graph` | 다문장 관측과 계층의 근거 결합 | complete | 2026-12-14 | 2027-03-14 | [open](reports/R-047.md) |
 | R-048 | `preview-measurement-scheduling` | 첫 화면과 실측 작업의 실행 순서 | complete | 2026-12-14 | 2027-03-14 | [open](reports/R-048.md) |
@@ -163,6 +163,9 @@
 | R-156 | `author-paragraph-presentation-boundaries` | 제목 없는 산문에서 문단 경계와 화면 위계 보존 | complete | 2026-12-17 | 2027-03-17 | [open](reports/R-156.md) |
 | R-157 | `mermaid-live-entry-rendering` | Mermaid 첫 화면과 재진입의 경로별 시간 차이 | complete | 2026-12-17 | 2027-03-17 | [open](reports/R-157.md) |
 | R-158 | `message-bound-visual-composition` | 원문 구간에서 메시지와 시각적 표현 및 전환을 함께 고르는 조건 | complete | 2026-12-17 | 2027-03-17 | [open](reports/R-158.md) |
+| R-159 | `prose-reading-relation-brief` | 장문 산문의 읽는 흐름과 관계를 함께 보이는 조건 | complete | 2026-12-18 | 2027-03-18 | [open](reports/R-159.md) |
+| R-160 | `korean-prose-evidence-and-composition` | 한국어 장문의 증거 범위와 실제 지면의 효용 | complete | 2026-12-18 | 2027-03-18 | [open](reports/R-160.md) |
+| R-161 | `antigravity-presentation-path-recovery` | 발표 조판과 상호작용이 회복된 경로 및 5.2.1에서의 재현 조건 | complete | 2026-12-18 | 2027-03-18 | [open](reports/R-161.md) |
 <!-- research-register:end -->
 
 자동 생성 구간은 직접 수정하지 않는다. 보고서 frontmatter를 수정한 뒤 `npm run research:sync`를 실행한다.

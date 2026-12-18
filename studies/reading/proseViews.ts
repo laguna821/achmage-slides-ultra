@@ -1,3 +1,6 @@
+import {groupedInk} from "./prose/order";
+import {composeRelations,compositionCss} from "./prose/view";
+import {readUtterances,readClauses,resolveRelations} from "./relations";
 import {escape,type Block} from "../../src/v2/source";
 import type {Passage} from "../../src/v4/binding";
 import type {RelationEvidence} from "../../src/v4/evidence";
@@ -32,14 +35,14 @@ function fragment(raw:string,marks:Mark[],start:number,end:number){
 // The graph is block-relative, relation proofs are document-relative, and
 // morphological offsets index visible UTF-16. Reconcile all three against
 // the actual paragraph before allowing the first cut.
-function paragraph(b:Block,block:number,portion:string|undefined):Paragraph|undefined{
+function paragraph(b:Block,block:number,portion:string|undefined,open=false):Paragraph|undefined{
   const source=b.node?.source,sem=b.semantics,graph=sem?.graph;
   if(b.kind!=="flow"||!portion||portion!==b.html||b.media?.length||b.clips?.length||
      source?.token!=="paragraph_open"||source.tokenLevel!==0||!sem||!graph?.units.length||
      graph.unavailable||graph.callout||source.end-source.start>1200)return;
   const flags=sourceFlags(b);
   if(flags.fixed||b.node?.role==="quote"||graph.units.some(u=>u.block!==block||u.parent!==undefined||
-    u.item!==undefined||u.owner!==undefined||!u.value||ask.test(u.value)||withdrawal.test(u.value)||
+    u.item!==undefined||u.owner!==undefined||!u.value||(!open&&ask.test(u.value))||withdrawal.test(u.value)||
     /(?:철회|번복|정정|취소되|withdrawn|retracted|disproved)/iu.test(u.value)))return;
   let raw="";
   const marks:Mark[]=[];
@@ -318,7 +321,7 @@ export function nativeRelation(g:DocumentGroup,index:number,f?:RelationEvidence)
   return !!proven(p,f);
 }
 
-export function proseViews(g:DocumentGroup,portions:readonly (string|undefined)[],
+function originalViews(g:DocumentGroup,portions:readonly (string|undefined)[],
     fences:ReadonlySet<number>,base:number):ProseChoice[][]{
   const withdrawn=withdrawnGoals(g);
   const sources=g.blocks.map((b,i)=>withdrawn.has(i)?undefined:paragraph(b,i,portions[i]));
@@ -346,6 +349,52 @@ export function proseViews(g:DocumentGroup,portions:readonly (string|undefined)[
   });
 }
 
+// Index by the proof object shared by measured copies, never by template
+// name, rendered text, or an attribute supplied by the generated markup.
+type SourcePart={block:number;from:number;to:number;role:string;ink:string};
+const passageParts=new WeakMap<Proof,SourcePart[]>();
+const plainInk=(s:string)=>s.normalize("NFC").replace(/\s+/gu,"");
+function bindPassage(c:ProseChoice,ps:(Paragraph|undefined)[]){
+ const parts:SourcePart[]=[];
+ for(const span of c.proof.spans){
+   const p=ps[span.block];
+   if(!p||span.block<c.start||span.block>=c.end)return;
+   const from=span.start-p.offset,to=span.end-p.offset;
+   if(from<0||to<=from||to>p.raw.length)return;
+   const ink=plainInk(p.units.map(u=>{
+     if(u.end<=from||u.start>=to)return "";
+     let word="";
+     for(let j=0;j<u.roots.length;j++)if(u.roots[j]>=from&&u.roots[j]<to)word+=u.value[j];
+     return word;
+   }).join(""));
+   if(!ink)return;
+   parts.push({block:span.block,from,to,role:span.role,ink});
+ }
+ passageParts.set(c.proof,parts);
+}
+export function matchesPassage(c:ProseChoice,texts:readonly string[]){
+ const expected=passageParts.get(c.proof);
+ if(!expected||texts.length!==expected.length||expected.some((t,i)=>t.ink!==plainInk(texts[i])))return false;
+ const links=c.links??[];
+ const focus=c.intent?.focus;
+ if(focus&&(focus.status==="conflict"||focus.support.length!==links.length))return false;
+ const owns=(a:import("./relations").Occurrence,role?:string)=>{
+   const s=a.span;
+   return s.unit==="text"&&expected.some(t=>t.block===a.block&&t.from===s.from&&t.to===s.to&&
+     (role===undefined||t.role===role));
+ };
+ // Only an exact span can be an anchor. Guard spans can cover several
+ // aligned cells. All cells must be retained in the original sequence.
+ if(focus?.anchors.some(t=>!owns(t)))return false;
+ for(const limit of focus?.limits??[]){
+   const s=limit.span;if(s.unit!=="text")return false;
+   const cells=expected.filter(t=>t.block===limit.block&&t.to>s.from&&t.from<s.to);
+   if(!cells.length||cells[0].from>s.from||cells.at(-1)!.to<s.to||
+     cells.some((v,i)=>i>0&&v.from!==cells[i-1].to))return false;
+ }
+ return links.every(l=>l.right!=="encode"&&l.ends.length===l.roles.length&&l.ends.every((a,i)=>owns(a,l.roles[i])));
+}
+
 // The proof is a proposal. Its actual words must be legible, complete
 // and independently pointable at the rendered locations before it can
 // compete on reading effort with a paragraph or an authored headline.
@@ -356,20 +405,27 @@ export function projectedRelation(c:Choice,area:HTMLElement){
   const clean=(x:string)=>x.normalize("NFC").replace(/\s+/gu,"");
   if(!parts.length||parts.length!==proof.spans.length||
      clean(parts.map(n=>n.textContent).join(""))!==clean(originalInk))return false;
+  if(c.composition&&!matchesPassage(c as ProseChoice,parts.map(t=>t.textContent??"")))return false;
   const range=area.ownerDocument.createRange();
   let prev:DOMRect|undefined;
   for(const part of parts){
     range.selectNodeContents(part);
     const box=range.getBoundingClientRect(),style=area.ownerDocument.defaultView!.getComputedStyle(part);
+    if(c.composition){
+      const bounds=area.getBoundingClientRect();
+      if(box.left<bounds.left-3||box.right>bounds.right+3||box.top<bounds.top-3||box.bottom>bounds.bottom+3||
+        style.opacity==="0"||style.color==="rgba(0, 0, 0, 0)"||style.clipPath!=="none"||
+        part.checkVisibility&&!part.checkVisibility({opacityProperty:true,visibilityProperty:true}))return false;
+    }
     if(!box.width||!box.height||parseFloat(style.fontSize)<24||style.visibility!=="visible")return false;
     if(prev&&box.top<prev.bottom-2&&
-        !(box.left>=prev.right+6&&box.bottom>prev.top))return false;
+        !(box.left>=prev.right+6&&box.bottom>prev.top))return !!c.composition?.grouped&&groupedInk(area,parts);
     prev=box;
   }
   return true;
 }
 
-export const proseViewCss=`
+const originalCss=`
 .sheet .asu-prose-view{display:grid;align-self:center;align-items:stretch;gap:.86em;min-width:0;width:100%;line-height:1.4;letter-spacing:-.026em;word-break:keep-all;overflow-wrap:anywhere;text-wrap:pretty}
 .sheet .asu-prose-view [data-prose-part]{min-width:0;position:relative}
 .sheet .asu-prose-view [data-prose-part=context]{font-size:.9em;line-height:1.5;max-width:48em}
@@ -402,3 +458,29 @@ export const proseViewCss=`
   #stage.reading .sheet .asu-prose-view .asu-prose-row::before,#stage.reading .sheet .asu-prose-view [data-prose-part=member]::before{display:none}
 }
 `;
+
+export const proseViewCss=originalCss+compositionCss;
+export function proseViews(g:DocumentGroup,portions:readonly (string|undefined)[],fences:ReadonlySet<number>,base:number,
+    bounds?:{width:number;height:number;density:string}):ProseChoice[][] {
+  const old=originalViews(g,portions,fences,base);
+  if(!bounds||g.semantic?.provisional)return old;
+  const withdrawn=withdrawnGoals(g);
+  const ps=g.blocks.map((b,i)=>withdrawn.has(i)||g.blocks[i-1]?.readWithNext||b.readWithNext?
+    undefined:paragraph(b,i,portions[i],true));
+  if(!ps.some(p=>p&&/[가-힣]/u.test(p.raw)))return old;
+  const bindings=resolveRelations(g,readClauses(readUtterances(g)),ps);
+  const rows=composeRelations(ps,old,base,fragment,bounds,fences);
+  for(const row of rows)for(const c of row){
+    const x=c.composition;
+    if(!x)continue;
+    bindPassage(c,ps);
+    // Attached introductions still use the following paragraph's proof.
+    const origin=c.end-1,p=ps[origin];
+    const spans=c.proof.spans.filter((s:Part)=>s.block===origin);
+    const binding=p&&bindings[origin]?.find(a=>a.form.kind===x.kind&&a.form.rule===x.rule.replace(/^attached-fragment\//u,"")&&
+      a.form.parts.length===spans.length&&a.form.parts.every((t,j)=>p.offset+t.start===spans[j].start&&
+        p.offset+t.end===spans[j].end&&t.role===spans[j].role));
+    if(binding)c.links=binding.links;
+  }
+  return rows;
+}

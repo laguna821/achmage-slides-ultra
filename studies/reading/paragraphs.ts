@@ -219,6 +219,22 @@ function markedLayout(p:HTMLElement){
   return p.textContent===text;
 }
 
+// Inline code is an authored example, not an editable metric. This path
+// only moves the original child nodes, without interpreting their contents.
+export function exampleChoices(doc:Document,b:DocumentGroup["blocks"][number],start:number,base:number):Choice[]{
+  if(b.kind!=="flow"||b.restricted||b.superseded||b.clips?.length||b.media?.length||
+    b.node?.source?.token!=="paragraph_open"||b.node.source.tokenLevel!==0||
+    !b.html.includes("<code>")||!/^<p>/u.test(b.html))return [];
+  const root=doc.createElement("div");root.innerHTML=b.html;
+  const p=root.querySelector("p");
+  if(!p||root.children.length!==1||!markedLayout(p)||!p.querySelector(".asu-expression"))return [];
+  return [...new Set([Math.max(base,42),Math.max(base,34)])].map(size=>{
+    p.style.fontSize=size+"px";
+    return {start,end:start+1,shape:"editorial-examples",html:root.innerHTML,cost:0,benefit:138};
+  });
+}
+
+
 // Refit only one *complete* source unit. A continuation must never become
 // a headline. The measured range excludes quote decorations and the title.
 export function fitIsolated(area:HTMLElement,html:string,b:DocumentGroup["blocks"][number],

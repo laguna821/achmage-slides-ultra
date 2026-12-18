@@ -139,13 +139,25 @@ export async function prepareCharts(
   question?:string,
 ) {
   const head = b.head.map(plain),
-    rows = b.rows.map((r) => r.map(plain));
+    rawRows = b.rows.map((r) => r.map(plain));
+  // Detect aggregate/summary rows (e.g. "합계", "평균", "Total"). In combined mode,
+  // exclude the summary row from chart plotting so peer data rows still produce
+  // an accurate lossless chart beside the full original table!
+  const rawSummary = !legacy ? summaryRow(rawRows) : undefined;
+  const rows =
+    rawSummary && mode === "combined" && rawRows.length >= 3
+      ? rawRows.filter((_, idx) => idx !== rawSummary.row)
+      : rawRows;
+  const chartB =
+    rows !== rawRows
+      ? { ...b, rows: b.rows.filter((_, idx) => idx !== rawSummary!.row) }
+      : b;
   const json = JSON.stringify({ kind: b.kind, head: b.head, rows: b.rows });
   const licensed = legacy ? undefined : b.tableProtected ? [] :
     b.verifiedSeries ?? (b.tablePolicy ? [] : undefined);
   const analysis = legacy ? undefined : analyzeTable(head, rows, undefined, place, b.tablePolicy);
   const initial = analysis?.current;
-  const originalBar = chart(b.head, b.rows, id);
+  const originalBar = chart(chartB.head, chartB.rows, id);
   if (
     !licensed?.length &&
     !initial &&
@@ -216,7 +228,7 @@ export async function prepareCharts(
   let board: { primary: "bullet"; candidates: string[]; why: string[] } | undefined;
   const count = density === "dense" ? 3 : density === "sparse" ? 1 : 2;
   const standard = () =>
-    chart(b.head, b.rows, id, chartLabels).replace(
+    chart(chartB.head, chartB.rows, id, chartLabels).replace(
       "<figure ",
       "<figure" + tag + " ",
     );

@@ -75,11 +75,11 @@ const a = "var(--accent)",
   line = "var(--border)",
   key = "var(--key)";
 const colors = [
-  a,
-  key,
-  "color-mix(in srgb,var(--accent) 62%,var(--paper))",
-  "color-mix(in srgb,var(--key) 54%,var(--paper))",
-  "color-mix(in srgb,var(--ink) 75%,var(--accent))",
+  "var(--series-1, var(--accent))",
+  "var(--series-2, var(--key))",
+  "var(--series-3, color-mix(in srgb,var(--accent) 62%,var(--paper)))",
+  "var(--series-4, color-mix(in srgb,var(--key) 54%,var(--paper)))",
+  "var(--series-muted, color-mix(in srgb,var(--ink) 45%,var(--paper)))",
 ];
 const color = (i: number) => colors[i % colors.length];
 function txt(
@@ -734,8 +734,9 @@ export function paintChart(
     }
     const yMin = Math.min(...domain),
       yMax = Math.max(...domain);
+    const allInt = domain.every((n) => Number.isInteger(n));
     const axisValue = (n: number) =>
-      Math.abs(n) > 99999 ? n.toExponential(1) : fmt(n);
+      Math.abs(n) > 99999 ? n.toExponential(1) : fmt(allInt ? Math.round(n) : Math.round(n * 10) / 10);
     const needsTicks = observations && !small && k !== "stream";
     const ticks = needsTicks ? axisTicks(yMin, yMax)?.map((label, i) => {
       if (k !== "bump") return label;
@@ -1158,24 +1159,39 @@ export function paintChart(
         fx = range(xs),
         fy = range(ys);
       grid(90, 746);
+      const xMin = Math.min(...xs),
+        xMax = Math.max(...xs),
+        yLo = Math.min(...ys),
+        yHi = Math.max(...ys);
       out +=
         seg(90, 36, 90, 363, key) +
-        txt(411, 409, head[axes.x]) +
-        txt(94, 25, head[axes.y], "start", 19);
+        txt(411, 412, head[axes.x], "middle", 20, key) +
+        txt(94, 25, head[axes.y], "start", 19, key) +
+        txt(120, 386, fmt(xMin), "middle", 16, "var(--muted)") +
+        txt(705, 386, fmt(xMax), "middle", 16, "var(--muted)") +
+        txt(80, 333, fmt(yLo), "end", 16, "var(--muted)") +
+        txt(80, 79, fmt(yHi), "end", 16, "var(--muted)");
       const maxR = zs.length ? Math.max(...zs) : 1;
+      const showDirectLabels = all.length <= 12 && (c.label != null || c.group != null || c.region != null);
       for (const i of [...all].sort((i, j) =>
         k === "bubble" ? zs[j] - zs[i] : 0,
       )) {
         const x = 120 + fx(xs[i]) * 585,
           y = 327 - fy(ys[i]) * 254;
+        const r = k === "bubble" ? Math.sqrt(zs[i] / maxR) * 36 : 10;
+        const labelTxt = showDirectLabels
+          ? txt(
+              x > 560 ? x - r - 10 : x + r + 10,
+              y < 76 ? y + r + 22 : y + 6,
+              short(name(i), 12),
+              x > 560 ? "end" : "start",
+              18,
+              key,
+            )
+          : "";
         out += mark(
           i,
-          dot(
-            x,
-            y,
-            k === "bubble" ? Math.sqrt(zs[i] / maxR) * 36 : 10,
-            paint(i),
-          ),
+          dot(x, y, r, paint(i)) + labelTxt,
           x,
           y,
           k === "bubble" ? "area" : "point",

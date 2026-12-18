@@ -620,12 +620,17 @@ try {
     "구성비는 도보 40%, 자전거 35%, 버스 25%이다.",
   ];
   const atlas = examples.join("\n\n");
-  // The same paragraphs stay as prose in the new default. The saved
-  // document setting still supports these four automatic diagrams.
+  // P-066 restores the fully bound, dated timeline in Presentation.
+  // The other three sources still do not authorize automatic marks here.
   await render(atlas, {defaultTheme: "spectrum"}, "네 가지 도식", true);
   const presentationCopy = await inspect(() => Array.from(document.querySelectorAll(".area"), a=>a.textContent).join(""));
   for(const line of examples) assert.equal(presentationCopy.split(line).length,2);
-  assert.equal(await inspect(()=>document.querySelectorAll("[data-auto]").length),0);
+  const certified=await inspect(()=>Array.from(document.querySelectorAll("[data-auto]"),e=>({
+    kind:e.dataset.auto,ink:e.querySelector("svg")?.textContent??""
+  })));
+  assert.deepEqual(certified.map(x=>x.kind),["timeline"]);
+  for(const token of ["2020","개관","2022","자료실 이전","2025","재개관"])
+    assert.ok(certified[0].ink.includes(token),"timeline lost "+token);
   const documentLayout = {semanticSelection: "baseline"};
   await render(atlas, { ...documentLayout, defaultTheme: "spectrum" }, "네 가지 도식", true);
   const families = await inspect(() =>

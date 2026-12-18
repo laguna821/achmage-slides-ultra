@@ -1,3 +1,9 @@
+import {createMast,prepareHeading,promoteOpening,fitReading,fitQuotation} from "../v4/slideType";
+import {measureFocusAt,sourceAnchors,preservesFocus,type Optics} from "../../studies/reading/surface";
+import {projectedRelation} from "../../studies/reading/proseViews";
+import {finishProse,finishWhole} from "../../studies/reading/prose/page";
+import {fitRoles} from "../../studies/reading/prose/scale";
+import {sourceFlags as lockedReading} from "../../studies/reading/task-tree";
 import {arm as variant, type DocumentGroup} from "../../studies/document/ownership";
 import {options as candidates50} from "../../studies/document/projection";
 import {agrees,openTail,preservesJoin,replayComponents,tableTrack} from "../../studies/reading/physical";
@@ -14,7 +20,7 @@ import {chartQuestion,slideIntent} from "../../studies/reading/slide-intent";
 import {nativeSurfaces,prefixSurfaces,proseCost} from "../../studies/reading/reserve";
 import {nativeRelation,proseViews} from "../../studies/reading/proseViews";
 import {comparisonPage,linkedList,linkedVoice} from "../../studies/reading/editorial";
-import {paragraphPages,paragraphChoices,fitParagraphs,fitIsolated,fitVoices,fitCompactBoard} from "../../studies/reading/paragraphs";
+import {exampleChoices,paragraphPages,paragraphChoices,fitParagraphs,fitIsolated,fitVoices,fitCompactBoard} from "../../studies/reading/paragraphs";
 import {taskGaps} from "../../studies/reading/task-tree";
 import {allocate as search,stageTask,reopenWindows,type ReviewSearch} from "../../studies/reading/search";
 import {allocate,geometry} from "../../studies/section/measure";
@@ -29,6 +35,24 @@ import { passageOptions, physicalFailure } from "../v6/frontier";
 import type { FrontierProof, RecoveryProof } from "../v6/composition";
 import { calloutBreaks } from "../v5/callouts";
 import { videoPanel } from "../v5/videoLinks";
+import {
+  chooseGridCounts,
+  classifyListIR,
+  detectChronologicalProse,
+  detectCodeSeries,
+  detectSubheadSeries,
+  detectSubheadVersus,
+  extractPureArrowFlow,
+} from "../v5/semanticIR";
+import {
+  renderCalloutSplit,
+  renderCaseGrid,
+  renderCodeGallery,
+  renderCodeSplit,
+  renderListArchetype,
+  renderTimeline,
+  renderVersus,
+} from "../v5/archetypes";
 import { makeElement } from "./dom";
 import { attachBundle } from "../v4/liveFonts";
 import { narrative } from "../v4/narrative";
@@ -37,6 +61,8 @@ import { mixedPlan, verifiedGrid, comparisonFigure } from "../v4/compose";
 import {
   automatic,
   focalPlans,
+  fitDisplay,
+  displayRole,
   focalMarkup,
   focalRole,
   sourceSpans,
@@ -228,6 +254,17 @@ function inBounds(area: HTMLElement) {
     if (p.scrollHeight>p.clientHeight+1 || p.scrollWidth>p.clientWidth+1) return false;
   }
   const box = area.getBoundingClientRect();
+  const sheet=area.parentElement;
+  if(sheet?.hasAttribute("data-ultra-type")){
+    // A component may fit its own oversized box while leaving the slide.
+    const page=sheet.getBoundingClientRect();
+    const style=area.ownerDocument.defaultView!.getComputedStyle(sheet);
+    const footer=parseFloat(style.getPropertyValue("--asu-bottom"));
+    const top=parseFloat(style.getPropertyValue("--asu-top"));
+    const zoom=page.height/1080;
+    if(box.bottom>page.bottom-footer*zoom+1 || box.top<page.top+top*zoom-1 ||
+       box.left<page.left-1 || box.right>page.right+1)return false;
+  }
   if (
     area.scrollHeight > area.clientHeight + 1 ||
     area.scrollWidth > area.clientWidth + 1
@@ -322,8 +359,11 @@ export async function paginate(
       doc.fonts.load("760 40px " + d.font, "한글 ABC"),
       doc.fonts.load('24px "JetBrains Mono"', "test"),
     ]);
+    if(d.types) await doc.fonts.load("840 "+d.types.scale.size(3)+"px "+d.font,"한글 ABC 1");
     await doc.fonts.ready;
+    const mast = d.types && createMast(doc,d.types,groups,d.font);
     const pages: Page[] = [];
+    const recentArchetypes: string[] = [];
     const bindings=new Map<number,ReturnType<typeof readingPolicy>["bind"]>();
     const proofsByGroup=new Map<number,Map<string,FacetWitness>>();
     let links = joinAnalysis ? [[]] : cache?.references ?? documentEvidence(groups);
@@ -372,11 +412,14 @@ export async function paginate(
       const original:DocumentGroup & Indexed = groups[group];
       const pref = preferenceFor(original,prefs);
       const documentEngine=!!original.semantic&&s.layoutEngine==="semantic"&&variant(s)==="E";
+      const unified=documentEngine&&s.semanticSelection==="combined";
       // Explicit document mode retains 5.1 automatic diagrams and prose.
       // Reusing a licensed edit is independent of granting new chart rights.
-      const guarded=documentEngine&&s.semanticSelection!=="baseline";
+      const guarded=documentEngine&&s.semanticSelection!=="baseline"&&!unified;
       const editorial=guarded&&(s.semanticSelection==="combined"||s.semanticSelection==="rules");
       const paintedFocus=new WeakMap<Page,number>();
+      const anchors=s.semanticSelection==="combined"&&editorial?sourceAnchors(original):[];
+      const paintedOptics=new WeakMap<Page,Optics[]>();
       const paintedProse=new WeakMap<Page,number>();
       // An approved interval can start *before* the list that supplies
       // its operands. Keep the whole interval addressable in the same mode.
@@ -456,6 +499,27 @@ export async function paginate(
       // A saved drawing must match the exact source occurrence.
       const editedFigures=new Set<number>();
       const sourceOrder=guarded&&book.hasSavedEdits?book.trial():undefined;
+      if(unified&&s.autoDiagrams!==false&&!pref?.pinned&&!pref?.alternate&&!pref?.hideAuto){
+        // Lossless flow guard: allow Pele diagrams ONLY for pure arrow chains
+        // (`A → B → C`) or explicit approved proposals; block destructive prose
+        // sentence chopping (`첫째 --> 파일 탐색기에서...`).
+        for(const b of g.blocks){
+          if(b.kind!=="flow"||hasApproval(b))continue;
+          const nodes=extractPureArrowFlow(b.html);
+          if(nodes){
+            choices.set(b,{
+              mode:"visual",
+              spec:{family:"flowchart",direction:"LR",labels:nodes},
+              reason:"순수 화살표 흐름 · Pele 도식",
+            });
+          }else{
+            const prev=choices.get(b);
+            if(prev?.spec&&prev.spec.family==="flowchart"){
+              choices.set(b,{mode:"text",reason:"산문 원문 보존",proposals:prev.proposals});
+            }
+          }
+        }
+      }
       if(guarded)for(const [j,b] of g.blocks.entries()){
         const owner=original.blocks[j];
         if(owner.kind!=="flow")continue;
@@ -488,6 +552,7 @@ export async function paginate(
       let proof:import("../v4/typography").ResolvedLayoutPlan["composition"];
       let frontier: FrontierProof | undefined;
       let sequencePlan: Sequence | undefined;
+      const ordinaryTypePlans=new WeakSet<object>();
       let typePlan: TypographyPlan | undefined;
       const canSize =
         modern && automatic(s) && !policy.pref.pinned && !policy.pref.alternate;
@@ -501,16 +566,27 @@ export async function paginate(
         doc,
         d.sheet("body", group, g.name, 1, chapter, ""),
       ).firstElementChild as HTMLElement;
+      const common = d.types && (editorial || unified) && canSize && !policy.pref.hideAuto && !g.semantic?.provisional
+        ? d.types : undefined;
+      if(common){root.dataset.ultraType="modular";mast?.prepare(root);}
       doc.body.replaceChildren(root);
       const area = root.querySelector<HTMLElement>(".area")!;
       const trialFrame = d.frame("body", chapter, "");
       const running = root.querySelector(".running span")!;
       const folio = root.querySelector(".folio");
-      if (reserve) area.style.height = areaHeight + "px";
+      if (reserve) {
+        if(common)area.style.bottom="calc(var(--asu-bottom) + "+reserve+"px)";
+        else area.style.height=areaHeight+"px";
+      }
       let held = "",
         pending = g.heading
           ? '<div class="headline">' + g.heading + "</div>"
           : "";
+      if(common&&pending){
+        area.replaceChildren(...Array.from(fragment(doc,pending).childNodes));
+        prepareHeading(area,common);
+        pending=area.innerHTML;
+      }
       const context = g.name;
       // Track the source run separately from DOM text. A continuation keeps its
       // parent block even when only a fragment of that block appears on a page.
@@ -529,7 +605,7 @@ export async function paginate(
       const reader=tracing&&(s.semanticSelection==="rules"||s.semanticSelection==="combined")?readingPolicy(original,savedProjections):undefined;
       // A native lookahead can temporarily shorten g.blocks. Only the real
       // source group can establish a standalone paragraph in presentation mode.
-      const allowPoster=!editorial||original.blocks.length===1&&reader?.standalone.has(0)&&
+      const allowPoster=!editorial||unified||original.blocks.length===1&&reader?.standalone.has(0)&&
         !policy.pref.hideAuto&&!g.semantic?.provisional;
       const traces=new Map<string,SelectionTrace>();
       const facetProofs=new Map<string,FacetWitness>();
@@ -564,11 +640,19 @@ export async function paginate(
       const trial = (html: string) => {
         signal?.throwIfAborted();
         if (latestTrial === html) return fits;
+        if(area.dataset.quoteStep){
+          delete area.dataset.quoteStep;
+          area.style.removeProperty("--quote-size");
+        }
+        if(area.dataset.readingStep){
+          delete area.dataset.readingStep;
+          area.style.removeProperty("--reading-size");
+        }
         if (!latestTrial || !resizeBoard(area, latestTrial, html))
           area.replaceChildren(...Array.from(fragment(doc, html).childNodes));
         latestTrial = html;
         fits = inBounds(area)&&(!tracing||!html.includes('data-variant="small-multiples"')||facetReceipt(area,facetProofs))&&(!copies||!html.includes("data-pair-id=")||copies.trial(area))&&(!html.includes("data-grid-series=")||gridReceipt(area,gridProofs));
-        if(fits&&reader&&(html.includes("data-viz=")||html.includes("data-variant="))&&!manualFigure(area)){
+        if(!unified&&fits&&reader&&(html.includes("data-viz=")||html.includes("data-variant="))&&!manualFigure(area)){
           fits=!measuredDecisions(area,staticOutput,facetProofs).reasons.some(reason=>/^(recipe|veto):/.test(reason));
         }
         if(reader&&pairedSources.size&&html.includes('data-variant="before-after-two-up"')){
@@ -612,7 +696,7 @@ export async function paginate(
       const startPage=pages.length;
       let inserting=false;
       const hasClips = g.blocks.some(b=>b.clips?.length&&!b.onlyClip);
-      function commit(html: string, kind: FrameKind = "body", last = through) {
+      function commit(html: string, kind: FrameKind = "body", last = through, measuredBody=false) {
         if (!html) return;
         // Only a committed boundary can prove the paragraph stands alone.
         // Require the entire source block, never a split range or a caption.
@@ -623,17 +707,19 @@ export async function paginate(
           !recovery && !typePlan && !decision.measured &&
           s.tier3BodyPolishing &&
           !g.semantic?.provisional &&
-          only?.kind === "flow" && !only.superseded &&
+          only?.kind === "flow" && !only.superseded && (!common||!lockedReading(only).fixed&&!lockedReading(only).quoted) &&
           only.html === html &&
           isParagraph(html) &&
           !choices.get(only)?.spec &&
           !/<(?:code|img|math|br)\b/.test(html)
         ) {
           const text = plain(html);
-          if (text && text.length <= 172)
-            html = measureFocus(html, focalRole(text) ?? "body", "") ?? html;
+          if (text && text.length <= 172) {
+            const role=common ? displayRole(text) : focalRole(text) ?? "body";
+            if(role)html = measureFocus(html, role, "") ?? html;
+          }
         }
-        if(editorial&&kind==="body"&&canSize&&s.tier3BodyPolishing&&!g.semantic?.provisional&&
+        if(!common&&editorial&&kind==="body"&&canSize&&s.tier3BodyPolishing&&!g.semantic?.provisional&&
             !policy.pref.hideAuto&&!recovery&&!typePlan&&only?.kind==="flow"&&
             !listSlices.has(firstBlock)&&!choices.get(only)?.spec&&!hasApproval(only)&&
             !reader?.together.some(k=>k===firstBlock||k===firstBlock+1))
@@ -665,6 +751,22 @@ export async function paginate(
             }
           }
         }
+        const reading=common&&(!typePlan||typePlan.role==="body"&&!proof)&&!recovery&&kind==="body"&&s.tier3BodyPolishing&&
+          firstBlock>=0&&last>=firstBlock&&last<original.blocks.length&&last-firstBlock<=2&&
+          original.blocks.slice(firstBlock,last+1).every((b,i)=>b.kind==="flow"&&!b.restricted&&
+            !lockedReading(b).fixed&&!lockedReading(b).quoted&&!b.media?.length&&!b.clips?.length&&
+            !hasApproval(b)&&!choices.get(b)?.spec&&!listSlices.has(firstBlock+i));
+        if(common&&reading&&!g.heading&&
+           only?.kind==="flow"&&!only.superseded){
+          const lifted=promoteOpening(area,common,only.html);
+          if(lifted){
+            if(trial(lifted)&&geometry(area)){
+              html=lifted;
+              typePlan=undefined;
+            }
+            else trial(html);
+          }
+        }
         const meta =
           !g.heading || html.startsWith('<div class="headline">')
             ? ""
@@ -682,17 +784,91 @@ export async function paginate(
         if(sectionTitles?.length)sheet.setAttribute("data-topic",sectionTitles.join(" · "));
         else sheet.removeAttribute("data-topic");
         const heading = finalFrame.hero || editorial ? "" : (original.sectionIndex&&sectionTitles&&sectionTitles.length>1?meta:(sectionTitles?.[0]??meta));
-        if (running.textContent !== heading) running.textContent = heading;
+        if (!common && running.textContent !== heading) running.textContent = heading;
         if (folio)
           folio.textContent = String(pages.length + 1).padStart(2, "0");
-        if (reserve) area.removeAttribute("style");
+        if (reserve) area.style.removeProperty(common?"bottom":"height");
         // Always validate the final classes, backdrop, folio and full area,
         // even if a previous trial succeeded under the same geometry.
         if (!inBounds(sheet.querySelector<HTMLElement>(".area")!)||!geometry(sheet.querySelector<HTMLElement>(".area")!))
           throw new Error(
             "Slide " + (pages.length + 1) + " failed the final bounds check.",
           );
-        if(reader&&canSize&&area.querySelector("table")&&area.querySelector("figure.chart")&&!manualFigure(area)){
+
+        if (!measuredBody&&s.semanticSelection==="combined"&&reader&&editorial&&canSize&&kind==="body"&&!recovery&&!reserve&&
+            !g.semantic?.provisional&&!policy.pref.hideAuto&&s.tier3BodyPolishing&&
+            firstBlock>=0&&last>=firstBlock&&last<original.blocks.length&&!manualFigure(area)&&
+            area.querySelector(".headline,.v4-caption,.asu-callout,.lead")&&
+            original.blocks.slice(firstBlock,last+1).every((b,i)=>!lockedReading(b).fixed&&!b.superseded&&!b.clips?.length&&
+              !hasApproval(b)&&!choices.get(b)?.spec&&!listSlices.has(firstBlock+i))) {
+          const intent=pageIntent(firstBlock,last+1);
+          const prior=finalReview(intent,area,facetProofs,false,staticOutput);
+          if(prior.status!=="protected"&&prior.status!=="violation"){
+            const gained=fitRoles(area,html,d.base,trial,()=>{
+              if (!inBounds(area)||!geometry(area))return false;
+              const fresh=finalReview(intent,area,facetProofs,false,staticOutput);
+              if(fresh.status==="violation"||fresh.status==="protected"||prior.status==="pass"&&fresh.status!=="pass")return false;
+              return !prior.satisfied?.some(id=>!fresh.satisfied?.includes(id));
+            });
+            if(gained)html=gained.html;
+          }
+        }
+
+        if(!measuredBody&&s.semanticSelection==="combined"&&reader&&editorial&&canSize&&kind==="body"&&!recovery&&!reserve&&
+           !g.semantic?.provisional&&!policy.pref.hideAuto&&s.tier3BodyPolishing&&firstBlock>=0&&last>=firstBlock&&
+           last<original.blocks.length&&last-firstBlock<=3&&!manualFigure(area)&&
+           area.querySelector(":scope>p,:scope>.asu-passage,:scope>.asu-passages,:scope>article.discourse")){
+          const sources=original.blocks.slice(firstBlock,last+1);
+          const intent=pageIntent(firstBlock,last+1);
+          const prior=finalReview(intent,area,facetProofs,false,staticOutput);
+          const room=Math.min(8-decision.measured,64-decision.considered);
+          const allowed=sources.every((b,i)=>b.kind==="flow"&&!lockedReading(b).fixed&&!b.superseded&&!b.media?.length&&!b.clips?.length&&
+            !hasApproval(b)&&!choices.get(b)?.spec&&!listSlices.has(firstBlock+i)&&
+            b.node?.source?.token==="paragraph_open"&&b.node?.source?.tokenLevel===0);
+          if(room>0&&!typePlan&&allowed&&prior.status!=="protected"){
+            const polished=finishProse(area,html,sources,room,trial,()=>{
+              if(!inBounds(area)||!geometry(area))return false;
+              const fresh=finalReview(intent,area,facetProofs,false,staticOutput);
+              if(fresh.status==="protected"||fresh.status==="violation"||prior.status==="pass"&&fresh.status!=="pass")return false;
+              if(fresh.risk>prior.risk||fresh.reasons.some(k=>!prior.reasons.includes(k)))return false;
+              return !prior.satisfied?.some(k=>!fresh.satisfied?.includes(k));
+            },undefined);
+            if(polished){
+              html=polished.html;
+              decision.measured+=polished.measured;
+              decision.considered+=polished.measured;
+            }
+          }
+        }
+
+        if(!measuredBody&&s.semanticSelection==="combined"&&kind==="body"&&firstBlock>=0&&last>=firstBlock&&last<original.blocks.length&&area.querySelector("p")){
+          const blocks=original.blocks.slice(firstBlock,last+1);
+          const cap=Math.min(8-decision.measured,64-decision.considered);
+          const free=reader&&editorial&&canSize&&!reserve&&!recovery&&!g.semantic?.provisional&&s.tier3BodyPolishing&&
+            !policy.pref.hideAuto&&!manualFigure(area);
+          const allowed=blocks.every((b,i)=>b.kind==="flow"&&!lockedReading(b).fixed&&!b.superseded&&!b.media?.length&&!b.clips?.length&&
+             !hasApproval(b)&&!choices.get(b)?.spec&&!listSlices.has(firstBlock+i)&&b.node?.source?.token==="paragraph_open"&&b.node?.source?.tokenLevel===0);
+          const autoSource=!!typePlan&&ordinaryTypePlans.has(typePlan)&&typePlan.role==="body";
+          const automaticBody=typePlan?.role==="body"&&!policy.pref.pinned&&!policy.pref.alternate&&
+             !proof&&!sequencePlan&&!area.querySelector("[data-focal],.headline,.hero,.v4-poster,[data-size-lock]");
+          if(cap>0&&free&&allowed&&(!typePlan||autoSource||automaticBody)){
+            const intent=pageIntent(firstBlock,last+1),prior=finalReview(intent,area,facetProofs,false,staticOutput);
+            if(prior.status!=="protected"&&prior.status!=="violation"){
+              const kept=finishWhole(area,html,blocks,cap,trial,()=>{
+                if(!inBounds(area)||!geometry(area))return false;
+                const fresh=finalReview(intent,area,facetProofs,false,staticOutput);
+                if(fresh.status==="protected"||fresh.status==="violation"||prior.status==="pass"&&fresh.status!=="pass")return false;
+                if(fresh.risk>prior.risk||fresh.reasons.some(k=>!prior.reasons.includes(k)))return false;
+                return !prior.satisfied?.some(k=>!fresh.satisfied?.includes(k));
+              },undefined);
+              if(kept){
+                html=kept.html;
+                decision.measured+=kept.measured;decision.considered+=kept.measured;
+              }
+            }
+          }
+        }
+        if(!unified&&reader&&canSize&&area.querySelector("table")&&area.querySelector("figure.chart")&&!manualFigure(area)){
           const intent=pageIntent(Math.max(0,firstBlock),Math.min(original.blocks.length,last+1));
           const candidate=assessSlide(intent,area,facetProofs,staticOutput);
           if(candidate.status==="violation"&&candidate.repair==="representation"){
@@ -717,14 +893,36 @@ export async function paginate(
           if (recovery.owner === "flow" && !recovery.split && recovery.optional.measured <= 6)
             decision.measured = recovery.total;
         }
+        if(common&&kind==="body"&&!recovery&&s.tier3BodyPolishing&&only?.kind==="flow"&&
+           !lockedReading(only).fixed&&!only.superseded&&!choices.get(only)?.spec&&!hasApproval(only))
+          fitQuotation(area,common,()=>inBounds(area)&&!!geometry(area));
+        if(common&&reading)
+          fitReading(area,common,()=>inBounds(area)&&!!geometry(area));
+        if(unified&&kind==="body"&&!recovery&&s.tier3BodyPolishing&&!area.querySelector("table,figure.chart,.diagram,img")){
+          delete area.dataset.scaleBoost;
+          const target=area.querySelector<HTMLElement>(".asu-arch,.asu-cluster-wrap,.clusters,.branch-list");
+          if(target&&!target.matches(".asu-bento,.asu-kpi-strip")){
+            const box=area.getBoundingClientRect();
+            const used=target.getBoundingClientRect().bottom-(area.firstElementChild?.getBoundingClientRect().top??box.top);
+            if(used<box.height*0.72){
+              for(const step of ["3","2","1"]){
+                area.dataset.scaleBoost=step;
+                if(inBounds(area)&&geometry(area))break;
+                delete area.dataset.scaleBoost;
+              }
+            }
+          }
+        }
         let plan: LayoutPlan | undefined;
         if (g.semantic) {
           const content = sheet.querySelector<HTMLElement>(".area")!;
           const { rect, boxes, height } = pageGeometry(content);
+          const archKind = content.querySelector<HTMLElement>("[data-archetype]")?.dataset.archetype;
           const grammar =
+            archKind ??
             content.querySelector<HTMLElement>("[data-grammar]")?.dataset
               .grammar ??
-            (content.querySelector(".pair")
+            (content.querySelector(".pair:not(.asu-passages)")
               ? "table + chart"
               : (content.querySelector(".prose")?.className ??
                 (content.querySelector(".hero,.lead")
@@ -736,6 +934,10 @@ export async function paginate(
                       : content.querySelector(".v4-poster")
                         ? "poster"
                         : decision.grammar)));
+          if (grammar) {
+            recentArchetypes.push(grammar);
+            if (recentArchetypes.length > 4) recentArchetypes.shift();
+          }
           const rows = Array.from(
             content.querySelectorAll(content.querySelector("figure[data-grid-series]")
               ? "table tr[data-row],.record[data-row]" : "[data-row]"),
@@ -892,6 +1094,7 @@ export async function paginate(
             trace.push({...record,recipe:verified?recipe:undefined,focus:record.verified==="marks"?record.focus:undefined});
           }
         }
+        if (common) mast?.apply(sheet,area,g,finalFrame.hero);
         const page: Page = {
           ...(trace.length?{selectionTrace:trace}:{}),
           ...(review?{slideReview:review}:{}),
@@ -917,6 +1120,7 @@ export async function paginate(
         for(const index of listSlices.keys())if(index<=last)listSlices.delete(index);
         copies?.commit(area,pages.length);
         if(editorial&&review){
+          if(anchors.length)paintedOptics.set(page,measureFocusAt(area,anchors,review.first,review.end));
           paintedFocus.set(page,focusLoss(pageIntent(review.first,review.end),area));
           paintedProse.set(page,proseCost(area));
         }
@@ -927,7 +1131,10 @@ export async function paginate(
         if (kind !== "body") sheet.setAttribute("data-kind", "body");
         if (finalFrame.art && finalFrame.backdrop !== trialFrame.backdrop)
           sheet.setAttribute("data-backdrop", trialFrame.backdrop);
-        if (reserve) area.style.height = areaHeight + "px";
+        if (reserve) {
+          if(common)area.style.bottom="calc(var(--asu-bottom) + "+reserve+"px)";
+          else area.style.height=areaHeight+"px";
+        }
         if (kind === "cover" || kind === "divider") chapter++;
       }
       function flush(includingCurrent = false) {
@@ -1054,6 +1261,17 @@ export async function paginate(
         heading: string,
         suffix = "",
       ) {
+        if (common) {
+          const fit=fitDisplay(html,role,d,s,markup=>{
+            if(!trial(heading+markup+suffix))return;
+            return area.querySelector<HTMLElement>("[data-modular-display]")??undefined;
+          },heading?common.scale.size(3):0);
+          if(!fit)return;
+          typePlan=fit.plan;
+          decision.considered=decision.measured=fit.measured;
+          decision.rule="비례 활자 실측 · "+role+" · "+fit.plan.fontSize+"px";
+          return heading+fit.markup+suffix;
+        }
         const proposals = focalPlans(html, role, d, s);
         if(role==="title"&&proposals.length&&variant(s)!=="A"&&variant(s)!=="B"){
           const {best,measured}=refineTitle(proposals,p=>{
@@ -1135,6 +1353,21 @@ export async function paginate(
         if(!g.blocks.length)continue;
       }
       if (!g.blocks.length && g.heading) {
+        // Lower-level organizational labels are wayfinding, even when a
+        // Markdown divider leaves them on their own. Preserve every word.
+        if(common&&!g.cover&&!opening&&/^<h[2-6]\b/u.test(g.heading)&&
+           !/(?:[?!。？！]$)/u.test(g.name)&&
+           !/data-(?:font|size)-lock|font-size\s*:|contenteditable|<(?:img|math|code)\b/iu.test(g.heading)){
+          let placed=false;
+          for(const k of [6,5,4,3]){
+            const size=common.scale.size(k);
+            if(size>common.scale.base*4)continue;
+            const section='<div data-section-label="" style="--section-size:'+size+'px">'+g.heading+'</div>';
+            if(!trial(section))continue;
+            commit(section,"divider");placed=true;break;
+          }
+          if(placed)continue;
+        }
         if (canSize && focus(g.heading, "title", "")) continue;
         const hero = '<div class="hero">' + g.heading + "</div>";
         if (trial(hero)) commit(hero, g.cover ? "cover" : "divider");
@@ -1154,6 +1387,22 @@ export async function paginate(
         }
       }
       const subtitle = g.blocks[0];
+      // A real source boundary takes precedence over the generic single-line
+      // editorial treatment. Never promote an orphan left by pagination.
+      if(common && allowPoster && !pending && s.tier3BodyPolishing && subtitle?.kind==="flow" &&
+        !subtitle.restricted && !subtitle.superseded && !subtitle.media?.length && !subtitle.clips?.length &&
+        !hasApproval(subtitle) && !choices.get(subtitle)?.spec && !lockedReading(subtitle).fixed && !lockedReading(subtitle).quoted &&
+        isParagraph(subtitle.html)) {
+        const role=displayRole(plain(subtitle.html));
+        if(role){
+          activeBlock=through=0;
+          if(focus(subtitle.html,role,""))continue;
+        }
+      }
+      const subPlain = subtitle?.kind === "flow" ? plain(subtitle.html) : "";
+      const subSentences = subPlain
+        .split(/(?:[.!?。？！])(?:\s+|$)/u)
+        .filter((part) => part.trim().length > 0).length;
       if (
         canSize &&
         pending && !g.headingClips && g.blocks.length === 1 &&
@@ -1161,8 +1410,9 @@ export async function paginate(
         subtitle?.kind === "flow" && !subtitle.clips && !subtitle.superseded &&
         isParagraph(subtitle.html) &&
         !choices.get(subtitle)?.spec &&
-        plain(subtitle.html).length <= 100 &&
-        !/[?？]$/.test(plain(subtitle.html))
+        subPlain.length <= (unified ? 72 : 100) &&
+        (!unified || subSentences <= 1) &&
+        !/[?？]$/.test(subPlain)
       ) {
         activeBlock = through = 0;
         if (
@@ -1175,12 +1425,12 @@ export async function paginate(
         )
           continue;
       }
-      // In a note with no supplied cover the first H1 can carry the cover
-      // itself. Leave all body blocks, including the first, for the planner.
+      // Keep H1 cover slides pure and monumental whenever the opening body is a
+      // full paragraph/blockquote rather than a concise 1-line metadata subtitle.
       if (
         canSize &&
         pending && opening && !g.headingClips &&
-        g.blocks.length > 1 &&
+        (g.blocks.length > 1 || (unified && g.blocks.length === 1)) &&
         (policy.pref.density ?? s.density) !== "dense"
       ) {
         focus(g.heading, "title", "");
@@ -1254,7 +1504,18 @@ export async function paginate(
           "</div>"
         );
       }
-      function list(b: Extract<Block, { kind: "list" }>, fallback = false) {
+      function list(b: Extract<Block, { kind: "list" }>, fallback = false, nextAfter?: Block): boolean | void {
+        const trailingNote =
+          unified &&
+          !fallback &&
+          nextAfter?.kind === "flow" &&
+          !nextAfter.media?.length &&
+          !nextAfter.clips?.length &&
+          !/^<h[1-6]\b|<(?:table|pre|img|video)\b/i.test(nextAfter.html) &&
+          plain(nextAfter.html).length > 0 &&
+          plain(nextAfter.html).length <= 360
+            ? nextAfter.html
+            : undefined;
         if (
           !fallback && modern &&
           b.branches &&
@@ -1315,6 +1576,50 @@ export async function paginate(
             return;
           }
         }
+        if (
+          unified &&
+          !fallback &&
+          modern &&
+          !b.branches &&
+          !policy.pref.alternate &&
+          s.tier2Layouts &&
+          b.items.length >= 2 &&
+          b.items.length <= 7
+        ) {
+          const avoid =
+            recentArchetypes.length >= 2 &&
+            recentArchetypes[recentArchetypes.length - 1] ===
+              recentArchetypes[recentArchetypes.length - 2]
+              ? [recentArchetypes[recentArchetypes.length - 1]]
+              : [];
+          const ir = classifyListIR(b.items, b.start !== null, g.name, avoid);
+          if (ir) {
+            const rendered = renderListArchetype(ir);
+            if (trailingNote) {
+              const bundled =
+                '<div class="asu-cluster-wrap">' +
+                rendered +
+                '<aside class="asu-cluster-note" data-role="quote">' +
+                trailingNote +
+                "</aside></div>";
+              if (trial(held + pending + bundled)) {
+                decision.rule = ir.reason + " + 후속 주석 결합";
+                decision.considered = decision.measured = 1;
+                through = activeBlock + 1;
+                commit(held + pending + bundled);
+                held = pending = "";
+                return true;
+              }
+            }
+            if (trial(held + pending + rendered)) {
+              decision.rule = ir.reason;
+              decision.considered = decision.measured = 1;
+              commit(held + pending + rendered);
+              held = pending = "";
+              return false;
+            }
+          }
+        }
         // All continuation slices clone this wrapper, while the visible
         // marker belongs to the first fragment only.
         const longItem = (i: number) => {
@@ -1344,7 +1649,7 @@ export async function paginate(
               ? part.map(() => (columns ? 6 : 12))
               : flat
                 ? part.map(() => 12)
-                : spans(n, weights, d.h);
+                : spans(n, weights, !common && d.h);
           const ordered = b.start !== null;
           const brief = !flat && n <= 5 && weights.every((w) => w < 44);
           const mode = flat
@@ -1363,7 +1668,7 @@ export async function paginate(
             part
               .map((item, i) => {
                 const strong =
-                  !reader&& !(
+                  (!reader || unified) && !(
                     modern &&
                     part.some((v) =>
                       /(?:[?？]|까|미정|가능성|가설|예시|않는다)[.。\s]*$/.test(
@@ -1430,8 +1735,10 @@ export async function paginate(
               '">' +
               branches
                 .map(
-                  (br) =>
-                    '<article class="cluster"><header>' +
+                  (br, idx) =>
+                    '<article class="cluster" tabindex="0" data-role="card" data-index="' +
+                    String(idx + 1).padStart(2, "0") +
+                    '"><header>' +
                     br.title +
                     "</header><ul>" +
                     br.children.map((c) => "<li>" + c + "</li>").join("") +
@@ -1439,10 +1746,25 @@ export async function paginate(
                 )
                 .join("") +
               "</div>";
+            if (density !== "sparse" && trailingNote) {
+              const bundled =
+                '<div class="asu-cluster-wrap">' +
+                matrix +
+                '<aside class="asu-cluster-note" data-role="quote">' +
+                trailingNote +
+                "</aside></div>";
+              if (trial(held + pending + bundled)) {
+                through = activeBlock + 1;
+                decision.rule = "중첩 목록 클러스터 + 후속 주석 결합";
+                commit(held + pending + bundled);
+                held = pending = "";
+                return true;
+              }
+            }
             if (density !== "sparse" && trial(held + pending + matrix)) {
               commit(held + pending + matrix);
               held = pending = "";
-              return;
+              return false;
             }
             carryHeading();
             const intro = overview(branches.map((br) => br.title));
@@ -1475,7 +1797,7 @@ export async function paginate(
             }
             return;
           }
-          if(editorial&&canSize&&!policy.pref.hideAuto&&!g.semantic?.provisional&&density!=="sparse"){
+          if(!unified&&editorial&&canSize&&!policy.pref.hideAuto&&!g.semantic?.provisional&&density!=="sparse"){
             const whole=listOverview(b);
             if(whole&&trial(held+pending+whole)){
               decision.rule="목록 전체 · 원문 순서와 항목별 설명 유지";
@@ -1509,7 +1831,7 @@ export async function paginate(
             const part = b.items.slice(at, at + n);
             const ranked = rankLayouts(
               part,
-              spans(n, weights.slice(at, at + n), d.h),
+              spans(n, weights.slice(at, at + n), !common && d.h),
               b.start !== null,
               policy,
               d,
@@ -2086,10 +2408,11 @@ export async function paginate(
             carryHeading();
           }
           if (graph && canJoin && panels.length === 1 && b.rows.length <= 18) {
-            const joined =
+            const copy=held+pending;
+            const top=common?copy.match(/^<div class="headline">[\s\S]*?<\/div>/u)?.[0]??"":"";
+            const joined = top +
               '<article class="chart-context" data-grammar="chart-context"><div class="chart-copy">' +
-              held +
-              pending +
+              copy.slice(top.length) +
               '</div><div class="pair">' +
               markup(0, b.rows.length) +
               graph +
@@ -2272,39 +2595,45 @@ export async function paginate(
             : 0;
         if (!trial(pending + caption)) return false;
         const available = areaHeight - heading;
-        const height = Math.floor(
+        const baseHeight = Math.floor(
           available -
             (landscape
-              ? area.lastElementChild!.getBoundingClientRect().height + 44
-              : 12),
+              ? area.lastElementChild!.getBoundingClientRect().height + 64
+              : 32),
         );
-        if (height < 210) return false;
+        if (baseHeight < 180) return false;
         const width = landscape ? d.width : d.width * 0.55;
-        let pics: ReturnType<typeof diagrams>;
-        try {
-          pics = diagrams(entry.source, id, d.font, d.base, width, height);
-        } catch {
-          return false;
+        for (const scaleH of [1, 0.84, 0.68]) {
+          const height = Math.floor(baseHeight * scaleH);
+          if (height < 160) break;
+          let pics: ReturnType<typeof diagrams>;
+          try {
+            pics = diagrams(entry.source, id, d.font, d.base, width, height);
+          } catch {
+            return false;
+          }
+          if (!pics.length) return false;
+          const visual = pics[0].html.replace(
+            "<figure ",
+            '<figure data-figure="' +
+              entry.key +
+              '" data-auto="' +
+              spec.family +
+              '" ',
+          );
+          const candidate =
+            pending +
+            (landscape
+              ? caption + visual
+              : '<div class="illustrated">' + caption + visual + "</div>");
+          if (trial(candidate)) {
+            book.accept(draft);
+            commit(candidate, "overview");
+            pending = "";
+            return true;
+          }
         }
-        if (!pics.length) return false;
-        const visual = pics[0].html.replace(
-          "<figure ",
-          '<figure data-figure="' +
-            entry.key +
-            '" data-auto="' +
-            spec.family +
-            '" ',
-        );
-        const candidate =
-          pending +
-          (landscape
-            ? caption + visual
-            : '<div class="illustrated">' + caption + visual + "</div>");
-        if (!trial(candidate)) return false;
-        book.accept(draft);
-        commit(candidate, "overview");
-        pending = "";
-        return true;
+        return false;
       }
       // Inspect the entire local run before consuming it. Candidate rendering
       // never advances figure ordinals or changes the edit ledger on rejection.
@@ -2947,11 +3276,35 @@ export async function paginate(
       const fallbackCuts=[...passages?.fences??[]].filter(k=>!reader?.columnTies.has(k));
       const assessment:ReviewSearch|undefined=reader&&canSize?{
         keep:new Set(reader.together),obligations:reader.obligations,fences:forced,measuredOnly:editorial,
+        refine:s.semanticSelection==="combined"&&s.tier3BodyPolishing&&!policy.pref.hideAuto&&
+          !policy.pref.pinned&&!policy.pref.alternate&&!g.semantic?.provisional?(c,fit)=>{
+            if(c.end-c.start>4||!area.querySelector("p")||area.querySelector("img,figure,table,pre,code,blockquote,svg")||
+               manualFigure(area))return;
+            const blocks=original.blocks.slice(c.start,c.end);
+            if(!blocks.every((b,j)=>b.kind==="flow"&&!lockedReading(b).fixed&&!b.clips?.length&&!b.media?.length&&
+               !hasApproval(b)&&!choices.get(b)?.spec&&!listSlices.has(c.start+j)&&
+               b.node?.source?.token==="paragraph_open"&&b.node.source.tokenLevel===0))return;
+            const intent=c.intent??reader.intent(c.start,c.end);
+            const prior=finalReview(intent,area,facetProofs,false,staticOutput);
+            if(prior.status==="protected"||prior.status==="violation")return;
+            const valid=()=>{
+              if(!inBounds(area)||!geometry(area))return false;
+              const now=finalReview(intent,area,facetProofs,false,staticOutput);
+              return now.status!=="violation"&&now.status!=="protected"&&now.risk<=prior.risk&&
+                (prior.status!=="pass"||now.status==="pass")&&!now.reasons.some(x=>!prior.reasons.includes(x))&&
+                !prior.satisfied?.some(id=>!now.satisfied?.includes(id));
+            };
+            const polished=finishProse(area,c.html,blocks,4,fit,valid,undefined);
+            const html=polished?.html??c.html,room=4-(polished?.measured??0);
+            const full=room>0?finishWhole(area,html,blocks,room,fit,valid,undefined):undefined;
+            return full?.html??polished?.html;
+          }:undefined,
+        observe:anchors.length?(start,end,node)=>measureFocusAt(node,anchors,start,end):undefined,
         track:editorial?(start,end,node)=>tableTrack(original,start,end,node)??footprint(node,true,reader.intent(start,end)):undefined,
         assess:(choice,node)=>assessSlide(choice.intent??reader.intent(choice.start,choice.end),node,facetProofs,staticOutput),
       }:undefined;
       const paths50=(()=>{
-        if(!structure||!options51)return [];
+        if(unified||!structure||!options51)return [];
         const prior=pages.slice(-3).map(p=>p.plan?.decision.grammar??"");
         const priorTrack=pages.slice(-3).map(p=>p.direction52??"");
         const probe=(body:string,start:number)=>{
@@ -2978,7 +3331,7 @@ export async function paginate(
           const runs=nativeSurfaces(portions,forced,reader.obligations);
           const combinations=prefixSurfaces(rows,portions,forced);
           const treatments=reader.editorial(portions,forced,d.base);
-          const relations=s.autoDiagrams!==false?proseViews(original,portions,forced,d.base):undefined;
+          const relations=s.autoDiagrams!==false?proseViews(original,portions,forced,d.base,s.semanticSelection==="combined"?{width:d.width,height:areaHeight,density}:undefined):undefined;
           return reader.rank(rows.map((row,i)=>{
             const list=s.tier2Layouts&&listChoice(original.blocks[i],row);
             if(list)treatments[i].push(list);
@@ -2991,7 +3344,9 @@ export async function paginate(
                 .filter(c=>!original.blocks.slice(i,c.end).some((_,j)=>manualSource.has(i+j)));
             const voice=s.tier2Layouts?linkedVoice(original,i,d.base,
               j=>!reservedSource.has(j)&&!listMembers.has(j)&&(!(j>i)||!forced.has(j))):[];
-            const candidates=[...visual,...voice,...linked,...(relations?.[i]??[]),...(passageChoices?.[i]??[])];
+            const examples=s.semanticSelection==="combined"&&portions[i]&&s.tier2Layouts&&s.tier3BodyPolishing&&
+              !manualSource.has(i)&&!policy.pref.pinned?exampleChoices(area.ownerDocument,original.blocks[i],i,d.base):[];
+            const candidates=[...examples,...visual,...voice,...linked,...(relations?.[i]??[]),...(passageChoices?.[i]??[])];
             for(const c of [...treatments[i],...plain,...row,...combinations[i]]){
               // Long paragraphs need independent tracks. Keep alternatives
               // that prove an actual relation or deliver a licensed mark.
@@ -3083,7 +3438,7 @@ export async function paginate(
       }
       let observing:ReadingEdge|undefined;
       const separate=new Set<number>();
-      const observedSheets=()=>pages.slice(observedAt).map(p=>({foot:p.direction52,verdict:p.slideReview!}));
+      const observedSheets=()=>pages.slice(observedAt).map(p=>({foot:p.direction52,verdict:p.slideReview!,optics:paintedOptics.get(p)}));
       // The first realization is a transaction, never a duplicate render
       // request. It uses native list/table splitting, real headers, bitmap
       // sizes and the actual FigureBook. A protected region is not reopened.
@@ -3114,7 +3469,7 @@ export async function paginate(
             let end=printed[k++].slideReview!.end;
             while(k<printed.length&&printed[k].slideReview!.first<end)
               end=Math.max(end,printed[k++].slideReview!.end);
-            const pieces=printed.slice(first,k),sheets=pieces.map(p=>({foot:p.direction52,verdict:p.slideReview!}));
+            const pieces=printed.slice(first,k),sheets=pieces.map(p=>({foot:p.direction52,verdict:p.slideReview!,optics:paintedOptics.get(p)}));
             const locked=sheets.some(x=>x.verdict.status==="protected");
             const invalid=sheets.some(x=>x.verdict.status==="violation");
             const uncertain=sheets.some(x=>x.verdict.status==="unknown");
@@ -3139,7 +3494,7 @@ export async function paginate(
                   (!j||v.first<=observations[j-1].end))){
               const last=pagesInRun.at(-1)!;
               runs.push({start,end,pageEnds:observations.map(v=>v.end),
-                sheets:pagesInRun.map(p=>({foot:p.direction52,verdict:p.slideReview!})),
+                sheets:pagesInRun.map(p=>({foot:p.direction52,verdict:p.slideReview!,optics:paintedOptics.get(p)})),
                 continuation:JSON.stringify([last.direction52,last.slideReview?.slices?.length??0,
                   pagesInRun.map(p=>p.plan?.decision.grammar),book.entries.length]),
                 verdict:{status:observations.some(v=>v.status==="violation")?"violation":observations.some(v=>v.status==="unknown")?"unknown":"pass",
@@ -3205,6 +3560,203 @@ export async function paginate(
         if (!held && !pending.includes('class="evidence"')) firstBlock = i;
         const id = blockId(i);
         const nextBlock = g.blocks[i + 1];
+        if (
+          unified &&
+          !held &&
+          s.tier2Layouts &&
+          !policy.pref.alternate &&
+          b.kind === "flow" &&
+          b.html.includes("asu-coalesced-lead") &&
+          nextBlock
+        ) {
+          // Pair coalesced callout/Key Trigger lead with the following block
+          // into an intentional thesis-first Callout Anchor + Body composition!
+          let bodyMarkup = "";
+          let ribbon = false;
+          if (nextBlock.kind === "list" && !nextBlock.branches && nextBlock.items.length >= 2 && nextBlock.items.length <= 6) {
+            const ir = classifyListIR(nextBlock.items, nextBlock.start !== null, g.name, []);
+            bodyMarkup = ir
+              ? renderListArchetype(ir)
+              : "<ul>" + nextBlock.items.map((x) => "<li>" + x + "</li>").join("") + "</ul>";
+            ribbon = !!ir && (ir.kind === "bento" || ir.kind === "timeline" || ir.kind === "kpi-strip");
+          } else if (nextBlock.kind === "flow" && !/<(?:table|pre|img|svg)\b/i.test(nextBlock.html)) {
+            bodyMarkup = '<div class="lead">' + nextBlock.html + "</div>";
+          }
+          if (bodyMarkup) {
+            const splitHtml = renderCalloutSplit(b.html, bodyMarkup, ribbon);
+            if (trial(pending + splitHtml)) {
+              through = i + 1;
+              decision.rule = ribbon ? "도입 콜아웃 리본 + 본문" : "콜아웃 앵커 + 본문 분할";
+              decision.considered = decision.measured = 1;
+              commit(pending + splitHtml);
+              pending = "";
+              i = through;
+              continue;
+            }
+          }
+        }
+        if (
+          unified &&
+          !held &&
+          s.tier2Layouts &&
+          !policy.pref.alternate &&
+          (b.kind === "code" || b.kind === "flow")
+        ) {
+          const codeRun = detectCodeSeries(g.blocks, i);
+          if (codeRun) {
+            const galleryCandidates: Array<{ html: string; end: number }> = [
+              {
+                html: renderCodeGallery(codeRun.snippets, codeRun.introHtml, codeRun.noteHtml),
+                end: codeRun.end,
+              },
+            ];
+            if (codeRun.noteHtml) {
+              galleryCandidates.push({
+                html: renderCodeGallery(codeRun.snippets, codeRun.introHtml),
+                end: codeRun.end - 1,
+              });
+            }
+            if (codeRun.snippets.length > 4) {
+              const offset = codeRun.introHtml ? 1 : 0;
+              galleryCandidates.push({
+                html: renderCodeGallery(codeRun.snippets.slice(0, 4), codeRun.introHtml),
+                end: i + offset + 4,
+              });
+            }
+            let committedGallery = false;
+            for (const cand of galleryCandidates) {
+              if (trial(pending + cand.html)) {
+                through = cand.end - 1;
+                decision.rule = "연속 코드·프롬프트 고밀도 갤러리";
+                decision.considered = galleryCandidates.length;
+                decision.measured = 1;
+                commit(pending + cand.html);
+                pending = "";
+                i = through;
+                committedGallery = true;
+                break;
+              }
+            }
+            if (committedGallery) continue;
+          }
+        }
+        if (
+          unified &&
+          !held &&
+          s.tier2Layouts &&
+          !policy.pref.alternate &&
+          b.kind === "flow" &&
+          !/^<h[1-6]\b/i.test(b.html) &&
+          !/<(?:table|pre|img|svg)\b/i.test(b.html) &&
+          plain(b.html).length <= 300 &&
+          nextBlock?.kind === "code" &&
+          nextBlock.lang !== "mermaid" &&
+          nextBlock.lang !== "pele" &&
+          nextBlock.text.split("\n").length <= 22
+        ) {
+          const tailNote =
+            i + 2 === g.blocks.length - 1 &&
+            g.blocks[i + 2]?.kind === "flow" &&
+            !/^<h[1-6]\b|<(?:table|pre|img|svg|blockquote)\b/i.test((g.blocks[i + 2] as Extract<Block, { kind: "flow" }>).html) &&
+            plain((g.blocks[i + 2] as Extract<Block, { kind: "flow" }>).html).length <= 280
+              ? (g.blocks[i + 2] as Extract<Block, { kind: "flow" }>).html
+              : undefined;
+          const withNote = tailNote ? renderCodeSplit(b.html, nextBlock.text, nextBlock.lang, tailNote) : undefined;
+          if (withNote && trial(pending + withNote)) {
+            through = i + 2;
+            decision.rule = "설명 + 코드 + 해설 통합 분할";
+            decision.considered = decision.measured = 1;
+            commit(pending + withNote);
+            pending = "";
+            i = through;
+            continue;
+          }
+          const codeSplit = renderCodeSplit(b.html, nextBlock.text, nextBlock.lang);
+          if (trial(pending + codeSplit)) {
+            through = i + 1;
+            decision.rule = "설명 + 코드 분할";
+            decision.considered = decision.measured = 1;
+            commit(pending + codeSplit);
+            pending = "";
+            i = through;
+            continue;
+          }
+        }
+        if (
+          unified &&
+          s.tier2Layouts &&
+          !policy.pref.alternate &&
+          b.kind === "flow" &&
+          (/^<h[3-6]\b/i.test(b.html) ||
+            (!held && nextBlock?.kind === "flow" && /^<h[3-6]\b/i.test(nextBlock.html)))
+        ) {
+          const canFlushForSub = !held || !/<\/h[1-6]>$/.test(held);
+          if (canFlushForSub && /^<h[3-6]\b/i.test(b.html)) {
+            const pair = detectSubheadVersus(g.blocks, i);
+            if (pair) {
+              const versusHtml = renderVersus(pair.sides);
+              if (trial(pending + versusHtml)) {
+                if (held) flush();
+                through = pair.end - 1;
+                decision.rule = "이항 소제목 대비 축";
+                decision.considered = decision.measured = 1;
+                commit(pending + versusHtml);
+                pending = "";
+                i = through;
+                continue;
+              }
+            }
+          }
+          if (canFlushForSub) {
+            const series = detectSubheadSeries(g.blocks, i);
+            if (series) {
+              const avgChars =
+                series.cards.reduce((sum, c) => sum + c.chars, 0) / series.cards.length;
+              const compact = avgChars <= 210 && !series.introHtml;
+              const counts = chooseGridCounts(series.cards.length, compact);
+              let committedGrid = false;
+              for (const count of counts) {
+                const slice = series.cards.slice(0, count);
+                const gridHtml = renderCaseGrid(slice, series.sequential, series.introHtml);
+                if (trial(pending + gridHtml)) {
+                  if (held) flush();
+                  through = slice[slice.length - 1].end - 1;
+                  decision.rule = "다중 소제목 고밀도 그리드 (" + count + "건)";
+                  decision.considered = counts.length;
+                  decision.measured = 1;
+                  commit(pending + gridHtml);
+                  pending = "";
+                  i = through;
+                  committedGrid = true;
+                  break;
+                }
+              }
+              if (committedGrid) continue;
+            }
+          }
+        }
+        if (
+          unified &&
+          !held &&
+          s.tier2Layouts &&
+          !policy.pref.alternate &&
+          b.kind === "flow" &&
+          /^<p\b/i.test(b.html)
+        ) {
+          const chrono = detectChronologicalProse(g.blocks, i);
+          if (chrono) {
+            const tlHtml = renderTimeline(chrono.steps, false);
+            if (trial(pending + tlHtml)) {
+              through = chrono.end - 1;
+              decision.rule = "연대기 산문 스파인";
+              decision.considered = decision.measured = 1;
+              commit(pending + tlHtml);
+              pending = "";
+              i = through;
+              continue;
+            }
+          }
+        }
         const picked=selected50.get(i);
         if(picked?.html){
           if(held){
@@ -3260,6 +3812,8 @@ export async function paginate(
             if(markup&&trial(prefix+markup)&&verifiedGrid(area)&&insideBoard(area)&&geometry(area)&&receipts.every(valid=>valid())&&(picked.shape!=="s52-matrix"||onScale(area,scales))&&
                 (!assessment||!reader||first===picked.start||!assessment.measuredOnly||join&&!offset)){
               if(assessment&&reader){
+                if(picked.composition&&projectedRelation(picked as import("../../studies/document/planner").Choice,area)!==true)return;
+                if(picked.optics?.length&&!preservesFocus(picked.optics,measureFocusAt(area,anchors,first,picked.end)))return;
                 const final=assessSlide(pageIntent(first,picked.end),area,facetProofs,staticOutput);
                 if(join&&!offset&&(!picked.verdict||!preservesJoin(join,picked.verdict,final)))return;
                 if(final.status==="violation"||picked.verdict?.satisfied?.some(id=>!final.satisfied?.includes(id)))return;
@@ -3283,7 +3837,7 @@ export async function paginate(
               if(account)account.committed++;
               decision.rule="원문 묶음 · "+edge.shape;
               decision.measured=edge.measured??1;decision.considered=edge.considered??decision.measured;
-              commit(prefix+markup,"body",through);
+              commit(prefix+markup,"body",through,!!assessment?.refine&&!prefix&&!!edge.html&&!edge.figure&&!edge.claims?.length);
               if(staged.entries.length)book.accept(staged);
               pending=held="";
             }
@@ -3530,6 +4084,7 @@ export async function paginate(
             through = plan.through;
             if (plan.kind === "source") {
               typePlan = { role: "body", weight: 460, fontSize: plan.size, lineHeight: 1.37, width: d.width, lines: 0 };
+            ordinaryTypePlans.add(typePlan);
               commit(held + pending + plan.markup);
               if (plan.book) book.accept(plan.book);
             } else {
@@ -3590,7 +4145,7 @@ export async function paginate(
           continue;
         }
         if (b.kind === "list") {
-          list(b);
+          if (list(b, false, nextBlock)) i++;
           continue;
         }
         if (b.kind === "code") {
@@ -3630,39 +4185,61 @@ export async function paginate(
               commit(pending);
               pending = "";
             }
-            let pics: ReturnType<typeof diagrams>;
-            try {
-              pics = entry.hidden
-                ? []
-                : diagrams(
-                    entry.source,
-                    id,
-                    d.font,
-                    d.base,
-                    d.width,
-                    Math.floor(areaHeight - (pending ? headingHeight : 0)) - 4,
-                  );
-            } catch {
-              pics = [];
+            const baseDiagHeight = Math.max(
+              220,
+              Math.floor(areaHeight - (pending ? headingHeight + 28 : 0)) - 24,
+            );
+            let committedDiagram = false;
+            for (const scaleH of [1, 0.84, 0.68]) {
+              const targetH = Math.floor(baseDiagHeight * scaleH);
+              if (targetH < 180) break;
+              let pics: ReturnType<typeof diagrams>;
+              try {
+                pics = entry.hidden
+                  ? []
+                  : diagrams(
+                      entry.source,
+                      id,
+                      d.font,
+                      d.base,
+                      d.width,
+                      targetH,
+                    );
+              } catch {
+                pics = [];
+              }
+              const pic = pics[0];
+              if (pic && trial(pending + pic.html)) {
+                commit(
+                  pending + pic.html.replace(
+                    "<figure ",
+                    '<figure data-figure="' + entry.key + '" ',
+                  ),
+                  "overview",
+                );
+                pending = "";
+                committedDiagram = true;
+                break;
+              }
             }
-            const pic = pics[0];
-            if (pic && trial(pending + pic.html)) {
-              commit(
-                pending + pic.html.replace(
-                  "<figure ",
-                  '<figure data-figure="' + entry.key + '" ',
-                ),
-                "overview",
-              );
-              pending = "";
-              continue;
-            }
+            if (committedDiagram) continue;
           }
           const lines = b.text.match(/[^\n]*\n|[^\n]+$/g) ?? [""];
           const pre = (at: number, n: number) =>
             "<pre><code>" +
             escape(lines.slice(at, at + n).join("")) +
             "</code></pre>";
+          if (
+            unified &&
+            (nextBlock || held) &&
+            lines.length <= 6 &&
+            b.text.trim().length <= 280 &&
+            trial(held + pending + pre(0, lines.length))
+          ) {
+            held += pending + pre(0, lines.length);
+            pending = "";
+            continue;
+          }
           sequence(lines.length, pre, 80, "dense", (at) => pre(at, 1));
           continue;
         }
@@ -3732,16 +4309,16 @@ export async function paginate(
         }
         if (paragraph(b)) {
           if (
-            canSize && allowPoster && !b.superseded &&
+            canSize && allowPoster && !b.superseded && (!common||!lockedReading(b).fixed&&!lockedReading(b).quoted) &&
             g.blocks.length === 1 &&
             s.tier3BodyPolishing &&
             !infer(b) &&
             !/<(?:code|img|math|br)\b/.test(b.html)
           ) {
-            const role = focalRole(plain(b.html));
+            const role = common ? displayRole(plain(b.html)) : focalRole(plain(b.html));
             if (
               role &&
-              (role !== "statement" || density !== "dense") &&
+              (common || role !== "statement" || density !== "dense") &&
               focus(b.html, role, pending)
             )
               continue;

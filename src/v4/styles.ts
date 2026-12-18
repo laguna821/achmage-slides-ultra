@@ -18,7 +18,8 @@ export function typeCss(s: AchmageSettings) {
 .sheet .area .v4-tab :is(th,td){padding:.41em .65em;overflow-wrap:anywhere}
 .sheet .area .v4-tab .num{white-space:nowrap;text-align:right}
 .sheet.energy .area .v4-cell:not(.v4-tab){border-radius:40px 40px 40px 12px;background:linear-gradient(126deg,var(--card),color-mix(in srgb,var(--wave) 8%,var(--paper)))}
-.sheet.hallym .area .v4-cell{border-radius:0;border-top:4px solid var(--accent)}
+.sheet.hallym:where(:not([data-ultra-type])) .area .v4-cell{border-radius:0;border-top:4px solid var(--accent)}
+.sheet.hallym[data-ultra-type] .area .v4-cell:not(.v4-tab){box-shadow:inset 0 3px var(--accent)}
 @media screen and (max-width:1024px){
 #stage.reading .sheet .area>.v4-source{display:flex;flex-direction:column;font-size:18px;gap:12px}
 #stage.reading .sheet .area .v4-cell{overflow-x:auto;flex:none}
@@ -88,7 +89,8 @@ export function typeCss(s: AchmageSettings) {
 .sheet .v4-board.ledger .v4-copy>div:first-child,.sheet .v4-board.ledger .v4-copy :is(a,strong){color:inherit}
 .sheet .v4-board:is(.under,.wing,.axis)>.v4-notes{grid-area:notes;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:1.1em;align-items:start;font-size:1em;line-height:1.4;padding-top:.56em;border-top:2px solid var(--border);color:var(--ink);font-weight:490;word-break:keep-all}
 .sheet .v4-copy p,.sheet .v4-notes p{word-break:keep-all;text-wrap:pretty}
-.sheet.energy .v4-copy{border:none;border-radius:46px 46px 46px 14px;background:linear-gradient(140deg,var(--card),color-mix(in srgb,var(--wave) 9%,var(--paper)))}
+.sheet.energy:where(:not([data-ultra-type])) .v4-copy{border:none}
+.sheet.energy .v4-copy{border-color:transparent;border-radius:46px 46px 46px 14px;background:linear-gradient(140deg,var(--card),color-mix(in srgb,var(--wave) 9%,var(--paper)))}
 .sheet.hallym .v4-copy{border-radius:0;border-color:var(--accent)}
 .sheet .v4-board:is(.band,.shelf,.axis) .v4-copy{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);align-items:start;gap:1.3em;padding:.64em 1em}
 .sheet .v4-board.axis .v4-copy{padding:.36em 0 .6em;border-inline-start:0;border-radius:0;border-bottom:4px solid var(--accent);background:none}
@@ -153,12 +155,14 @@ export function typeCss(s: AchmageSettings) {
 .sheet .v4-story.three>div{padding:.9em 1.1em;justify-content:flex-start;background:color-mix(in srgb,var(--card) 89%,transparent);border-top:7px solid var(--border);border-radius:5px 5px 22px 22px}
 .sheet .v4-story.three>div:first-child{border-color:var(--key)}
 .sheet .v4-story.three>div:last-child{border-color:var(--accent)}
-.sheet .v4-story.strata>div:first-child{grid-column:1/-1;color:var(--key);font-weight:700;line-height:1.35;font-size:1.2em;padding-bottom:.6em;border-bottom:3px solid var(--accent)}
-.sheet .v4-story.ledger{grid-template-columns:minmax(0,1fr);gap:.38em;font-variant-numeric:tabular-nums}
-.sheet .v4-story.ledger>div{padding:.56em 1em .56em 1.18em;background:var(--card);border-inline-start:7px solid var(--key)}
+.sheet .v4-story.strata{grid-template-columns:repeat(2,minmax(0,1fr));gap:1em 1.25em}
+.sheet .v4-story.strata>div:first-child{grid-column:1/-1;color:var(--key);font-weight:780;line-height:1.28;letter-spacing:-.032em;font-size:1.34em;padding-bottom:.62em;border-bottom:4px solid var(--accent);text-wrap:balance}
+.sheet .v4-story.strata>div:not(:first-child){padding:.75em .95em;background:color-mix(in srgb,var(--card) 82%,transparent);border-top:3px solid var(--border-strong);border-radius:0 0 var(--radius-inner,14px) var(--radius-inner,14px);justify-content:flex-start}
+.sheet .v4-story.ledger{grid-template-columns:minmax(0,1fr);gap:.44em;font-variant-numeric:tabular-nums}
+.sheet .v4-story.ledger>div{padding:.64em 1.1em .64em 1.28em;background:color-mix(in srgb,var(--card) 86%,transparent);border-inline-start:7px solid var(--key);border-radius:0 var(--radius-inner,12px) var(--radius-inner,12px) 0}
 .sheet .v4-story.ledger>div:last-child{border-color:var(--accent)}
-.sheet .v4-story.focus{grid-template-columns:minmax(0,1fr);width:86%;align-self:center}
-.sheet .v4-story.focus>div{border-inline-start:8px solid var(--accent);padding:.18em 0 .18em 1.2em;letter-spacing:-.03em}
+.sheet .v4-story.focus{grid-template-columns:minmax(0,1fr);width:90%;align-self:center}
+.sheet .v4-story.focus>div{border-inline-start:8px solid var(--accent);padding:.32em 0 .32em 1.25em;font-size:1.12em;line-height:1.44;letter-spacing:-.026em}
 .sheet.hallym .v4-story>div{border-radius:0}
 .sheet.energy .v4-story.pivot>div:last-child,.sheet.energy .v4-story.inquiry>div:first-child{background:linear-gradient(124deg,var(--key),color-mix(in srgb,var(--key) 72%,var(--accent)));border-radius:56px 12px 56px 56px}
 @media screen and (max-width:1024px){

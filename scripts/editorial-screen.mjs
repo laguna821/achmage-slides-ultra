@@ -195,7 +195,11 @@ try {
   if(id==="passages"){
     const norm=x=>x.replace(/\s|\*/gu,"");
     const source=passages.map(norm);
-    check(texts.map(norm).join("|")===source.join("|"),"keep each whole paragraph once, in source order");
+    // Read DOM ink across paragraph and clause presentations alike. A
+    // segmented paragraph must still cover exactly one complete original.
+    const paragraphs=record.pages.flatMap(p=>p.lines.length?p.lines.map(x=>x.text):
+      p.parts.length?[p.parts.map(x=>x.text).join("")]:[]);
+    check(paragraphs.map(norm).join("|")===source.join("|"),"keep each whole paragraph once, in source order");
     for(const p of record.pages){
       const a=p.lines;
       check(a.length<=3,"independent prose piled on one page");

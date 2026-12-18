@@ -1,3 +1,4 @@
+import {witness} from "./prose/visible-passage";
 import type {SlideIntent} from "./slide-intent";
 import type {Box,Point,VisibleStructure,VisibleText} from "../section/visible-structure";
 import {observedPlots} from "../section/visible-structure";
@@ -236,7 +237,12 @@ export function slideVerdict(intent:SlideIntent,visible:VisibleStructure):SlideV
     metrics.supportRisk+=h.risk;
   }
   const find=locate(visible.items);
-  const read=(s:string)=>find(s).filter(legible);
+  const read=(s:string)=>{
+    const found=find(s).filter(legible);
+    if(found.length||intent.primary[0]!==s&&intent.peers[0]!==s)return found;
+    const passage=witness<VisibleText>(intent,visible);
+    return passage?[passage]:[];
+  };
   const focus=[...intent.primary,...intent.peers];
   const matched=focus.filter(s=>read(s).length||
     intent.purpose==="sequence"&&intent.peers.length===1&&!intent.primary.length&&sequenceInk(s,visible.items));

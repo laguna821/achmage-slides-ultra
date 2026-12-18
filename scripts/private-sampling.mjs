@@ -47,7 +47,7 @@ def scan(directory):
 scan(root)
 sys.stdout.write(json.dumps(paths,ensure_ascii=True))
 `;
-export function localLibrary() {
+export function localLibrary({ reserveSurplus } = {}) {
   // An open vault never gives implicit permission to inventory it.
   const vaultPath = process.env.ASU_LOCAL_VAULT;
   if (process.env.ASU_LOCAL_ONLY !== "1" || !vaultPath || !isAbsolute(vaultPath))
@@ -133,9 +133,16 @@ export function localLibrary() {
   }
   // Select against the bytes we read, never reopen a path at slide time.
   // Only selected input survives past this point. Images are read once.
-  const selected = select(docs);
+  const selected = select(docs,{reserveSurplus});
   const frozen = new Map(
-    [...selected.dev, ...selected.blind].map((d) => [d, capture(d)]),
+    [...selected.dev, ...selected.blind].map((d) => {
+      if(!reserveSurplus)return [d,capture(d)];
+      try { return [d,capture(d)]; }
+      catch {
+        // A selected note cannot be replaced after registration.
+        return [d,null];
+      }
+    }),
   );
   buffers.clear();
   blobs.clear();
@@ -328,7 +335,7 @@ export function describe(text) {
   };
 }
 
-function groups(input) {
+function groups(input, familyKeys) {
   // Single link components at 0.88 five-word shingle Jaccard. Prefix
   // filtering uses the same global order. Compare all candidate sizes.
   const data = [...input].sort((a, b) =>
@@ -389,6 +396,13 @@ function groups(input) {
     )
       families.set(k, row);
   }
+  if(familyKeys)for(const [i,row] of data.entries()){
+    const representative=families.get(root(i));
+    if(!familyKeys.has(representative))familyKeys.set(representative,new Set());
+    const ids=familyKeys.get(representative);
+    ids.add(row.id);
+    ids.add(digest("file\0"+row.file.normalize("NFC")));
+  }
   return [...families.values()];
 }
 const unique = (rows, key) => new Set(rows.map((r) => r[key])).size;
@@ -416,9 +430,10 @@ function diversity(rows, n) {
 }
 export function select(
   docs,
-  { hold = 300, target = 180, salt = "P027-2026-12-14-r1" } = {},
+  { hold = 300, target = 180, salt = "P027-2026-12-14-r1", reserveSurplus } = {},
 ) {
-  const all = groups(docs)
+  const familyKeys=reserveSurplus?new Map():undefined;
+  const all = groups(docs,familyKeys)
     .map((d) => ({ d, t: digest(salt + d.id) }))
     .sort((a, b) => (a.t < b.t ? -1 : 1))
     .map((x) => x.d);
@@ -444,6 +459,13 @@ export function select(
     unique(all, "cell") !== unique(included, "cell")
   )
     throw Error("sampling coverage");
+  if(reserveSurplus){
+    const used=new Set(included);
+    const available=all.filter(row=>!used.has(row));
+    const rows=reserveSurplus(available,familyKeys,{families:all.length,excluded:used.size});
+    if(new Set(rows).size!==rows.length||!rows.every(row=>available.includes(row)))throw Error("selection");
+    return {dev:[],blind:rows};
+  }
   const grid = diversity(dev, 24).concat(diversity(blind, 24));
   const semantic = diversity(dev, 30).concat(diversity(blind, 30));
   const lab = diversity(dev, 12).concat(diversity(blind, 12));
