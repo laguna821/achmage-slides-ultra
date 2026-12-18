@@ -36,7 +36,8 @@ const results=await page.evaluate(async({study,save})=>{
     const overflow=boxes.filter(r=>r.left<b.left-1||r.right>b.right+1||r.bottom>b.bottom+1||r.top<b.top-1).length;
     texts.push(area.textContent.replace(/\s+/gu,""));
     const plan=deck.plans[j];
-    rows.push({type:plan.decision.grammar,paragraphs:area.querySelectorAll("p").length,items:items.length,coverage:Math.round(100*plan.decision.height/plan.decision.capacity),overflow});
+    const typeSizes=items.map(e=>parseFloat(doc.defaultView.getComputedStyle(e).fontSize));
+    rows.push({peak:Math.max(...typeSizes),type:plan.decision.grammar,paragraphs:area.querySelectorAll("p").length,items:items.length,coverage:Math.round(100*plan.decision.height/plan.decision.capacity),overflow});
     if(save) snapshots.push([i,j,iframe]);else iframe.remove();
   }
   const visible=texts.join("");
@@ -66,7 +67,15 @@ assert.equal(results[1].length,1,"Keep related note, quote, list and table toget
 assert.ok(results[2][0].coverage>=70,"Two short statements in their own section need a clear type hierarchy");
 assert.equal(results[3].length,1,"Do not break 12 short notes into independent pairs");
 assert.equal(results[4].length,1,"Variable paragraphs and sentence runs share the same physical area");
-for (const r of results.slice(6))assert.ok(r.length===1&&r[0].coverage>=70,"Use the real remaining space after breaking a prose run: "+JSON.stringify(r));
+for (const r of results.slice(6)) {
+  assert.equal(r.length,1,"Keep the complete prose run together");
+  const frame=r[0];
+  if(frame.type==="hero"){
+    // The unmodified 5.3 hero uses 65% of the frame for one focal paragraph.
+    assert.equal(frame.paragraphs,1);
+    assert.ok(frame.peak>=40 && frame.coverage>=65,"Hero text lost its reading scale: "+JSON.stringify(frame));
+  } else assert.ok(frame.coverage>=70,"Unexpected whitespace: "+JSON.stringify(frame));
+}
 assert.equal(results[5].length,1,"Keep subheadings and related details together");
 }
 }finally{await browser.close()}

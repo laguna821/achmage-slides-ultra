@@ -85,20 +85,20 @@ try {
         { sourcePath: "test.md", ...options });
       const html = new DOMParser().parseFromString(deck.html, "text/html");
       return {
+        remote:[...html.querySelectorAll("img[src]")].map(img=>img.getAttribute("src")).filter(u=>/^https?:/i.test(u)),
         report: deck.media, cache: deck.layoutStats.storage,
         imgs: html.querySelectorAll("img.asu-media").length,
         posters: html.querySelectorAll(".asu-poster[style]").length,
-        denied: /passwd|q=token|images\.example|private\.example/.test(deck.html + JSON.stringify(deck.videoArtifactDraft)),
+        denied: /passwd|q=token|127\.0\.0\.1|private\.example/.test(deck.html + JSON.stringify(deck.videoArtifactDraft)),
         frames: deck.videoArtifactDraft?.frames.length, slides: deck.slideCount,
       };
     };
-    // A fresh 5.2.0 install saved true without asking. Rules remains offline
-    // even when the user did previously allow images in Presentation.
+    // Both explicit denials and Rules must suppress fetches, including restored preferences.
     const safety = [];
     const previous = { settingsVersion: 14, layoutEngine: "semantic", externalImages: true };
     const from520 = { ...previous, settingsVersion: 15, semanticSelection: "combined" };
     const allowed = migrate({ ...from520, upgradeSnapshot: previous });
-    for (const settings of [migrate(null), migrate(from520), { ...allowed, semanticSelection: "rules" }]) {
+    for (const settings of [migrate({presentationExternalImages:false}), migrate({...from520,presentationExternalImages:false}), { ...allowed, semanticSelection: "rules" }]) {
       await parseNote(mixed.slice(local.length), vault, settings);
       safety.push(await read(mixed.slice(local.length), settings));
       if (!settings.externalImages) throw Error("Stored media permission was overwritten");
@@ -117,7 +117,7 @@ try {
       presentation.push(await read(proof, allowed, options));
     const revoked = await read(proof, { ...allowed, externalImages: false });
     off();
-    const offline = await read(mixed);
+    const offline = await read(mixed,{externalImages:false});
     const plain = await read(local);
     const hit = await read(local);
     return { safety,earlyCalls,first, capture, disabled, presentation, revoked, offline, plain, hit, calls: calls.sort() };
@@ -134,19 +134,21 @@ try {
     assert.deepEqual([safe.imgs, safe.posters, safe.denied], [0, 0, false]);
   }
   assert.deepEqual(media.first.report, {
-    externalImages: true, domains, local: counts(1, 1, 0), external: counts(1, 2, 2), poster: counts(1, 0, 0),
+    externalImages: true, domains, local: counts(1, 1, 0), external: {...counts(3, 0, 2),included:1}, poster: counts(1, 0, 0),
   });
   assert.deepEqual(media.capture.report, {
-    externalImages: true, domains, local: counts(1, 1, 0, 1), external: counts(1, 2, 2, 1), poster: counts(1, 0, 0, 1),
+    externalImages: true, domains, local: counts(1, 1, 0, 1), external: {...counts(3, 0, 2, 1),included:1}, poster: counts(1, 0, 0, 1),
   });
   assert.equal(media.capture.frames, media.capture.slides);
   for (const row of [media.first, media.capture]) {
-    assert.deepEqual([row.imgs, row.posters, row.denied], [3, 1, false]);
+    assert.deepEqual(row.remote.sort(),["https://images.example/broken","https://images.example/wrong"]);
+    assert.deepEqual([row.imgs, row.posters, row.denied], [5, 1, false]);
   }
   for (const row of [media.disabled, media.offline]) {
+    assert.deepEqual(row.remote,[]);
     assert.deepEqual([row.imgs, row.posters, row.denied], [1, 0, false]);
     assert.deepEqual(row.report, {
-      externalImages: row === media.offline, domains, local: counts(1, 1, 0, Number(row === media.disabled)),
+      externalImages: false, domains, local: counts(1, 1, 0, Number(row === media.disabled)),
       external: counts(0, 0, 5), poster: counts(0, 0, 1),
     });
   }
@@ -275,20 +277,25 @@ try {
     root.createDiv();
     root.createDiv().style.height = "730px";
     const file = Object.assign(new TFile(), { basename: "test", extension: "md", path: "test.md" });
+    let asset = "private?secret=abc";
+    const png = document.createElement("canvas");
+    const bytes = Uint8Array.from(atob(png.toDataURL().split(",")[1]), c=>c.charCodeAt(0));
     const vault = {
-      read: async () => "# Sample\n\n![](https://cdn.example/private?secret=abc)",
+      read: async () => "# Sample\n\n![](https://cdn.example/" + asset + ")",
       getAbstractFileByPath: () => file, on() {},
       adapter: { write: async (_, html) => events.push(html.includes("secret=abc") ? "leak" : "html") },
     };
     let attempts = 0;
-    const off = attachMediaEvents(vault, undefined, async () => {
+    const off = attachMediaEvents(vault, undefined, async url => {
       attempts++;
+      if (new URL(url).pathname === "/available.png")
+        return {status:200, headers:{"Content-Type":"image/png"}, arrayBuffer:bytes.buffer};
       return { status: 404, headers: {}, arrayBuffer: new ArrayBuffer(0) };
     });
     const app = { vault, workspace: { getActiveFile: () => file, on() {}, getLeavesOfType: () => [] } };
     const plugin = new AchmageSlides();
     plugin.app = app;
-    plugin.settings = migrate(null);
+    plugin.settings = migrate({presentationExternalImages:false});
     plugin.renderer = new NoteRenderer(plugin.settings);
     const view = new SlidePreviewView({app,containerEl:root},plugin);
     await view.onOpen();
@@ -297,6 +304,7 @@ try {
     share.open = true;
     const blocked = share.textContent;
     Object.assign(plugin.settings, { externalImages: true, presentationExternalImages: true });
+    asset = "available.png";
     const render = view.renderCurrentFile();
     const pending = share.textContent;
     await render;
@@ -309,6 +317,14 @@ try {
     service.modal = modal;
     await service.start(file, 2, modal);
     const previous = events.splice(0);
+    // A missing authorized resource can survive as an external HTML reference.
+    // A video must stop before encoding when its required pixels cannot be read.
+    asset = "missing.png";
+    await view.renderCurrentFile();
+    await view.exportHTML();
+    await service.start(file, 2, modal);
+    const missing = events.splice(0);
+    asset = "private?secret=abc";
     const offline = [];
     for (const [lang, semanticSelection] of [["ko", "combined"], ["en", "rules"]]) {
       const before = attempts;
@@ -327,7 +343,7 @@ try {
     }
     await view.onClose();
     off();
-    return {blocked, pending, fresh, width, events: previous, offline};
+    return {blocked, pending, fresh, width, events: previous, offline, missing};
   });
   assert.match(delivery.blocked, /External images off/i);
   assert.match(delivery.blocked, /Blocked 1/i);
@@ -338,9 +354,12 @@ try {
   assert.deepEqual(log.filter(x => ["html","encode","mp4"].includes(x)), ["html","html","encode","mp4"], log.join("\n"));
   for (const message of [delivery.fresh, log[0], log[2], log[log.indexOf("encode") - 1]]) {
     assert.match(message, /cdn\.example/);
-    assert.match(message, /Failed 1/i);
-    assert.match(message, /Included 0/i);
+    assert.match(message, /Failed 0/i);
+    assert.match(message, /Included 1/i);
   }
+  assert.ok(delivery.missing.includes("html"));
+  assert.match(delivery.missing.join("\n"), /could not embed asset.*missing\.png/i);
+  assert.ok(!delivery.missing.some(x=>["encode","mp4","leak"].includes(x)));
   assert.equal(delivery.offline.length, 2);
   for (const {lang, waiting, ready, attempts, events, storedPermission} of delivery.offline) {
     const permission = lang === "ko" ? /외부 이미지 차단/ : /External images off/i;

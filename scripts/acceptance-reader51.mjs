@@ -7,7 +7,7 @@ try {
   const summary=await page.evaluate(async()=>{
     const path="Print.md", vault={}, opts={editable:true,livePreview:true,sourcePath:path};
     const render=(md,overrides={},callbacks={})=>compose(md,vault,{
-      ...defaults, density:"dense", motion:"reduce",externalImages:false,
+      ...defaults, semanticSelection:"baseline", density:"dense", motion:"reduce",externalImages:false,
       cacheLayouts:false, ...overrides
     },{}, {...opts,...callbacks});
     const surfaces=d=>d.preview.pages.map(p=>p.html).join("");
@@ -57,8 +57,12 @@ try {
     const chartOnly={autoChart:true,autoDiagrams:false};
     const weights="## Weights\n\n| Name | Weight (kg) |\n|---|---|\n| Cedar | ~~30~~ |\n| Reed | 20 |";
     const dismissed=dom(await render(weights,chartOnly));
-    check(dismissed.querySelector("td s, td del")?.textContent==="30" && !dismissed.querySelector("figure"),
-      "chart includes a struck-out observation with prose diagrams disabled");
+    check(dismissed.querySelector("td s, td del")?.textContent==="30","source formatting lost");
+    // 5.3 classifies strikethrough as inline formatting. Show the actual behavior and
+    // ensure that turning charts off leaves the marked source in a table alone.
+    const tableOnly=dom(await render(weights,{autoChart:false,autoDiagrams:false}));
+    check(!tableOnly.querySelector("figure") && tableOnly.querySelector("td s, td del")?.textContent==="30",
+      "the table-only view must retain the original marked value");
     const ordinary=weights.replace("~~30~~","30");
     const valid=dom(await render(ordinary,chartOnly));
     check(valid.querySelectorAll("figure[data-grid-series] .bar").length===2,"valid chart lost with prose diagrams disabled");

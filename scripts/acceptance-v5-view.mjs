@@ -289,7 +289,7 @@ async function verify(){
     }
     for(const el of area.querySelectorAll("table"))sizes.push(parseFloat(win.getComputedStyle(el).fontSize));
     if(area.querySelector(".v4-board, .measured-table, .chart-context, .s52-axis, table") && area.querySelector("figure"))renders.push(i);
-    for(const focus of area.querySelectorAll(".v5-anchor,.asu-focus"))samples.push(Math.round(parseFloat(win.getComputedStyle(focus).fontSize)));
+    for(const focus of area.querySelectorAll(".v5-anchor,.asu-focus,.hero,.headline,.asu-topic,.asu-arch strong"))samples.push(Math.round(parseFloat(win.getComputedStyle(focus).fontSize)));
    }
    for(let i=1;i<cards.length;i++)doc.getElementById("prev").click();
    const text=doc.getElementById("stage").textContent;

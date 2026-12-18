@@ -3,7 +3,7 @@ import {withRenderer} from "./acceptance-browser.mjs";
 await withRenderer(async page=>{
   const cases=await page.evaluate(async()=>{
     const inspect=async(text, id, approved=[])=>{
-      const deck=await render(text,{[id]:{approved}});
+      const deck=await render(text,{[id]:{approved}},{},{semanticSelection:"baseline"});
       const index=deck.plans.findIndex(p=>p.proposals?.length);
       return {keys:deck.plans.flatMap(p=>p.proposals?.map(o=>o.key)??[]),
         count:deck.preview.pages.filter(p=>p.html.includes("data-auto=")).length,
@@ -41,7 +41,7 @@ await withRenderer(async page=>{
     for (const density of ["dense","adaptive","sparse"]) {
       const md="A page in the sample notebook.\n\nColors:\n\n- blue\n- red";
       const initial=await inspect(md);
-      const page=await render(md,{[initial.id]:{approved:[initial.keys[0]]}},{},{density});
+      const page=await render(md,{[initial.id]:{approved:[initial.keys[0]]}},{},{density,semanticSelection:"baseline"});
       spans.push([density,initial.count,initial.keys.length,
         page.preview.pages.filter(p=>p.html.includes("data-auto=")).length]);
     }

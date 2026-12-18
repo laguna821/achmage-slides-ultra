@@ -195,6 +195,8 @@ export async function observe({
   } = window.ASU;
   const settings = {
     ...structuredClone(defaults),
+    // Private measurements never contact a media host, including when a URL is present.
+    externalImages:false, presentationExternalImages:false,
     density,
     cacheLayouts: false,
   };
@@ -264,7 +266,7 @@ export async function observe({
       const groups = await engine.parseNote(
         md,
         vault,
-        { ...structuredClone(engine.defaults), cacheLayouts: false },
+        { ...structuredClone(engine.defaults), externalImages:false, presentationExternalImages:false, cacheLayouts: false },
         undefined,
         file,
       );

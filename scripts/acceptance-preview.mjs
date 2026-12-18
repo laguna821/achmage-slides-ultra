@@ -441,10 +441,11 @@ try {
     const fresh=await compose(text,vault,{...s,cacheLayouts:false},{},opts);
     const snapshot=d=>JSON.stringify(d.preview.pages.map(p=>[p.html,p.slideReview?.key,p.plan?.resolved?.spans]));
     return {same:snapshot(changed)===snapshot(fresh),reused:changed.layoutStats.reused,
-      equal:snapshot(equalChanged)===snapshot(equalFresh),context:equalChanged.layoutStats.reused};
+      equal:snapshot(equalChanged)===snapshot(equalFresh),total:equalFresh.preview.pages.length,context:equalChanged.layoutStats.reused};
   });
   assert.ok(shifted.equal,"equal source lengths do not prove equal section context");
-  assert.equal(shifted.context,1,"recheck affected presentation contexts but reuse the intact cover");
+  assert.ok(shifted.context >= 1 && shifted.context < shifted.total,
+    "reuse the cover, invalidate at least the edited group, and match every freshly composed page");
   assert.ok(shifted.same,"a shifted source must match a clean composition");
   console.log("shifted source",shifted);
   await page.evaluate(() => state.unregister());

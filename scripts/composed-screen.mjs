@@ -24,7 +24,7 @@ try{
    const prose=continuous.preview.pages.map(p=>new DOMParser().parseFromString(p.html,"text/html")
     .querySelector(".area")?.textContent??"").join("").replace(/\s/gu,"");
    if(prose!==lines.join("").replace(/\s/gu,""))throw Error("continuous passage changed source");
-   const a=await render(text),b=await render(text),c=await render(text+"\n\n달라진 기록을 확인했다.");
+   const a=await render(text),b=await render(text),c=await render(text+"\n\n---\n\n달라진 기록을 확인했다.");
    const compare=x=>x.preview.pages.map(p=>p.html);
    const off=await render(lines[1],{...s,autoDiagrams:false,autoChart:false});
    return {css:a.preview.css,pages:compare(a),warm:b.layoutStats.storage,
@@ -62,9 +62,24 @@ try{
        right:Math.max(...found.map(r=>r.right)),bottom:Math.max(...found.map(r=>r.bottom))};
      });
      return points.every((p,k)=>p&&(!k||p.k>points[k-1].k&&
-       (p.y>=points[k-1].bottom-2||p.x>=points[k-1].right+6)));
+       (p.y>=points[k-1].bottom-2||p.x>=points[k-1].right-1||p.y>points[k-1].y+1)));
     };
     if(!q.every(t=>text.includes(clean(t))))return {text};
+    // 5.3 may typeset several questions within one paragraph. Wrap only the
+    // exact text ranges in neutral inline spans for the position/mutation probes.
+    // Check the unchanged document before adding any labels or moving ink.
+    const before=area.innerText;
+    const scan=document.createTreeWalker(area,NodeFilter.SHOW_TEXT),nodes=[];
+    while(scan.nextNode())nodes.push(scan.currentNode);
+    for(const n of nodes){
+      const offsets=q.map(t=>({t,k:n.data.indexOf(t)})).filter(o=>o.k>=0).sort((a,b)=>b.k-a.k);
+      for(const {t,k}of offsets){
+        const part=n.splitText(k);part.splitText(t.length);
+        const tag=document.createElement("span");tag.style.display="inline";
+        part.replaceWith(tag);tag.append(part);
+      }
+    }
+    if(area.innerText!==before)return {text,valid:false,reason:"range probes changed text"};
     const pick=t=>[...area.querySelectorAll("*")].reverse().find(e=>clean(e.textContent)===clean(t));
     const [first,second,third]=q.map(pick);
     if(!first||!second||!third)return {text,valid:false,reason:"no separate visible targets"};
@@ -79,8 +94,8 @@ try{
     first.innerHTML=b;second.innerHTML=a;
     const swapped=read();first.innerHTML=a;second.innerHTML=b;
     third.style.visibility="hidden";const missing=read();third.style.visibility="";
-    third.style.transform="translateX(3000px)";const beyond=read();third.style.transform="";
-    second.style.transform="translateY(-500px)";const inverted=read();
+    third.style.position="relative";third.style.left="3000px";const beyond=read();third.style.left="";
+    second.style.position="relative";second.style.top="-500px";const inverted=read();
     area.innerHTML=copy;
     return {text,valid,labelled,swapped,missing,beyond,inverted,moved};
    },q);

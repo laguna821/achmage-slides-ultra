@@ -77,7 +77,7 @@ try {
     };
     window.render = async (text, prefs = {}, options = {}, settings = {}) =>
       compose("## 검토\n\n" + text, {}, {
-        ...defaults, cacheLayouts: false, ...settings,
+        ...defaults, semanticSelection:"baseline", cacheLayouts: false, ...settings,
         groupPreferences: { [path]: prefs },
       }, {}, { sourcePath: path, editable: true, livePreview: true, ...options });
     window.mount = async (text, prefs = {}) => {

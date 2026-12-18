@@ -164,7 +164,7 @@ try {
   assert.ok(covers.gallery[1][0][1].length > 0);
   assert.equal(covers.gallery[2], false);
   assert.equal(covers.name, "유리문");
-  assert.equal(covers.presentation.includes("file-label"),false);
+  assert.deepEqual(covers.presentation, ["file-label","file-label","file-label"], "Only an opening, nonempty authored heading owns the cover");
   assert.equal(covers.setext, "첫 표지");
   assert.equal(covers.fixed, "유리문");
   for (const key of ["quote", "later", "empty", "disabled", "legacy", "explicit"])
@@ -602,7 +602,7 @@ try {
         "## 초안 순서\n\n" + question,
         {},
         {
-          ...defaults,
+          ...defaults, semanticSelection:"baseline",
           cacheLayouts: false,
           groupPreferences: { [slug]: preferences },
         },

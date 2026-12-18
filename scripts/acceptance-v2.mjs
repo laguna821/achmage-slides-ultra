@@ -1,3 +1,6 @@
+import { tmpdir } from "node:os";
+import { join, dirname, resolve, basename } from "node:path";
+import { verifyRecordedMotion } from "./acceptance-53.mjs";
 import { build } from "esbuild";
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
@@ -18,12 +21,13 @@ const bundle = await build({
     import { TYPOGRAPHIC_SCALES as scales } from './src/settings';
     import { validateEdit } from './src/v2/edits';
     import { inferDiagram } from './src/v2/atlas';
-    import { auditVideoDeckArtifact, normalizeVideoDeckArtifact } from './src/video/videoArtifact';
+    import { archetypeCss } from './src/v5/archetypes';
+    import { assertVideoCaptureSafe, auditVideoDeckArtifact, normalizeVideoDeckArtifact } from './src/video/videoArtifact';
     import { VideoFrameCompositor } from './src/video/videoCompositor';
     import { createVideoTimeline,sampleVideoTimeline } from './src/video/videoTimeline';
     import { encodeVideoToPartialFile } from './src/video/videoEncoder';
     import { clearLayoutCache } from './src/v2/cache';
-    Object.assign(window,{auditVideoDeckArtifact,clearLayoutCache,setScene,choosePreset,sceneDefaults,compose,validateEdit,inferDiagram,migrate,defaults,scales,normalizeVideoDeckArtifact,VideoFrameCompositor,createVideoTimeline,sampleVideoTimeline,encodeVideoToPartialFile});`,
+    Object.assign(window,{archetypeCss,assertVideoCaptureSafe,auditVideoDeckArtifact,clearLayoutCache,setScene,choosePreset,sceneDefaults,compose,validateEdit,inferDiagram,migrate,defaults,scales,normalizeVideoDeckArtifact,VideoFrameCompositor,createVideoTimeline,sampleVideoTimeline,encodeVideoToPartialFile});`,
     resolveDir: process.cwd(),
   },
   plugins: [
@@ -403,7 +407,8 @@ try {
     0,
   );
   const directSample = "## 관찰\n- 첫 번째\n- 두 번째\n- 세 번째";
-  await render(directSample, { defaultTheme: "hallym" }, "화면 편집", true);
+  // This fixture addresses individual list items. The 5.3 presentation group has separate coverage.
+  await render(directSample, { layoutEngine:"blocks", defaultTheme: "hallym" }, "화면 편집", true);
   const dframe = page.frames().at(-1);
   await dframe.locator("#next").click();
   const card = dframe.locator(".item").first();
@@ -435,7 +440,7 @@ try {
   await page.screenshot({ path: "build/v2/direct.png" });
   const saved = await page.evaluate(() => window.lastAdjustment);
   const edits = {
-    defaultTheme: "hallym",
+    defaultTheme: "hallym", layoutEngine:"blocks",
     slideEdits: { "demo.md": { [saved.key]: saved.items } },
   };
   await render(directSample, edits);
@@ -452,7 +457,7 @@ try {
     "수정한 원문",
   );
   await render(directSample, {
-    defaultTheme: "hallym",
+    defaultTheme: "hallym", layoutEngine:"blocks",
     slideEdits: { "demo.md": { [saved.key]: { 1: { x: 450 } } } },
   });
   assert.equal(
@@ -493,7 +498,7 @@ try {
   for (const defaultTheme of ["signature", "hallym", "spectrum", "bloom"]) {
     // Several headings can share one page. Check the nearest owned content
     // before asserting the previous compositor's tile and caption contracts.
-    await render(adjacency, {defaultTheme,autoDiagrams:false,baseFontSize:28});
+    await render(adjacency, {semanticSelection:"baseline",defaultTheme,autoDiagrams:false,baseFontSize:28});
     const body=await inspect(() => {
       const nodes=[...document.querySelectorAll(".area h3,.area table,.area pre,.area li,.area .item")];
       const near=(title,sel)=>{
@@ -581,7 +586,7 @@ try {
   for (const baseFontSize of [16, 28, 40]) {
     const legacyEssay = { semanticSelection: "baseline", baseFontSize, defaultTheme: "hallym" };
     const n = await render(essay, legacyEssay);
-    assert.ok(n >= 4);
+    assert.ok(n > 1 && n === await page.evaluate(() => art.frames.length));
     const actual = await inspect(() =>
       Array.from(
         document.querySelectorAll(".area .prose"),
@@ -620,15 +625,18 @@ try {
     "구성비는 도보 40%, 자전거 35%, 버스 25%이다.",
   ];
   const atlas = examples.join("\n\n");
-  // P-066 restores the fully bound, dated timeline in Presentation.
-  // The other three sources still do not authorize automatic marks here.
+  // The 5.3 presentation also recognizes the named hierarchy and the complete share breakdown.
   await render(atlas, {defaultTheme: "spectrum"}, "네 가지 도식", true);
   const presentationCopy = await inspect(() => Array.from(document.querySelectorAll(".area"), a=>a.textContent).join(""));
   for(const line of examples) assert.equal(presentationCopy.split(line).length,2);
   const certified=await inspect(()=>Array.from(document.querySelectorAll("[data-auto]"),e=>({
     kind:e.dataset.auto,ink:e.querySelector("svg")?.textContent??""
   })));
-  assert.deepEqual(certified.map(x=>x.kind),["timeline"]);
+  assert.deepEqual(certified.map(x=>x.kind),["timeline","mindmap","pie"]);
+  for (const token of ["인쇄","방송","디지털"])
+    assert.ok(certified[1].ink.includes(token),"hierarchy lost "+token);
+  for (const token of ["도보","자전거","버스"])
+    assert.ok(certified[2].ink.includes(token),"share lost "+token);
   for(const token of ["2020","개관","2022","자료실 이전","2025","재개관"])
     assert.ok(certified[0].ink.includes(token),"timeline lost "+token);
   const documentLayout = {semanticSelection: "baseline"};
@@ -738,7 +746,7 @@ try {
   const list = Array.from({ length: 1003 }, (_, i) => "- 항목 " + (i + 1)).join(
     "\n",
   );
-  await render(list);
+  await render(list, {layoutEngine:"blocks"});
   assert.deepEqual(
     await inspect(() =>
       Array.from(document.querySelectorAll(".sheet .item"), (n) =>
@@ -791,6 +799,7 @@ try {
   );
   await render(
     "# test\n\n<script>alert('fail')</script>\n\n![설명](https://local.invalid/img.png)\n\n~~~text\n</script><script>window.xss=1</script>\n~~~",
+    { externalImages: false, presentationExternalImages: false },
   );
   assert.ok(
     await inspect(
@@ -828,7 +837,18 @@ try {
     const rows = parts.flat().filter((p) => p.role === "row");
     assert.equal(rows.length, 5);
     assert.ok(rows.every((p) => p.start + p.ms <= 650));
-    assert.ok(parts.flat().find((p) => p.diagram)?.diagram.lines.length >= 2);
+    // Auto charts for both tables may precede the explicit flowchart.
+    const graphIndex = parts.findIndex(ps => ps.some(p => p.diagram?.kind === "flowchart"));
+    assert.ok(graphIndex >= 0, "missing flowchart motion plan");
+    const graph = parts[graphIndex].find(p => p.diagram?.kind === "flowchart").diagram;
+    assert.equal(graph.parts.length, 3);
+    assert.equal(graph.lines.length, 2);
+    assert.ok(await inspect(() => {
+      const diagram = document.querySelector(".diagram svg");
+      return diagram && diagram.textContent.trim() === "ABC" &&
+        diagram.querySelectorAll(".pele-node").length === 3 &&
+        diagram.querySelectorAll(".pele-edge").length === 2;
+    }), "flowchart labels or connectors missing");
     const result = await inspect(() => {
       const go = () => document.getElementById("next").click();
       const active = () => document.querySelector(".slide:not([hidden])");
@@ -891,7 +911,7 @@ try {
       clean: true,
       text: true,
     });
-    const videoCheck = await page.evaluate(async () => {
+    const videoCheck = await page.evaluate(async (graphIndex) => {
       const artifact = await normalizeVideoDeckArtifact(window.art, {
         activeDocument: document,
         vault: { getFiles: () => [] },
@@ -920,20 +940,26 @@ try {
       try {
         const mid = await digest(animated, start + 6);
         const settled = await digest(still, start);
+        const graph = graphIndex * (timeline.holdFrames + timeline.transitionFrames);
+        const finalGraph = await digest(still, graph);
+        const entryGraph = await digest(animated, graph);
+        const middleGraph = await digest(animated, graph + 6);
         return [
           mid !== settled,
           (await digest(animated, start - 1)) !==
             (await digest(still, start - 1)),
           (await digest(animated, start + 6)) === mid,
           (await digest(animated, start + 14)) === settled,
+          new Set([entryGraph, middleGraph, finalGraph]).size === 3,
+          (await digest(animated, graph + 14)) === finalGraph,
           animated.getRetainedFrameIndices().length <= 2,
         ];
       } finally {
         animated.dispose();
         still.dispose();
       }
-    });
-    assert.deepEqual(videoCheck, [true, true, true, true, true]);
+    }, graphIndex);
+    assert.deepEqual(videoCheck, [true, true, true, true, true, true, true]);
   }
   assert.equal(rhythms.size, 4);
   console.log(
@@ -945,7 +971,7 @@ try {
     await page.mouse.move(12, 12);
     await render(
       sample,
-      { defaultTheme, autoHideControls: true },
+      { layoutEngine:"blocks", defaultTheme, autoHideControls: true },
       "데이터로 읽는 지역의 변화",
     );
     const p = page.frames().at(-1);
@@ -981,8 +1007,9 @@ try {
       const card = document.querySelector(".slide:not([hidden])");
       const marks = card.querySelectorAll(".item[data-motion-part]");
       const bounds = () =>
+        // The entrance translates painted cards. Their layout boxes stay put.
         Array.from(card.querySelectorAll(".item"), (e) =>
-          e.getBoundingClientRect().toJSON(),
+          [e.offsetLeft, e.offsetTop, e.offsetWidth, e.offsetHeight],
         );
       const before = bounds();
       const canvas = card.querySelector("canvas.entry-fx");
@@ -1002,6 +1029,11 @@ try {
         await new Promise((resolve) => requestAnimationFrame(resolve));
       const follow = initial !== marks[0].style.clipPath;
       const stable = JSON.stringify(before) === JSON.stringify(bounds());
+      while (card.querySelector(".entry-fx") && performance.now() < deadline)
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      const settled = !card.querySelector(".entry-fx") &&
+        Array.from(marks).every(el => !el.style.translate && !el.style.clipPath) &&
+        JSON.stringify(before) === JSON.stringify(bounds());
       const stage = document.getElementById("stage");
       for (const [type, clientX] of [
         ["pointerdown", 730],
@@ -1026,6 +1058,7 @@ try {
       return {
         follow,
         stable,
+        settled,
         outside,
         bars,
         old,
@@ -1036,6 +1069,7 @@ try {
     assert.deepEqual(entrance, {
       follow: true,
       stable: true,
+      settled: true,
       outside: true,
       bars: [true, true, true],
       old: 0,
@@ -1173,7 +1207,7 @@ try {
   console.log(
     "Four live motion styles, key/gesture entry, bars, stable geometry, cancellation and reduced motion OK",
   );
-  await render(sample, { defaultTheme: "spectrum" }, "지역의 변화");
+  await render(sample, { layoutEngine:"blocks", defaultTheme: "spectrum" }, "지역의 변화");
   const geometry = () =>
     inspect(() =>
       Array.from(document.querySelectorAll(".item"), (e) =>
@@ -1182,6 +1216,7 @@ try {
     );
   const iframe = page.frames().at(-1);
   await iframe.locator("#next").click();
+  await iframe.waitForFunction(() => !document.querySelector(".entry-fx"));
   const before = await geometry();
   await iframe.locator(".item").first().hover();
   assert.deepEqual(await geometry(), before);
@@ -1202,76 +1237,8 @@ try {
     { polling: 40 },
   );
   await page.emulateMedia({ reducedMotion: "no-preference" });
-  const movie = await page.evaluate(async () => {
-    const artifact = await normalizeVideoDeckArtifact(window.art, {
-      activeDocument: document,
-      vault: { getFiles: () => [] },
-      sourcePath: "sample.md",
-    });
-    const timeline = createVideoTimeline(artifact.frames, 1);
-    const compositor = new VideoFrameCompositor(artifact, {
-      activeDocument: document,
-      directionFrames: timeline.holdFrames,
-    });
-    const frame = async (n) =>
-      compositor.render(sampleVideoTimeline(timeline, n));
-    const pixels = async (n) =>
-      Array.from(
-        new Uint8Array(
-          await crypto.subtle.digest(
-            "SHA-256",
-            (await frame(n)).getContext("2d").getImageData(0, 0, 1920, 1080)
-              .data,
-          ),
-        ),
-      ).join("-");
-    if (
-      (await pixels(9)) !== (await pixels(9)) ||
-      (await pixels(9)) === (await pixels(0))
-    )
-      throw Error("energy timing mismatch");
-    let buf = new Uint8Array(0);
-    const output = {
-      partialPath: "sample.mp4",
-      sync: async () => {},
-      assertIdentity: async () => {},
-      getSize: async () => buf.length,
-      writeAt: async (data, pos) => {
-        if (pos + data.length > buf.length) {
-          const bigger = new Uint8Array(pos + data.length);
-          bigger.set(buf);
-          buf = bigger;
-        }
-        buf.set(data, pos);
-      },
-    };
-    await encodeVideoToPartialFile({
-      output,
-      canvas: await frame(0),
-      totalFrames: timeline.totalFrames,
-      renderFrame: frame,
-    });
-    compositor.dispose();
-    const video = document.createElement("video");
-    video.muted = true;
-    video.src = URL.createObjectURL(new Blob([buf], { type: "video/mp4" }));
-    await new Promise((r, reject) => {
-      video.onloadeddata = r;
-      video.onerror = () => reject(Error("MP4 decode"));
-    });
-    if (
-      video.videoWidth !== 1920 ||
-      video.videoHeight !== 1080 ||
-      Math.abs(video.duration - timeline.durationSeconds) > 0.04
-    )
-      throw Error("MP4 metadata");
-    let bin = "";
-    for (let i = 0; i < buf.length; i += 16000)
-      bin += String.fromCharCode(...buf.subarray(i, i + 16000));
-    return btoa(bin);
-  });
-  writeFileSync("build/v2/energy.mp4", Buffer.from(movie, "base64"));
-  console.log("MP4 decoded and deterministic cues OK");
+  await render(sample, {defaultTheme: "spectrum"}, "지역의 변화");
+  await verifyRecordedMotion(page);
   assert.deepEqual(errors, []);
   assert.deepEqual(requests, []);
   for (const theme of ["signature", "hallym", "spectrum", "bloom"]) {
@@ -1298,7 +1265,9 @@ try {
     );
     writeFileSync("build/v2/" + theme + ".html", html);
   }
-  const profile = mkdtempSync("build/v2/session-");
+  // A deep checkout can put Chromium's IndexedDB files beyond Windows path limits.
+  const tempRoot = resolve(tmpdir());
+  const profile = mkdtempSync(join(tempRoot, "asu-v2-"));
   const boot = async (repeat) => {
     const ctx = await chromium.launchPersistentContext(profile, {
       executablePath,
@@ -1402,7 +1371,9 @@ try {
       JSON.stringify({ cold, warm }, null, 2),
     );
   } finally {
-    rmSync(profile, { recursive: true, force: true });
+    assert.equal(dirname(resolve(profile)), tempRoot);
+    assert.match(basename(profile), /^asu-v2-[a-zA-Z0-9]{6}$/);
+    rmSync(profile, { recursive: true, force: true, maxRetries: 3 });
   }
   console.log("v2 OK");
 } finally {

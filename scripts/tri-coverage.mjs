@@ -46,8 +46,19 @@ async function observe(markdown,render=false){
   const facts=bs.flatMap(b=>b.semantics?.relations.filter(r=>r.status==="confirmed").map(f=>({kind:f.kind,labels:f.labels,proof:f.proof,through:f.through,actor:f.subject,values:f.observations,footprint:b.semantics.triangulation?.[b.semantics.relations.indexOf(f)]?.footprint,owners:bs.filter(k=>k.node).map(k=>k.node.id)}))??[]);
   const deck=render?await compose(md,{},{...settings,semanticSelection:"baseline"},{},{editable:true,livePreview:true}):null;
   if(render){
-    const actual=await compose(md,{},settings,{},{editable:true,livePreview:true});
-    if(bs.some(b=>b.node&&!actual.plans.some(p=>p.sourceIds.includes(b.node.id))))throw Error("Lost presentation source");
+    // Recognition cases include fragmentary lists. Place them in a named presentation
+    // section so the default engine can distinguish the body from an opening slide.
+    const input=md.startsWith("#")?md:"## Evidence\n\n"+md;
+    const actual=await compose(input,{},settings,{},{editable:true,livePreview:true});
+    // Coalesced presentation sections may receive a new owner. Check the actual
+    // visible source when a document block id does not survive that transition.
+    const clean=s=>s.normalize("NFC").replace(/^\s*\d+\.\s+/gu,"").replace(/[`*_#|>~\s-]+/gu,"");
+    const ink=clean(actual.preview.pages.map(p=>new DOMParser().parseFromString(p.html,"text/html").querySelector(".area")?.textContent??"").join(""));
+    for(const b of bs)if(b.node&&!actual.plans.some(p=>p.sourceIds.includes(b.node.id))){
+      const {start,end}=b.node.source;
+      const vals=md.slice(start,end).split(/[\n|]/u).map(clean).filter(Boolean);
+      for(const v of vals)if(!ink.includes(v))throw Error("Lost presentation source "+JSON.stringify([v,ink.slice(0,180)]));
+    }
     if(!bs.some(b=>b.kind==="table"||b.kind==="list")&&actual.preview.pages.some(p=>p.html.includes("data-auto=")))
       throw Error("Inferred prose drawing in Presentation");
   }

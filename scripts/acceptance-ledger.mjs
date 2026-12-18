@@ -7,8 +7,17 @@ await withRenderer(async page => {
     for (const source of ["접수 → 확인 → 발송", "접수 → 확인 → 발송?", "`접수 → 확인 → 발송`", "“start\n\n접수 → 확인 → 발송\n\nend.”"]) {
       const d = await render(source, {}, {}, {semanticSelection:"baseline"});
       const presenter=await render(source);
-      if(presenter.plans.some(p=>p.resolved.stages.painted)||
-        presenter.preview.pages.some(p=>p.html.includes("data-auto=")))throw Error("Unapproved prose drawing");
+      const pageHtml=presenter.preview.pages.map(p=>p.html).join("");
+      const dom=new DOMParser().parseFromString(pageHtml,"text/html");
+      const shapes=[...dom.querySelectorAll("[data-auto]")];
+      const plain=[...dom.querySelectorAll(".area")].map(el=>el.textContent).join("");
+      if(!plain.includes("접수 → 확인 → 발송"))throw Error("Missing original flow text");
+      for(const el of shapes){
+        if(el.dataset.auto!=="flowchart" || !["접수","확인","발송"].every(label=>el.textContent.includes(label)))
+          throw Error("Unbound automatic drawing");
+      }
+      const manual=await render(source,{}, {},{autoDiagrams:false,autoChart:false});
+      if(manual.preview.pages.some(p=>p.html.includes("data-auto=")))throw Error("Diagram switch ignored");
       result.push(d.plans.map(p=>p.resolved.stages));
     }
     return result;

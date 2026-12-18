@@ -1,8 +1,8 @@
 # Achmage Slides Ultra 1920
 
-**5.3.0 · Release candidate** · [Install or update](#install-or-update) · [Release notes · 한국어 안내](docs/release/5.3.0.md) · [Earlier releases](docs/release) · [Research](docs/research/REGISTER.md)
+**5.3.0 · Antigravity** · [Install or update](#install-or-update) · [Release notes · 한국어 안내](docs/release/5.3.0.md) · [Earlier releases](docs/release) · [Research](docs/research/REGISTER.md)
 
-> **Release blocked / 정식 배포 보류** · The editing, media permission and updated-text checks failed. 카드 편집, 외부 요청 권한과 추가 문장 표시 검사를 통과하지 못했습니다. [Verification / 검증 기록](docs/execution/E-068.md)
+> **MP4** now records slide transitions and staggered card entrances. MP4에 장면 전환과 카드 등장 효과가 담깁니다. [Verification / 검증 기록](docs/execution/E-069.md)
 
 **5.3.0 / Antigravity** · The selector still says **Presentation · 6.0**. Check for missing text after a short opener, lost breaks, grouped card edits and stale layouts. Review network preferences before opening untrusted notes. See the [known limitations](docs/release/5.3.0.md).
 

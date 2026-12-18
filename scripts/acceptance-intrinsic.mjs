@@ -180,7 +180,7 @@ try {
   ).join("\n"));
   assert.deepEqual(photos(multiple).map((p) => p.alt), ["Photo7", "Photo17", "Photo27", "Photo37"]);
   assert.deepEqual(multiple.flatMap((r) => r.text.match(/Record\d+/g) ?? []), entries);
-  const offline = await inspect("- Start\n- ![Remote](https://remote.invalid/photo.png)\n- End");
+  const offline = await inspect("- Start\n- ![Remote](https://remote.invalid/photo.png)\n- End", { externalImages:false });
   assert.equal(photos(offline).length, 0);
   assert.equal(offline.reduce((sum, r) => sum + r.missing, 0), 1);
   const text = await inspect("## Text\n\nRegular paragraph copied faithfully.");
