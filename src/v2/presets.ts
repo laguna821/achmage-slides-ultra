@@ -1,3 +1,4 @@
+import {documentType} from "../v4/slideType";
 import {compositionCss} from "../v5/styles";
 import { typeCss } from "../v4/styles";
 import { fontFaceCss } from "../themes/fontFace";
@@ -15,23 +16,24 @@ export type FrameKind =
   | "overview"
   | "detail"
   | "chart";
-export function design(s: AchmageSettings, assets: Record<string, string>) {
+export function design(s: AchmageSettings, assets: Record<string, string>, documentName = "") {
+  const types = documentType(s, documentName);
   const { plates, google, pretendard, mono } = visuals();
   const key = presetFor(s.defaultTheme);
   const h = key === "hallym",
     energy = key === "spectrum" || key === "bloom",
     warm = key === "bloom";
   const sans =
-    s.fontChoice === "google" || (energy && s.fontChoice !== "pretendard");
+    s.fontChoice === "google" || (!types && energy && s.fontChoice !== "pretendard");
   const font =
     (sans ? '"Google Sans Flex", ' : "") + '"Pretendard Variable", sans-serif';
   const base = s.baseFontSize,
     ratio = TYPOGRAPHIC_SCALES[s.typographicScale]?.ratio ?? 1.2;
   const fs = (level: number) => Math.round(base * Math.pow(ratio, level));
-  const insetX = h ? 96 : 72,
+  const insetX = types ? 84 : h ? 96 : 72,
     insetY = h ? 104 : 86;
   const width = 1920 - 2 * insetX,
-    height = 1080 - 2 * insetY;
+    height = types ? types.bottom - types.top : 1080 - 2 * insetY;
   const palette=themeColors(key);
   const {custom,artStyle}=sceneArt(s,assets);
   const contours=artStyle==="image"?"":plateLines(key);
@@ -50,7 +52,8 @@ export function design(s: AchmageSettings, assets: Record<string, string>) {
   const css=faces + palette +
     `
 .sheet,.sheet *{box-sizing:border-box}
-.sheet{position:relative;width:1920px;height:1080px;margin:0;background:var(--paper);color:var(--ink);font:430 ${base}px/1.48 ${font};letter-spacing:-.014em;word-break:normal;overflow-wrap:anywhere;isolation:isolate;--border:color-mix(in srgb,var(--key) 19%,var(--paper));--muted:color-mix(in srgb,var(--ink) 77%,var(--paper));--shine:${mid};--flare:${light};--wave:${end}}
+.sheet{position:relative;width:1920px;height:1080px;margin:0;background:var(--paper);color:var(--ink);font:430 ${base}px/1.48 ${font};letter-spacing:-.014em;word-break:keep-all;overflow-wrap:break-word;font-variant-numeric:tabular-nums;isolation:isolate;--border:color-mix(in srgb,var(--key) 19%,var(--paper));--muted:color-mix(in srgb,var(--ink) 77%,var(--paper));--shine:${mid};--flare:${light};--wave:${end}}
+.sheet :is(pre,code,.time-ref){word-break:normal;overflow-wrap:anywhere}
 .sheet .v5-plate{position:absolute;inset:0;color:var(--accent);opacity:${photo?".19":".56"};pointer-events:none}
 .sheet .scene-clip{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:-2}
 .sheet .scene,.sheet .veil{position:absolute;inset:0;z-index:-2;pointer-events:none}
@@ -64,8 +67,8 @@ export function design(s: AchmageSettings, assets: Record<string, string>) {
 .sheet[data-backdrop="tone"] .veil{background-image:linear-gradient(110deg,color-mix(in srgb,var(--paper) 55%,transparent),transparent)}
 .sheet[data-backdrop="data"]{--guard:calc(71% + var(--body-mix) * .29)}
 .sheet[data-backdrop="data"] .scene{filter:saturate(.82)}
-.sheet[data-backdrop="data"] :is(pre,table,.diagram,.chart){background-color:color-mix(in srgb,var(--paper) 79%,transparent)}
-.sheet[data-backdrop="data"] :is(pre,table,.chart){box-shadow:0 0 0 14px color-mix(in srgb,var(--paper) 49%,transparent)}
+.sheet[data-backdrop="data"] :is(pre,table,.diagram,.chart){background-color:color-mix(in srgb,var(--card) 92%,transparent)}
+.sheet[data-backdrop="data"] :is(pre,table,.chart){box-shadow:0 4px 20px color-mix(in srgb,var(--key) 7%,transparent)}
 .sheet[data-backdrop="material"]{--guard:calc(44% + var(--body-mix) * .56)}
 .sheet[data-backdrop="material"] .veil{background-image:linear-gradient(150deg,color-mix(in srgb,var(--paper) 74%,transparent),transparent 82%)}
 .sheet[data-backdrop="material"] .tiles:not(.flat) .item:not(.key){background-color:color-mix(in srgb,var(--card) 88%,transparent)}
@@ -87,8 +90,8 @@ export function design(s: AchmageSettings, assets: Record<string, string>) {
 .sheet h1{font-size:${fs(3)}px}.sheet h2{font-size:${fs(2)}px}.sheet h3{font-size:${fs(1)}px}.sheet :is(h4,h5,h6){font-size:1.05em}
 .sheet .headline{padding-bottom:20px;border-bottom:2px solid var(--border)}
 .sheet .headline:before{display:block;content:"";margin-bottom:18px;width:64px;height:7px;border-radius:9px;background:var(--accent)}
-.sheet.hallym .headline{border-color:#00b5ad}.sheet.hallym .headline:before{display:none}
-.sheet :is(.hero,.hero h1,.hero h2,.hero h3,.hero h4,.hero h5,.hero h6){font-size:${Math.round(Math.max(fs(3) * 1.22, base * (h ? 2.85 : 3.34)))}px;font-weight:790;line-height:1.15;letter-spacing:-.05em}
+.sheet.hallym .headline{border-color:#00b5ad}.sheet.hallym:where(:not([data-ultra-type])) .headline:before{display:none}
+.sheet :is(.hero,.hero h1,.hero h2,.hero h3,.hero h4,.hero h5,.hero h6){font-size:${Math.round(Math.max(fs(3) * 1.22, base * (!types && h ? 2.85 : 3.34)))}px;font-weight:790;line-height:1.15;letter-spacing:-.05em}
 .sheet .hero{padding-bottom:.09em;word-break:keep-all;width:57%;text-wrap:balance;color:var(--key)}
 .sheet .hero:before{content:"";display:block;margin-bottom:44px;background:var(--accent);width:92px;height:9px;border-radius:99px}
 .sheet:is(.cover,.divider) .folio{background:var(--paper);padding:8px 16px;border-radius:28px}
@@ -98,7 +101,7 @@ export function design(s: AchmageSettings, assets: Record<string, string>) {
 .sheet blockquote{border-left:7px solid var(--accent);padding:.55em 1.2em;background:var(--card);border-radius:0 22px 22px 0}
 .sheet ol,.sheet ul{padding-left:1.5em}
 .sheet .tiles{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:22px}
-.sheet .item{position:relative;min-width:0;display:flex;flex-direction:column;justify-content:center;gap:12px;grid-column:span var(--span);background:var(--card);border:1.5px solid var(--border);border-radius:${energy ? 42 : 22}px;padding:${h ? 36 : 30}px;min-height:154px;line-height:1.38}
+.sheet .item{position:relative;min-width:0;display:flex;flex-direction:column;justify-content:center;gap:12px;grid-column:span var(--span);background:var(--card);border:1.5px solid var(--border);border-radius:${energy ? 42 : 22}px;padding:${!types && h ? 36 : 30}px;min-height:154px;line-height:1.38}
 .sheet .item:before{content:attr(data-index);font-weight:740;font-size:.79em;color:var(--accent);font-variant-numeric:tabular-nums}
 .sheet .item.key{background:var(--key);color:var(--paper)}
 .sheet .key :is(a,strong,h1,h2,h3),.sheet .item.key:before{color:var(--paper)}
@@ -143,7 +146,7 @@ export function design(s: AchmageSettings, assets: Record<string, string>) {
 .sheet .track{position:relative;height:.8em;border-radius:.5em;background:var(--border)}
 .sheet .track i,.sheet .track b{position:absolute;inset-block:0;background:var(--accent);border-radius:.4em}
 .sheet .track b{width:2px;background:var(--ink)}
-.sheet .diagram{position:relative;cursor:zoom-in;--pele-bg:var(--paper);--pele-fg:var(--ink);--pele-muted:var(--muted);--pele-line:var(--key);--pele-surface:color-mix(in srgb,var(--key) 5%,var(--card));--pulse:var(--accent);
+.sheet .diagram{position:relative;cursor:zoom-in;border-radius:var(--radius-outer,18px);border:1px solid var(--border);padding:16px 24px;background:color-mix(in srgb,var(--card) 82%,transparent);--pele-bg:transparent;--pele-fg:var(--ink);--pele-muted:var(--muted);--pele-line:var(--key);--pele-surface:color-mix(in srgb,var(--card) 94%,var(--paper));--pulse:var(--accent);
 --pele-series-1:var(--series-1);--pele-series-2:var(--series-2);
 --pele-series-3:color-mix(in srgb,var(--series-3) 92%,var(--ink));--pele-series-4:var(--series-4);
 --pele-series-5:color-mix(in srgb,var(--series-2) 67%,var(--series-3));
@@ -202,18 +205,23 @@ export function design(s: AchmageSettings, assets: Record<string, string>) {
 .sheet.hallym .hero:before{background:linear-gradient(90deg,#00b5ad 0 55%,#0066b3 55%);border-radius:0}
 .sheet .item.key mark,.sheet .prose.resolve mark{background:var(--paper);color:var(--key)}
 ` + typeCss(s) + compositionCss;
+  const fixed = s.layoutEngine==="semantic" && s.semanticSelection==="combined" && s.typographyMode==="fixed";
+  const fixedBody = fixed ? ".sheet .area>.lead,.sheet .area>.lead>p:not([data-font-lock]){font-size:"+base+"px}" : "";
   // The trial surface and serialized frame must describe exactly the same
   // shell. Change its attributes in place without reparsing the chosen body.
   function frame(kind:FrameKind,section:number,body:string) {
     const hero = kind === "cover" || kind === "divider";
+    const posterFocal = /class="[^"]*\bv4-poster\b/.test(body) && /data-focal="(?:question|conclusion|number)"/.test(body);
     const dark =
       s.tier3WashMode === "dark" ||
       (s.tier3WashMode === "auto" &&
         (h
-          ? hero && section % 2 === 0
+          ? (hero && section % 2 === 0) || (posterFocal && section % 2 === 1)
           : key === "signature"
-            ? hero
-            : key === "spectrum" || key==="oxide"));
+            ? hero || posterFocal
+            : key === "bloom"
+              ? posterFocal
+              : key === "spectrum" || key==="oxide"));
     const art = s.tier3Backgrounds;
     const backdrop = hero
       ? "blend"
@@ -221,11 +229,13 @@ export function design(s: AchmageSettings, assets: Record<string, string>) {
           kind === "chart" ||
           kind === "overview" ||
           kind === "detail" ||
-          /<(?:table|pre)\b|class="diagram\b/.test(body)
+          /<(?:table|pre)\b|class="(?:diagram|viz|asu-code-split)\b/.test(body)
         ? "data"
-        : /class="tiles\b/.test(body) && !body.includes("tiles flat")
+        : (/class="tiles\b/.test(body) && !body.includes("tiles flat")) ||
+            /data-archetype="(?:bento|timeline|kpi-strip|versus)"/.test(body)
           ? "material"
-          : /class="(?:prose (?:resolve|contrast|ask)|v4-story (?:pivot|verdict|inquiry)|v4-poster\b)/.test(body)
+          : /class="(?:prose (?:resolve|contrast|ask)|v4-story (?:pivot|verdict|inquiry)|v4-poster\b)/.test(body) ||
+              /data-archetype="callout-split"/.test(body)
             ? "tone"
             : "wash";
     return {hero,art,backdrop,classes:`sheet ${kind} ${key} ${dark ? "dark" : "light"} ${energy ? "energy" : ""}`};
@@ -243,6 +253,6 @@ export function design(s: AchmageSettings, assets: Record<string, string>) {
       h && assets.mark ? '<img alt="" src="' + escape(assets.mark) + '">' : "";
     return `<section class="${classes}" data-section="${group}" data-kind="${kind}"${art ? ' data-backdrop="' + backdrop + '"' : ""}>${art ? '<div class="scene-clip"><div class="scene">'+contours+'</div></div><div class="veil"></div>' : ""}<div class="running"><span>${hero ? "" : escape(name)}</span>${emblem}</div><div class="area">${body}</div>${s.autoPaginate ? '<div class="folio">' + String(number).padStart(2, "0") + "</div>" : ""}</section>`;
   }
-  return { width, height, css, background, faceLength:faces.length, font, frame, sheet, energy, h, base };
+  return { types, width, height, css:css+fixedBody, background, faceLength:faces.length, font, frame, sheet, energy, h, base };
 }
 export type Design = ReturnType<typeof design>;

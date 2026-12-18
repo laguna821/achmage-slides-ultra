@@ -46,6 +46,38 @@ function join(units: Unit[], from: number, to: number) {
   }
   return html;
 }
+type GeometryFamily = "two-col" | "single-flow" | "stacked-hier" | "triptych" | "vertical-rows";
+function geomOf(form: Form): GeometryFamily {
+  if (form === "focus" || form === "poster") return "single-flow";
+  if (form === "strata") return "stacked-hier";
+  if (form === "three") return "triptych";
+  if (form === "ledger") return "vertical-rows";
+  return "two-col";
+}
+function splitIntoThree(part: Unit[], at: number, cuts: number[], total: number): number[] | undefined {
+  if (cuts.length >= 2) return cuts.slice(0, 2);
+  if (part.length < 3) return undefined;
+  // Find two balanced sentence boundaries inside a multi-sentence run
+  const target1 = total / 3;
+  const target2 = (total * 2) / 3;
+  let acc = 0;
+  let b1 = at + 1, best1 = Infinity;
+  let b2 = at + 2, best2 = Infinity;
+  for (let i = 0; i < part.length - 1; i++) {
+    acc += part[i].width;
+    const pos = at + i + 1;
+    if (i < part.length - 2 && Math.abs(acc - target1) < best1) {
+      best1 = Math.abs(acc - target1);
+      b1 = pos;
+    }
+    if (pos > b1 && Math.abs(acc - target2) < best2) {
+      best2 = Math.abs(acc - target2);
+      b2 = pos;
+    }
+  }
+  if (b2 <= b1 || b2 >= at + part.length) return undefined;
+  return [b1, b2];
+}
 function formFor(
   part: Unit[],
   cuts: number[],
@@ -59,7 +91,7 @@ function formFor(
     const role = focalRole(first.text);
     const independent =
       !!role &&
-      (first.question || first.conclusion || role === "number") &&
+      (first.question || first.conclusion || role === "number" || first.text.length <= 72) &&
       !/^(?:그렇|이에|따라서|그러|이것|그것|그럼|이 경우|앞서|이런|이러한|그런|하지만|반면|또한|즉[ ,]|결국 이|그리고)/.test(
         first.text,
       );
@@ -69,18 +101,22 @@ function formFor(
   if (first.question) kinds.push("inquiry");
   if (last.conclusion || last.question) kinds.push("verdict");
   if (part.slice(1).some((x) => x.transition)) kinds.push("pivot");
-  if (cuts.length >= 2 && dense && Math.max(...weights) < total * 0.55)
-    kinds.push("three");
+  if (part.length >= 3) {
+    if (cuts.length >= 2 || first.width < total * 0.44) kinds.push("strata");
+    if (Math.max(...weights) < total * 0.62 || part.length >= 3) kinds.push("three");
+  }
   if (
-    cuts.length >= 2 &&
-    part.filter((x) => /\d+(?:[.,]\d+)?\s*(?:%|명|개|건|원|분|년)/.test(x.text))
-      .length >= 2
-  )
+    part.length >= 3 &&
+    (cuts.length >= 2 ||
+      part.filter((x) => /\d+(?:[.,]\d+)?\s*(?:%|명|개|건|원|분|년|배|시간|초)/.test(x.text)).length >= 2)
+  ) {
     kinds.push("ledger");
-  if (first.width < total * 0.34 && first.width < 1650) kinds.push("opening");
-  if (cuts.length >= 2 && cuts.length <= 3) kinds.push("strata");
-  kinds.push("columns", "focus");
-  return [...new Set(kinds)].slice(0, 3);
+  }
+  if (first.width < total * 0.38 && first.width < 1650) kinds.push("opening");
+  kinds.push("focus", "columns");
+  // Return all distinct structural families (not truncated to 3!) so anti-repetition
+  // cadence can cleanly rotate away from consecutive 2-column horizontal pairs.
+  return [...new Set(kinds)];
 }
 const reasons: Record<Form, string> = {
   focus: "한 문맥에 집중",
@@ -111,7 +147,7 @@ function rank(
   // limits. Reducing the base font cannot turn a speech into a wall of copy.
   const goal = dense
     ? d.width * 6.9
-    : Math.min(d.width * (sparse ? 1.42 : 2.4), d.base * (sparse ? 57 : 86));
+    : Math.min(d.width * (sparse ? 1.42 : 3.35), d.base * (sparse ? 57 : 122));
   const paths: Edge[][] = Array.from({ length: units.length + 1 }, () => []);
   const n = units.length;
   const min = bodyMinimum(d.base);
@@ -166,8 +202,10 @@ function rank(
           boundaries = [end - 1];
           wide = 1.33;
         } else if (form === "three" || form === "strata" || form === "ledger") {
-          boundaries = cuts.slice(0, 2);
-          wide = 1.34;
+          const tri = splitIntoThree(part, at, cuts, width);
+          if (!tri) continue;
+          boundaries = tri;
+          wide = form === "strata" ? 1.24 : 1.32;
         }
         const firstSize = clamp(
           Math.round(sizeIdeal / Math.sqrt(wide)),
@@ -189,32 +227,37 @@ function rank(
             !u.end && !u.question && !next?.transition && !next?.conclusion;
           let cost = Math.round(
             210 +
-              290 * (mass - 0.98) ** 2 +
-              100 * (projected / available - 0.6) ** 2 +
+              260 * (mass - 0.96) ** 2 +
+              95 * (projected / available - 0.64) ** 2 +
               440 * Math.max(0, projected / available - 0.93) +
-              k * 32 +
+              Math.min(k, 2) * 14 +
               Math.abs(firstSize - size) * 2 +
               (orphan ? 160 : 0) +
               (dependent ? 95 : 0) +
               (size < d.base ? (d.base - size) * 7 : 0),
           );
           if (next?.conclusion || next?.transition) cost -= 36;
-          if (form === "poster") cost -= sparse ? 245 : 74;
+          if (form === "poster") cost -= sparse ? 245 : 88;
           if (
             (form === "inquiry" || form === "verdict" || form === "pivot") &&
             mass < 1.4
           )
             cost -= 35;
-          if (form === "focus" && width > d.width * 2.1) cost += 80;
+          if (form === "strata" || form === "three") cost -= 28;
+          if (form === "focus" && width <= d.width * 2.45) cost -= 18;
+          if (form === "focus" && width > d.width * 2.85) cost += 75;
           if (form === "opening" && part[0].width < width * 0.1) cost += 40;
           const nextPath = paths[end];
+          const myGeom = geomOf(form);
           const suffix = nextPath.length
             ? Math.min(
                 ...nextPath
-                  .slice(0, 5)
+                  .slice(0, 8)
                   .map(
                     (e) =>
-                      e.total + (form === e.form && form !== "poster" ? 52 : 0),
+                      e.total +
+                      (form === e.form && form !== "poster" ? 160 : 0) +
+                      (myGeom === geomOf(e.form) && form !== "poster" ? 110 : 0),
                   ),
               )
             : 0;
@@ -261,10 +304,20 @@ export function narrative(
     reason: string;
   }[] = [];
   let at = 0,
-    previous = "";
+    previous = "",
+    prevGeom: GeometryFamily | "" = "",
+    prevPrevGeom: GeometryFamily | "" = "";
   while (at < units.length) {
     const rejected: string[] = [];
-    const cost = (e: Edge) => e.total + (previous === e.form ? 52 : 0);
+    const cost = (e: Edge) => {
+      const g = geomOf(e.form);
+      return (
+        e.total +
+        (previous === e.form ? 220 : 0) +
+        (prevGeom === g ? 140 : 0) +
+        (prevGeom === g && prevPrevGeom === g ? 260 : 0)
+      );
+    };
     const list = paths[at]
       .slice()
       .sort((a, b) => cost(a) - cost(b) || priority(a, b));
@@ -324,6 +377,8 @@ export function narrative(
         reason:
           v.reason + " · " + type.fontSize + "px · " + (v.end - at) + "개 구간",
       });
+      prevPrevGeom = prevGeom;
+      prevGeom = geomOf(v.form);
       previous = v.form;
       at = v.end;
       advanced = true;

@@ -251,14 +251,22 @@ export async function loadResources(
         signal?.throwIfAborted();
         const k = keys[cursor++];
         if(/^https?:/i.test(k)){
-          const url = remote && webImage(k);
-          if (remote && url) {
-            const hit = cache.get(url);
-            const valid = hit?.expires && hit.expires > Date.now();
-            if (valid) dispositions?.set(k, "cached");
-            const result = valid ? hit : await fromWeb(url,remote,cache,until,signal);
-            signal?.throwIfAborted();
-            if(result)resources.set(k,result);
+          const safeUrl = external ? webImage(k) : undefined;
+          if (safeUrl) {
+            if (remote) {
+              const hit = cache.get(safeUrl);
+              const valid = hit?.expires && hit.expires > Date.now();
+              if (valid) dispositions?.set(k, "cached");
+              const result = valid ? hit : await fromWeb(safeUrl, remote, cache, until, signal);
+              signal?.throwIfAborted();
+              if (result) {
+                resources.set(k, result);
+                continue;
+              }
+            }
+            // Keep valid public https:// Markdown images renderable even when
+            // remote base64 pre-fetch is unavailable or times out.
+            resources.set(k, { path: safeUrl, uri: safeUrl, revision: "url:" + safeUrl });
           } else dispositions?.set(k, "blocked");
           continue;
         }

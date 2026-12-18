@@ -2,6 +2,7 @@ import {authoredContrasts} from "../../studies/reading/excerpt";
 import {arm as variant,cjk} from "../../studies/document/ownership";
 import {videoImage,videoLinks,type Clip} from "../v5/videoLinks";
 import { prepareCallouts } from "../v5/callouts";
+import { coalesceGroups } from "../v5/coalesce";
 import { loadResources,medium,type Medium } from "../v4/media";
 import { mediaAsset, type MediaAsset } from "../v6/media";
 import { meaningArm, controlReading } from "../v6/experiment";
@@ -55,6 +56,9 @@ export interface Group {
   heading: string;
   blocks: Block[];
   cover?: boolean;
+  hardBreak?: boolean;
+  headingLevel?: number;
+  kicker?: string;
   semantic?: SemanticGroup;
   headingSource?: SourceNode;
   headingMedia?: Medium[];
@@ -173,6 +177,17 @@ export async function parseNote(
   );
   const modern = s.layoutEngine !== "v2";
   if (modern) preserveCells(md); if(modern&&variant(s)!=="A"&&variant(s)!=="B")cjk(md);
+  if(s.layoutEngine==="semantic"&&s.semanticSelection==="combined"&&s.typographyMode!=="fixed"){
+    // Consume only an entire comment line. Fence/code rules run first, and
+    // the original map retains its line offsets. No general HTML is enabled.
+    md.block.ruler.before("html_block","nonprinting-comment",(state,start,_end,silent)=>{
+      if(state.sCount[start]-state.blkIndent>=4)return false;
+      const line=state.src.slice(state.bMarks[start]+state.tShift[start],state.eMarks[start]).trim();
+      if(!/^<!--(?:(?!-->).)*-->$/u.test(line))return false;
+      if(!silent)state.line=start+1;
+      return true;
+    },{alt:["paragraph"]});
+  }
   const tokens = md.parse(body, {});
   const spans = modern ? sourceMap(source, body, tokens) : undefined;
   const videos=new Map<number,ReturnType<typeof videoLinks>>();
@@ -221,15 +236,14 @@ export async function parseNote(
   // not accidentally promote a later heading. Keep legacy covers intact.
   const leadingTitle =
     modern &&
-    titleOrigin === "file" &&
-    s.headingDivider.includes(1) &&
     tokens[0]?.type === "heading_open" &&
     tokens[0].tag === "h1" &&
     tokens[1]?.type === "inline" &&
-    tokens[1].content.trim().length > 0;
-  const presentation = modern && s.layoutEngine === "semantic" &&
-    (s.semanticSelection === "combined" || s.semanticSelection === "rules");
-  if (title && !leadingTitle && !(presentation && titleOrigin === "file" && tokens.length))
+    tokens[1].content.trim().length > 0 &&
+    (s.headingDivider.includes(1) || variant(s)==="E" && s.semanticSelection!=="baseline") &&
+    (titleOrigin==="file" || titleOrigin==="explicit" &&
+      plain(md.renderer.renderInline(tokens[1].children??[],md.options,{})).trim()===title.trim());
+  if (title.trim() && !leadingTitle)
     groups.push({
       name: title,
       heading: "<h1>" + escape(title) + "</h1>",
@@ -237,9 +251,9 @@ export async function parseNote(
       blocks: [],
     });
   let group: Group = { name: "", heading: "", blocks: [] };
-  function flush() {
+  function flush(hard = false) {
     if (group.heading || group.blocks.length) groups.push(group);
-    group = { name: "", heading: "", blocks: [] };
+    group = { name: "", heading: "", blocks: [], ...(hard ? { hardBreak: true } : {}) };
   }
   const render = (start: number, end: number) =>
     md.renderer.render(tokens.slice(start, end), md.options, {}).trim();
@@ -373,14 +387,15 @@ export async function parseNote(
           }
         }
       } else if (t.type === "hr" && !from) {
-        flush();
+        flush(true);
       } else if (
         t.type === "heading_open" &&
         !from &&
-        s.headingDivider.includes(Number(t.tag.slice(1)))
+        ((i===0&&leadingTitle)||s.headingDivider.includes(Number(t.tag.slice(1))))
       ) {
         flush();
         group.heading = render(i, end);
+        group.headingLevel = Number(t.tag.slice(1));
         const attachments = mediaFor(i, end);
         if (attachments.length) group.headingMedia = attachments;
         group.name = plain(group.heading);
@@ -463,6 +478,10 @@ export async function parseNote(
           )
           .join(" "),
       ).slice(0, 80);
+  if (modern && s.semanticSelection === "combined") {
+    const merged = coalesceGroups(groups, s);
+    groups.splice(0, groups.length, ...merged);
+  }
   if (modern) {
     // Use reciprocal evidence before density and representation choices.
     // A paragraph between two tables cannot pick one by distance.

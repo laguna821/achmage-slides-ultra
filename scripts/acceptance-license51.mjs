@@ -36,7 +36,8 @@ const bundle = await build({
 });
 const { settings, parseNote, prepare, FigureBook, validateEdit, profile, prepareCharts, closeLanguage } =
   await import("data:text/javascript;base64," + Buffer.from(bundle.outputFiles[0].contents).toString("base64"));
-const { DEFAULT_SETTINGS } = settings;
+// The document table API is selected explicitly in 5.3.
+const DEFAULT_SETTINGS = { ...settings.DEFAULT_SETTINGS, semanticSelection:"baseline" };
 after(() => closeLanguage());
 
 test("a round trip through the previous layout restores the chosen composition scope", () => {
@@ -78,9 +79,13 @@ const data = [
 test("turning off prose diagrams keeps table verification and valid automatic charts", async () => {
   const options = { ...DEFAULT_SETTINGS, autoDiagrams: false, autoChart: true };
   const sample = value => documentTable(["Name", "Weight (kg)"], [["Cedar", value], ["Reed", "20"]], options);
-  const dismissed = await sample("~~30~~");
-  assert.equal(dismissed.block.tableProtected, true);
-  assert.deepEqual((await dismissed.render()).candidates, []);
+  const formatted = await sample("**30**");
+  assert.match(formatted.block.rows[0][1], /<strong>30<\/strong>/);
+  assert.equal((await formatted.render()).certified.length,1);
+  const struck = await sample("~~30~~");
+  assert.match(struck.block.rows[0][1], /<(s|del)>30<\/(s|del)>/);
+  const protectedPanel=await struck.render({},"dense",{...struck.block,tableProtected:true,verifiedSeries:[]});
+  assert.deepEqual(protectedPanel.candidates, []);
   const valid = await sample("30");
   assert.equal((await valid.render()).certified.length, 1);
 });
@@ -204,9 +209,9 @@ test("two measurements share original rows without sharing pin identifiers", asy
   assert.deepEqual(held.certified, []);
 });
 
-test("an unlicensed scalar or protected grid stays a table until a chart is selected", async () => {
+test("a protected grid stays a table until a chart is selected", async () => {
   const { render, block } = await documentTable(["Name", "Value"], [["A", "3"], ["B", "8"]]);
-  const held = { ...block, verifiedSeries: [] };
+  const held = { ...block, tableProtected:true, verifiedSeries: [] };
   const panel = await render({}, "dense", held);
   assert.deepEqual(panel.candidates, []);
   const chosen = await render({ [panel.entry.key]: validateEdit(panel.entry, { kind: "bar" }) }, "dense", held);

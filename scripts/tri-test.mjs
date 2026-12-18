@@ -32,8 +32,8 @@ const run=async (root,legacy)=>{
     try{await compose(text,vault,s,{},{...opt,resolvedDocument:frozen})}catch(e){if(e.message==="Incompatible source snapshot")errors++}
   }
   if(errors!==3)throw Error("invalid replay not rejected");
-  // A legacy default without Presentation consent still means offline.
-  const same=await compose(md,vault,{...settings,externalImages:true},{},{...opt,resolvedDocument:frozen});
+  // Replay is valid only when the effective permission stays offline.
+  const same=await compose(md,vault,{...settings,externalImages:true,presentationExternalImages:false},{},{...opt,resolvedDocument:frozen});
   if(effect(same)!==a||same.media.externalImages)throw Error("offline replay leaked a different policy");
   let rejectedPresentation=false;
   try{await compose(md,vault,{...settings,externalImages:true,presentationExternalImages:true},{},{...opt,resolvedDocument:frozen})}

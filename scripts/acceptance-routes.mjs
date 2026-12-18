@@ -32,7 +32,7 @@ export async function checkRoutes(page, output) {
     const deck = await compose(
       md,
       {},
-      { ...defaults, defaultTheme: "spectrum" },
+      { ...defaults, layoutEngine: "blocks", defaultTheme: "spectrum" },
       {},
       {
         title: "경로 탐색",

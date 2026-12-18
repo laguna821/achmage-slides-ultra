@@ -1,3 +1,4 @@
+import {isQuestion} from "./utterance";
 import type {Block} from "../../src/v2/source";
 import type {DocumentGroup,OutlineNode} from "../document/ownership";
 import {actionOf,resolveWithdrawal,decisionKind,decisionScope,refersToResult,withdrawal,type DecisionScope,type Obligation,type Proposition,type ScopeRelation} from "../document/decision-scope";
@@ -161,7 +162,7 @@ function classify(b:Block,block:number):Unit {
   const heading=isHeading(b);
   const quoted=sourceQuote||(!heading&&quotation.test(text));
   const prose=b.kind==="flow"&&!fixed&&!quoted&&!example.test(text);
-  const question=prose&&(ask.test(text)||b.node?.role==="question");
+  const question=prose&&isQuestion(b,ask.test(text)||b.node?.role==="question");
   const opposition=prose&&contrast.test(text);
   const restrict=prose&&!heading&&(qualification.test(text)||condition.test(text));
   // An embedded yes/no object is the subject of a decision, never an

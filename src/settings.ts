@@ -458,8 +458,8 @@ export class AchmageSettingTab extends PluginSettingTab {
     );
     target = layout;
     const modes: Record<string, string> = kr
-      ? { combined: "발표 · 5.2", baseline: "문서 · 5.1", blocks: "블록 · 5.0" }
-      : { combined: "Presentation · 5.2", baseline: "Document · 5.1", blocks: "Blocks · 5.0" };
+      ? { combined: "발표 · 6.0", baseline: "문서 · 5.1", blocks: "블록 · 5.0" }
+      : { combined: "Presentation · 6.0", baseline: "Document · 5.1", blocks: "Blocks · 5.0" };
     // Keep genuine older choices reachable without offering experimental modes
     // to new installations or relabeling them as one of the released layouts.
     const saved = [s, s.legacyLayout, ...upgradeBackups(s)];

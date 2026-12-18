@@ -49,15 +49,15 @@ async function fontMetrics(host:Document,d:ReturnType<typeof design>){
   }finally{plane.remove()}
 }
 const SCHEMA = {
-  parser: 14,
+  parser: 15,
   document: 2,
   lex: LEX_VERSION,
   relations: 30,
-  reading: 12,
+  reading: 14,
   representation: 7,
-  measurement: 54,
-  grammar: 42,
-  typography: 8,
+  measurement: 56,
+  grammar: 43,
+  typography: 17,
   atlas: 6,
   fonts: 2,
   themes: 3,
@@ -227,8 +227,9 @@ export class LayoutCache {
       );
       this.engine = await digest(
         JSON.stringify([
-          SCHEMA,settings.semanticSelection && settings.semanticSelection!=="baseline" ? ["reading-contract-521-pages-4",externalImagePolicy(settings).allowed,settings.semanticSelection,staticOutput,await fontMetrics(host,designSpec),bodyWashOpacity,sceneOpacity,sceneLevels,tier3WashOpacity,tier3BgOverrides,assets] : "reading-52-guarded-reserve-11",
+          SCHEMA,settings.semanticSelection && settings.semanticSelection!=="baseline" ? ["reading-contract-p067-composition-1",externalImagePolicy(settings).allowed,settings.semanticSelection,staticOutput,await fontMetrics(host,designSpec),bodyWashOpacity,sceneOpacity,sceneLevels,tier3WashOpacity,tier3BgOverrides,assets] : "reading-52-guarded-reserve-11",
           styleEngineVersion(),
+          settings.semanticSelection==="combined" ? opts.title : undefined,
           style,
           sceneArt(settings,assets).artStyle,
           assets.mark,

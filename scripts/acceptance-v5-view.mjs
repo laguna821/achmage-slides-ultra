@@ -95,7 +95,7 @@ const viewFixture=fixture+`
 
 **어디에서 달라졌을까?**
 `;
-export async function harness(root=process.cwd()){
+export async function harness(root=process.cwd(),{sealed=false}={}){
 const bundle = await build({
   stdin: {
     contents: `import { compose } from './src/v2/render';
@@ -149,8 +149,10 @@ const browser = await chromium.launch({ executablePath, headless: true });
 
 const errors = [],
   requests = [];
-const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-page.on("pageerror", (e) => errors.push(e.message));
+const css=readFileSync(root+"/styles.css", "utf8"),js=bundle.outputFiles[0].text;
+async function fresh(){
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 },serviceWorkers:"block" });
+page.on("pageerror", (e) => errors.push(sealed?"browser":e.message));
 await page.route("https://local.invalid/", (r) =>
   r.fulfill({
     contentType: "text/html",
@@ -173,14 +175,22 @@ await page.evaluate(() => {
   window.createEl = (tag) => document.createElement(tag);
   window.sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 });
-await page.route(/^https?:/, (route) => {
-  requests.push(route.request().url());
+await page.route(sealed?"**/*":/^https?:/, (route) => {
+  requests.push(sealed?"blocked":route.request().url());
   return route.abort();
 });
-await page.addStyleTag({ content: readFileSync(root+"/styles.css", "utf8") });
-await page.addScriptTag({ content: bundle.outputFiles[0].text });
-
-return {page,browser,errors,requests};
+if(sealed){
+  await page.context().setOffline(true);
+  await page.routeWebSocket("**/*",ws=>ws.close());
+}
+await page.addStyleTag({content:css});
+await page.addScriptTag({content:js});
+return page;
+}
+const page=await fresh();
+return {page,browser,errors,requests,...(sealed?{
+  fresh,proof:{css:createHash("sha256").update(css).digest("hex"),js:createHash("sha256").update(js).digest("hex")}
+}:{})};
 }
 
 export const study="# 잉크가 마르는 동안\n\n## 밤의 인쇄소\n\n**한 장을 오래 보는 일**은 아주 작은 차이를 알아보는 데서 시작된다. 불을 끄고 잠시 기다렸다가 다시 켜면 종이가 품고 있던 색이 비로소 눈에 들어온다.\n\n서쪽 창의 유리에는 가는 금이 있다. 햇빛이 그 자리를 지나면 종이 한쪽에 푸른빛이 번진다. 빛이 옮겨 간 뒤에도 같은 색으로 보일까?\n\n작업자는 첫 인쇄물을 봉투에 따로 보관했다. 활자와 활자 사이에 고인 잉크가 어떻게 마르는지 보기 위해서였다.\n\n**여백의 농도**도 기록에 포함했다. 종이 자체에 남은 얼룩과 인쇄 중에 묻은 자국은 돋보기 아래에서 전혀 다르게 보였다.\n\n벽에 걸린 견본은 덮개가 있어 색이 거의 바래지 않았다. 손으로 넘긴 책의 가장자리는 이미 회색에 가까웠다.\n\n그러나 인쇄가 끝난 날의 색만으로 책의 수명을 가늠하기는 어렵다. 제본을 마친 뒤 종이가 얼마나 자주 공기에 닿는지도 중요했다.\n\n종이를 두 손가락으로 들어 보았다. 전등을 등지면 희미한 무늬가 드러났다. 물결처럼 보이는 선은 종이의 방향을 알려 주었다.\n\n결국 가장 오래 남는 기록은 같은 장소에서 여러 번 나란히 들여다본 결과였다.\n\n## 다른 재료\n\n> 종이와 빛의 조합은 같은 악보를 연주하는 서로 다른 악기와 닮아 있다.\n\n**직물**의 경우에는 빛이 엇갈린 실 틈으로 스며든다. 정면에서 보면 일정해 보이던 무늬가 측면에서는 층을 이룬다.\n\n- 자연광 아래서 읽은 기록\n- 전등을 옮긴 뒤의 기록\n- 시각을 달리한 대조 기록\n\n마지막 사진에는 종이의 방향을 확인할 수 있도록 자를 한쪽에 놓았다.\n\n| 재질 | 보관 구역 | 조건 |\n| --- | --- | --- |\n| 천 | 남측 | 그늘 |\n| 종이 | 북측 | 간접광 |\n\n**보관 조건**은 시료마다 별도 기록에 남겨야 한다.\n\n## 다음 날\n\n바닥에 떨어진 종이 조각이 있었다. 어제 눈에 들어오지 않던 작은 창이었다.\n\n조각을 뒤집으니 활자 한 줄이 거꾸로 비쳤다. 글자는 빛이 있는 쪽을 향해 있었다.";
@@ -279,7 +289,7 @@ async function verify(){
     }
     for(const el of area.querySelectorAll("table"))sizes.push(parseFloat(win.getComputedStyle(el).fontSize));
     if(area.querySelector(".v4-board, .measured-table, .chart-context, .s52-axis, table") && area.querySelector("figure"))renders.push(i);
-    for(const focus of area.querySelectorAll(".v5-anchor,.asu-focus"))samples.push(Math.round(parseFloat(win.getComputedStyle(focus).fontSize)));
+    for(const focus of area.querySelectorAll(".v5-anchor,.asu-focus,.hero,.headline,.asu-topic,.asu-arch strong"))samples.push(Math.round(parseFloat(win.getComputedStyle(focus).fontSize)));
    }
    for(let i=1;i<cards.length;i++)doc.getElementById("prev").click();
    const text=doc.getElementById("stage").textContent;

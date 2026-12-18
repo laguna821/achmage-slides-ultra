@@ -93,7 +93,7 @@ function laboratory({ vault, id }) {
         !this.factory ||
         active?.manifest.version !== manifest.version ||
         !active.renderer?.renderMeasured ||
-        (/^[45]\./.test(manifest.version) &&
+        (/^[456]\./.test(manifest.version) &&
           (active.settings.layoutEngine !== "semantic" ||
             active.settings.typographyMode !== "auto" ||
             active.settings.density !== "adaptive"))
@@ -406,7 +406,9 @@ export async function runLab(frozen) {
     for (let i = 0; i < 125 && !ctx.pages().length; i++) await wait(150);
     must(ctx.pages().length === 1);
     [page] = ctx.pages();
-    page.on("pageerror", () => {
+    page.on("pageerror", (err) => {
+      if (test) emit({ phase, name:err.name, error:err.message.split("\n")[0].slice(0,120),
+        source:(err.stack??"").split("\n").slice(1,4).map(line=>line.replace(/.*[\\/]/u,"").slice(-90)) });
       errors++;
     });
     await page.waitForFunction(() => window.app?.workspace?.layoutReady, null, {
@@ -470,7 +472,7 @@ export async function runLab(frozen) {
         }
       }, id);
       emit({ settings });
-      must(settings.themes === (/^5\./.test(manifest.version) ? 6 : 4) && settings.width > 200 && settings.controls > 4 &&
+      must(settings.themes === (/^[56]\./.test(manifest.version) ? 6 : 4) && settings.width > 200 && settings.controls > 4 &&
         settings.visible.length === 4 && settings.visible.every(Boolean));
     }
     const handle = await page.evaluateHandle(laboratory, { vault, id });
@@ -484,6 +486,8 @@ export async function runLab(frozen) {
       assets: [],
       edit: true,
     };
+    if (/^6\./.test(manifest.version))
+      fake.md += "\n\n## 현장 기록\n\n무엇을 관찰할까? 어떤 차이를 기록할까? 다음에는 누구와 검토할까?";
     const smoke = await handle.evaluate(checkView, fake);
     must(
       smoke.sheets > 0 &&

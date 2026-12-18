@@ -160,7 +160,7 @@ export async function prepare(groups:DocumentGroup[],raw:string,s:AchmageSetting
       else if(t.kind==="prose"&&t.rows.some(r=>!r.axis||!r.field))settle(row,undefined,"missing-role");
     }
   }
-  if(v==="E"){
+  if(v==="E"&&s.semanticSelection!=="combined"){
     for(const g of groups)for(const b of g.blocks){
       if(b.kind==="table"){
         b.tablePolicy=true;

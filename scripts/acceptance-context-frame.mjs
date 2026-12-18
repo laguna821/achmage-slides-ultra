@@ -211,7 +211,7 @@ for (const heading of ["Start", "Body"]) {
   const groups = await parseNote(
     mixed,
     {},
-    DEFAULT_SETTINGS,
+    { ...DEFAULT_SETTINGS, semanticSelection:"baseline" },
     "",
     "",
     undefined,
@@ -223,7 +223,7 @@ for (const heading of ["Start", "Body"]) {
   assert.ok(pending);
   assert.equal(groups[0].semantic.duplicate, heading === "Start");
   await pending;
-  const warm = await parseNote(mixed, {}, DEFAULT_SETTINGS);
+  const warm = await parseNote(mixed, {}, { ...DEFAULT_SETTINGS, semanticSelection:"baseline" });
   assert.deepEqual(groups, warm);
 }
 closeLanguage();

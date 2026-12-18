@@ -89,7 +89,7 @@ export const DEFAULT_SETTINGS: AchmageSettings = {
   autoDiagrams: true,
   proseLayout: true,
   externalImages: true,
-  presentationExternalImages: false,
+  presentationExternalImages: true,
   cacheLayouts: true,
 };
 
@@ -98,13 +98,11 @@ export function compositionMode(s: Partial<AchmageSettings>) {
   return s.semanticSelection ?? "baseline";
 }
 
-/** Rules is offline. Presentation needs a verified 5.1 preference or an opt-in. */
+/** Rules is offline. Other modes allow external Markdown images unless opted out. */
 export function externalImagePolicy(s: Partial<AchmageSettings> = DEFAULT_SETTINGS) {
   const mode = compositionMode(s);
   const localOnly = mode === "rules";
-  const allowed = mode === "combined"
-    ? s.externalImages === true && s.presentationExternalImages === true
-    : !localOnly && s.externalImages !== false;
+  const allowed = !localOnly && s.externalImages !== false && s.presentationExternalImages !== false;
   return { localOnly, allowed };
 }
 
@@ -163,14 +161,9 @@ export function upgradeBackups(input: Partial<AchmageSettings>) {
 // Only a 5.1 setting in the upgrade history distinguishes the latter. Resolve
 // it before swapping backups, then always carry forward the current choice.
 function presentationPermission(input: Partial<AchmageSettings> | null) {
-  if (input?.externalImages !== true) return false;
-  if (input.settingsVersion !== 14 && input.settingsVersion !== 15) return false;
-  // A downgrade to 5.1 may write schema 14 while preserving newer fields.
-  if (input.presentationExternalImages !== undefined) return input.presentationExternalImages === true;
-  if (input.settingsVersion === 14) return true;
-  const saved = upgradeBackups(input).find(item => item.settingsVersion === 14);
-  return saved?.externalImages === true &&
-    (saved.presentationExternalImages === undefined || saved.presentationExternalImages === true);
+  if (input?.externalImages === false) return false;
+  if (input?.presentationExternalImages !== undefined) return input.presentationExternalImages !== false;
+  return true;
 }
 
 function backupFields([upgradeSnapshot, priorUpgradeSnapshot, ...older]: Partial<AchmageSettings>[]) {

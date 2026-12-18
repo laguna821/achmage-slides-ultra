@@ -9,6 +9,7 @@ import {
   aggregateOverflow,
   type ProbeResult,
 } from "../audit/overflowProbe";
+import { archetypeCss } from "../v5/archetypes";
 import { evaluateOverflowProbe } from "../audit/auditLoop";
 import {
   VIDEO_ARTIFACT_SCHEMA_VERSION,
@@ -199,7 +200,7 @@ export function assertVideoCaptureSafe(
 ): void {
   validateDraft(draft);
   assertNoCssImports(draft.sharedCss, "shared slide CSS");
-  assertNoCssAnimations(draft.sharedCss, "shared slide CSS");
+  assertNoCssAnimations(draft.sharedCss, "shared slide CSS", archetypeCss);
 
   draft.frames.forEach((frame, frameIndex) => {
     const root = parsePhysicalSvgRoot(frame.svg, activeDocument);
@@ -1310,15 +1311,25 @@ function assertNoCssImageSets(text: string, context: string): void {
   }
 }
 
-function assertNoCssAnimations(text: string, context: string): void {
+function assertNoCssAnimations(text: string, context: string, builtInCss?: string): void {
   const syntax = canonicalCssSyntaxOutsideStrings(text, context);
   if (/(?:^|[^A-Za-z0-9_-])@starting-style\b/i.test(syntax)) {
     throw new Error(
       `Video export does not support authored CSS @starting-style transitions in ${context}. Remove the transition before exporting.`
     );
   }
+  // Only the unmodified built-in sheet may contain interaction transitions.
+  // Preserve the CSS verbatim. The compositor samples the deck's motion plan
+  // and the slide timeline for every encoded frame, independent of wall time.
+  const builtIn = builtInCss && text.includes(builtInCss)
+    ? canonicalCssSyntaxOutsideStrings(builtInCss, context)
+    : "";
+  const start = builtIn ? syntax.indexOf(builtIn) : -1;
   const transitionDeclaration = /(?:^|[;{])\s*(?:-webkit-)?(transition(?:-(?:property|duration|delay|timing-function|behavior))?)\s*:\s*([^;}]+)/gi;
   for (const match of syntax.matchAll(transitionDeclaration)) {
+    if (start >= 0 && match.index >= start && match.index + match[0].length <= start + builtIn.length) {
+      continue;
+    }
     const property = match[1].toLowerCase();
     const effectiveValue = match[2]
       .trim()

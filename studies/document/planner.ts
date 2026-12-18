@@ -1,5 +1,10 @@
 import {preferLedger} from "../reading/sourcegrid";
 export interface Edge{
+  optics?:readonly import("../reading/surface").Optics[];
+  links?:readonly import("../reading/relations").LinkProof[];
+  composition?:{kind:string;rule:string;source:"form"|"syntax";grouped:boolean;independent:boolean;option?:boolean;
+    floor:number;size:number;ceiling:number;ink?:{floor:number;orphans:number;longest:number};offset:number};
+
   intent?:import("../reading/slide-intent").SlideIntent;
   verdict?:Pick<import("../reading/slide-verdict").SlideVerdict,"status"|"risk"|"reasons">&{satisfied?:readonly string[]};
   /** Eligible saved figures in this surface, before edit replay. */

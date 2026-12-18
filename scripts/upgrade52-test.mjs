@@ -124,33 +124,29 @@ const allowed = settings => api.externalImagePolicy(settings).allowed;
 const v51 = { ...fixture(), externalImages: true };
 const v520 = { settingsVersion: 15, layoutEngine: "semantic", semanticSelection: "combined", externalImages: true };
 
-test("Presentation restores a saved 5.1 choice directly and through a real 5.2.0 upgrade backup", () => {
-  assert.equal(allowed(api.DEFAULT_SETTINGS), false);
-  for (const input of [v51, { ...v520, upgradeSnapshot: v51 }, { ...v520, priorUpgradeSnapshot: v51 },
-    { ...v520, olderUpgradeSnapshots: [v51] }]) {
+test("5.3 defaults are distinct from explicit denials across migrations and restarts", () => {
+  assert.equal(allowed(api.DEFAULT_SETTINGS), true);
+  for (const input of [null, {}, v51, v520, {settingsVersion:14}, { ...v520, upgradeSnapshot:v51 },
+      { ...v520, priorUpgradeSnapshot:v51 }, { ...v520, olderUpgradeSnapshots:[v51] }]) {
     const s = migrate(input);
     assert.equal(allowed(s), true);
     assert.equal(allowed(restart(s)), true);
     assert.equal(allowed(restart(swapSnapshot(swapSnapshot(s)))), true);
   }
-  for (const input of [null, {}, { settingsVersion: 14 }, { settingsVersion: 14, externalImages: "true" },
-    fixture(), v520, { ...v520, previousSettings: v51 }, { ...v520, legacyLayout: v51 },
-    { ...v520, upgradeSnapshot: { settingsVersion: 13, externalImages: true } },
-    { ...v520, upgradeSnapshot: { settingsVersion: 14 } }, { ...v520, upgradeSnapshot: fixture() },
-    { ...v520, upgradeSnapshot: fixture(), priorUpgradeSnapshot: v51 },
-    { ...v520, upgradeSnapshot: v51, presentationExternalImages: false },
-    ...[null,0,"false"].map(v=>({ ...v520, upgradeSnapshot: { ...v51, presentationExternalImages: v } })),
-    { ...v520, upgradeSnapshot: v51, externalImages: false },
-    { ...v520, upgradeSnapshot: v51, externalImages: undefined }]) {
-    const s = migrate(input);
-    assert.equal(allowed(s), false, JSON.stringify(input));
-    assert.equal(allowed(restart(s)), false);
+  for (const base of [v51, v520, {}, { ...v520, upgradeSnapshot:v51 }, { ...v520, previousSettings:v51 },
+    { ...v520, legacyLayout:v51 }, { ...v520, olderUpgradeSnapshots:[v51] }]) {
+    for (const key of ["externalImages","presentationExternalImages"]) {
+      const s=migrate({...base,[key]:false});
+      assert.equal(allowed(s),false,key);
+      assert.equal(allowed(restart(s)),false,key);
+      assert.equal(allowed(restart(swapSnapshot(s))),false,key);
+    }
   }
 });
 
 test("restoring preferences, layouts or snapshots cannot grant Presentation permission", () => {
   const permitted = migrate(v51);
-  const fresh = migrate({ ...v520, previousSettings: permitted, legacyLayout: permitted, upgradeSnapshot: permitted });
+  const fresh = migrate({ ...v520, presentationExternalImages:false, previousSettings: permitted, legacyLayout: permitted, upgradeSnapshot: permitted });
   const states = [migrate(fresh, true), swapSnapshot(fresh)];
   api.swapLayout(fresh);
   api.swapLayout(fresh);
@@ -162,10 +158,10 @@ test("restoring preferences, layouts or snapshots cannot grant Presentation perm
 });
 
 test("a 5.1 rollback that re-saves unknown 5.2.1 fields preserves the offline choice", () => {
-  const rolledBack = { ...migrate(null), settingsVersion: 14 };
+  const rolledBack = { ...migrate(null), settingsVersion: 14, presentationExternalImages:false };
   assert.equal(rolledBack.externalImages, true);
   assert.equal(allowed(restart(rolledBack)), false);
-  assert.equal(allowed(restart({ ...v520, upgradeSnapshot: rolledBack })), false);
+  assert.equal(allowed(restart({ ...v520, presentationExternalImages:false, upgradeSnapshot: rolledBack })), false);
 });
 
 test("the real parser requests approved images and posters only, including inside callouts", async t => {
@@ -182,11 +178,11 @@ test("the real parser requests approved images and posters only, including insid
     "![](https://img.example/a)", "![](https://user:password@private.example/a)",
     "![](http://127.0.0.1/local)", "[Clip](https://youtu.be/aqz-KE-bpKQ)",
   ].join("\n\n");
-  for (const settings of [migrate(null), migrate(v520), migrate(fixture()), { ...migrate(v51), semanticSelection: "rules" }]) {
+  for (const settings of [migrate({externalImages:false}), migrate({...v520,presentationExternalImages:false}), migrate(fixture()), { ...migrate(v51), semanticSelection: "rules" }]) {
     await api.parseNote(note, vault, settings);
     assert.equal(calls.length, 0);
   }
-  await api.parseNote(note, vault, migrate({ ...v520, upgradeSnapshot: v51 }));
+  await api.parseNote(note, vault, migrate(null));
   assert.deepEqual(calls.sort(), ["callout.example", "i.ytimg.com", "img.example"]);
 });
 
@@ -231,8 +227,8 @@ for (const lang of ["ko-KR", "en-US"]) {
   test(lang + " presents one version selector and the effective media policy, including undo", async () => {
     const kr = lang === "ko-KR";
     const ui = panel(lang, migrate({ ...fixture(), externalImages: true }));
-    const labels = kr ? ["발표 · 5.2", "문서 · 5.1", "블록 · 5.0"] :
-      ["Presentation · 5.2", "Document · 5.1", "Blocks · 5.0"];
+    const labels = kr ? ["발표 · 6.0", "문서 · 5.1", "블록 · 5.0"] :
+      ["Presentation · 6.0", "Document · 5.1", "Blocks · 5.0"];
     assert.deepEqual(Object.values(ui.composition().options), labels);
     assert.equal(ui.composition().value, "combined");
     assert.equal(ui.media().value, true);
@@ -257,7 +253,9 @@ for (const lang of ["ko-KR", "en-US"]) {
   test(lang + " permits opt-in and revocation from Presentation after a restart", async () => {
     for (const input of [null, v520, { ...v520, externalImages: false, upgradeSnapshot: v51 }]) {
       const ui = panel(lang, migrate(input));
-      assert.equal(ui.media().value, false);
+      assert.equal(ui.media().value, input?.externalImages !== false);
+      await ui.media().change(false);
+      assert.equal(allowed(restart(ui.plugin.settings)),false);
       await ui.media().change(true);
       assert.equal(allowed(ui.plugin.settings), true);
       const reopened = panel(lang, restart(ui.plugin.settings));
@@ -289,7 +287,7 @@ test("only actual historical choices appear alongside the three releases", async
   }
 });
 
-test("the toggle and parser agree across layouts without turning a legacy default into consent", async () => {
+test("the toggle and parser agree across layouts including explicit denial after changing modes", async () => {
   const ui = panel("en", migrate({ ...v520, upgradeSnapshot: { settingsVersion: 13, semanticSelection: "rules" } }));
   const check = async (mode, expected) => {
     await ui.composition().change(mode);
@@ -301,7 +299,9 @@ test("the toggle and parser agree across layouts without turning a legacy defaul
   };
   await check("baseline", true);
   await check("blocks", true);
-  await check("combined", false);
+  await check("combined", true);
+  await ui.media().change(false);
+  await check("combined",false);
   await ui.media().change(true);
   await check("rules", false);
   await check("combined", true);

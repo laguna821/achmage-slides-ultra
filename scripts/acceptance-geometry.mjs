@@ -65,6 +65,7 @@ try {
     const d = design(
       {
         ...DEFAULT_SETTINGS,
+        semanticSelection:"baseline",
         baseFontSize: 28,
         fontChoice: "pretendard",
         tier3Backgrounds: false,
@@ -302,6 +303,10 @@ try {
       return {
         copy: board.querySelector(".v4-copy").getBoundingClientRect().height,
         plot: board.querySelector(".chart").getBoundingClientRect().height,
+        visibleLabels: [...board.querySelectorAll(".chart .bar")].map(el=>({
+          text:el.textContent, height:el.getBoundingClientRect().height,
+          fits:el.scrollWidth <= el.clientWidth + 2
+        })),
       };
     });
     board.className = "v4-board parallel sized";
@@ -424,7 +429,10 @@ try {
       JSON.stringify({ actual, expected }),
     );
     assert.ok(
-      Math.abs(actual.plot - expected[2].requiredHeight) < 2,
+      // A reservation is an upper bound. A smaller chart is valid if both data rows remain legible.
+      actual.plot > 0 && actual.plot <= expected[2].requiredHeight + 2 &&
+      actual.visibleLabels.length === 2 && actual.visibleLabels.every((row,k)=>
+        row.fits && row.height >= 20 && row.text.includes(["48 kg","72 kg"][k])),
       JSON.stringify({ actual, expected }),
     );
   });

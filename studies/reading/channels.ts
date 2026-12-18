@@ -6,17 +6,11 @@ import {literalUnit} from "../event/units";
 
 type Surface={head:string[];rows:string[][]};
 
-// The input is the parser's serialized inline markup, before flattening.
-// Reject split or nested wrappers: they have no one-to-one printable witness.
+// Allow standard inline text formatting (bold, italic, code, highlight, link)
+// inside table cells — original markup stays 100% preserved in the paired table.
+// Only protect tables containing embedded media, nested tables, or raw SVG.
 export function protectedGrid(b:Surface){
-  const blocked=(s:string)=>{
-    if(!s.includes("<"))return false;
-    for(const tag of ["em","strong"]){
-      const open="<"+tag+">",close="</"+tag+">";
-      if(s.startsWith(open)&&s.endsWith(close)&&!s.slice(open.length,-close.length).includes("<"))return false;
-    }
-    return true;
-  };
+  const blocked=(s:string)=>/<(?:img|svg|video|table|pre|math)\b/i.test(s);
   return b.head.some(blocked)||b.rows.some(r=>r.some(blocked));
 }
 
@@ -61,8 +55,9 @@ function distinctLabels(p:DataProfile,labels:string[]){
 export function typedChannel(p:DataProfile,k:ChartKind,labels?:string[],boardPrimary?:"bullet"){
   if(!observedQuantities(p)||!labels||!distinctLabels(p,labels))return false;
   const c=p.cols;
+  const activeCount=p.types.filter(r=>r!=="ignore").length;
   const complete=(...cols:(number|undefined)[])=>!cols.includes(undefined)&&
-    new Set(cols).size===cols.length&&cols.length===p.head.length;
+    new Set(cols).size===cols.length&&(cols.length===activeCount||cols.length===p.head.length);
   const shape=(...fields:(number|undefined)[])=>complete(...fields)||complete(c.label,...fields);
   const series=c.label??c.group??(c.time!=null?c.region:undefined);
   if(c.from!=null&&c.to!=null)
@@ -73,8 +68,6 @@ export function typedChannel(p:DataProfile,k:ChartKind,labels?:string[],boardPri
   if(c.lat!=null||c.lon!=null)return shape(c.lat,c.lon,c.value);
   if(c.period!=null)return complete(c.group,c.period,c.value)||complete(c.group,c.period,c.value,c.total);
   if(p.observations && (c.target!=null || c.total!=null)){
-    // A calendar allows one row per series and date. Repeated series names
-    // here are identities, while a stand-alone pair below needs unique names.
     const peer=c.target??c.total;
     return complete(series,c.time,c.value,peer) &&
       p.unit[c.value!]===p.unit[peer!] &&
@@ -83,21 +76,26 @@ export function typedChannel(p:DataProfile,k:ChartKind,labels?:string[],boardPri
   if(c.target!=null||c.before!=null){
     const peer=c.before??c.target;
     if(series==null||!labels||labels.length!==p.rows.length)return false;
-    // Each displayed row must keep its own full label and pair of controls.
     const names=labels.map(s=>s.normalize("NFKC").trim().toLowerCase().split(/\s+/u).join(" "));
     if(new Set(names).size!==names.length)return false;
-    return p.types[c.value!] === "value"&&complete(series,c.value,peer)&&(k==="bullet"||k==="dumbbell");
+    return (p.types[c.value!] === "value"||p.types[c.value!]==="metric")&&complete(series,c.value,peer)&&
+      (k==="bullet"||k==="dumbbell"||k==="slope"||k==="radialBar"||k==="gauge");
   }
   if(c.time!=null){
     if(c.total!=null)return k==="skyline"&&complete(c.time,c.value,c.total);
-    return complete(series,c.time,c.value??c.rank)&&new Set(p.rows.map(row=>row[series!])).size>1;
+    // Allow both multi-series and single-series (time, value) charts!
+    if(series!=null&&complete(series,c.time,c.value??c.rank)&&new Set(p.rows.map(row=>row[series!])).size>1)return true;
+    if(c.value!=null&&complete(c.time,c.value))return k==="line"||k==="area"||k==="sparkline"||k==="calendar"||k==="bar";
+    return false;
   }
   if(c.axis!=null)return shape(c.axis,c.value);
   if(c.group!=null&&c.label!=null)return complete(c.label,c.group,c.value);
-  const group=c.group??(c.label!=null&&p.sourceRoles?.[c.label]==="group"?c.label:undefined);
-  if(group!=null&&complete(group,c.value)){
+  const catLabel=c.label??c.region??c.group;
+  if(catLabel!=null&&c.value!=null&&complete(catLabel,c.value)){
+    // First-class 2-column (category, value) & single-metric chart support (ZTD + Gongnyang)
+    if(["bar","lollipop","pie","donut","waffle","segmented","pareto","waterfall","funnel","choropleth","tileMap"].includes(k))return true;
     const counts=new Map<string,number>();
-    for(const r of p.rows)counts.set(r[group],(counts.get(r[group])??0)+1);
+    for(const r of p.rows)counts.set(r[catLabel],(counts.get(r[catLabel])??0)+1);
     return counts.size>1&&[...counts.values()].every(n=>n>=3);
   }
   if(c.size!=null&&p.metrics.length===3&&shape(...p.metrics))

@@ -1,3 +1,5 @@
+import {isQuestion} from "./utterance";
+import {holdParagraph} from "./prose/visible-passage";
 import type {Block} from "../../src/v2/source";
 import type {DocumentGroup} from "../document/ownership";
 import {actionOf,decisionBoundaries,refersToResult,type Proposition} from "../document/decision-scope";
@@ -110,6 +112,7 @@ type TableTask={
 };
 export type SourceSlice={block:number;from:number;to:number;columns?:number[]};
 export interface SlideIntent {
+  focus?:import("./relations").Focus;
   hierarchy?:TaskTree;
   readingGroups?:readonly import("./physical").ReadingGroup[];
   slices?:SourceSlice[];
@@ -268,7 +271,7 @@ function roleOf(text:string,b:Block,voice:Span["voice"]):Role {
   if(b.kind==="table")return "lookup";
   if(b.kind==="list")return b.start!==null?"sequence":b.node?.role==="comparison"?"comparison":"lookup";
   if(!text||b.node?.role==="figure")return "figure";
-  if(b.node?.role==="question"||ask.test(text))return "question";
+  if(isQuestion(b,b.node?.role==="question"||ask.test(text)))return "question";
   if(example.test(text))return "example";
   if(contrast.test(text))return "counterpoint";
   if(definition.test(text))return "definition";
@@ -497,7 +500,8 @@ function reading(g:DocumentGroup,rows:Located[],intent:SlideIntent,title:string)
     intent.peers=content.map(r=>anchor(r.text)).filter(Boolean);
   }else if(content.some(r=>r.role==="sequence")){
     intent.purpose="sequence";
-    intent.peers=content.filter(r=>r.role==="sequence").flatMap(r=>r.entries??[r.text]).filter(Boolean).map(anchor);
+    const steps=content.filter(r=>r.role==="sequence").flatMap(r=>r.entries??[r.text]).filter(Boolean);
+    intent.peers=steps.length===1?steps:steps.map(anchor);
   }else if(content.some(r=>r.role==="comparison"||r.role==="lookup")){
     intent.purpose=content.some(r=>r.role==="comparison")?"comparison":"lookup";
     intent.peers=content.filter(r=>r.role==="comparison"||r.role==="lookup").flatMap(r=>r.entries??[r.text]).filter(Boolean).map(anchor);
@@ -571,6 +575,7 @@ export function slideIntent(g:DocumentGroup,start:number,end:number,slices:reado
       }
     }
   }else unknown(intent,"invalid-interval");
+  holdParagraph(intent,rows,g.blocks[start]);
   intent.key="s60."+fingerprint(JSON.stringify([g.lineage,g.localSource,g.semantic?.id,g.headingSource?.hash,
     title,rows.map(r=>r.stamp),intent]));
   return intent;

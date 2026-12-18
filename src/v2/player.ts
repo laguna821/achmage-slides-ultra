@@ -1113,7 +1113,7 @@ function installPlayer(
     for (const a of fx.getAnimations({ subtree: true })) a.cancel();
   }
   function setMotion() {
-    doc.body.classList.toggle("active", moving());
+    doc.body.classList.toggle("active", canAnimate());
     doc.body.classList.toggle("reactive", canAnimate());
     (el("replay") as HTMLButtonElement).disabled =
       reading || reduce || prefersReduced;
@@ -1129,18 +1129,19 @@ function installPlayer(
   });
   setMotion();
   function pulse(e: PointerEvent) {
-    if (!moving() || reading || !(e.target as Element).closest?.(".sheet"))
+    if (!canAnimate() || reading || !(e.target as Element).closest?.(".sheet"))
       return;
     fx.style.transform =
       "translate3d(" + (e.clientX - 190) + "px," + (e.clientY - 190) + "px,0)";
-    fx.style.opacity = e.buttons ? ".47" : ".22";
+    const vivid = moving();
+    fx.style.opacity = e.buttons ? (vivid ? ".47" : ".32") : (vivid ? ".23" : ".14");
     window.clearTimeout(timer);
     timer = window.setTimeout(() => {
       fx.style.removeProperty("opacity");
-    }, 220);
+    }, 180);
     if (
       e.type === "pointerdown" &&
-      (e.target as Element).closest(".hero,.scene,.veil")
+      (e.target as Element).closest(".hero,.scene,.veil,.v4-poster")
     ) {
       for (let i = 0; i < 9; i++) {
         const ray = createNode(doc, "i");
@@ -1148,15 +1149,15 @@ function installPlayer(
         const a = ray.animate(
           [
             {
-              transform: "rotate(" + 40 * i + "deg) translateX(20px)",
-              opacity: 1,
+              transform: "rotate(" + 40 * i + "deg) translateX(18px)",
+              opacity: vivid ? 1 : 0.78,
             },
             {
-              transform: "rotate(" + 40 * i + "deg) translateX(155px)",
+              transform: "rotate(" + 40 * i + "deg) translateX(148px)",
               opacity: 0,
             },
           ],
-          { duration: 450, easing: "ease-out" },
+          { duration: 360, easing: "cubic-bezier(0,0,.2,1)" },
         );
         a.onfinish = a.oncancel = () => ray.remove();
       }
@@ -1304,8 +1305,11 @@ export function player(
   const settings = [group, frame, energy, reduce, hideControls, live]
     .map((v) => JSON.stringify(v))
     .join(",");
+  const imgSrc = pages.some((p) => /<img\b[^>]*\bsrc="https?:\/\//i.test(p.html))
+    ? "data: https:"
+    : "data:";
   return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src https://www.youtube-nocookie.com; img-src data:; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src https://www.youtube-nocookie.com; img-src ${imgSrc}; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>${escape(pages[0]?.title || "Slides")}</title><style>${css}
 body{margin:0;background:#0c1220;color:#f4f7ff;display:grid;height:100dvh;grid-template-rows:minmax(0,1fr) auto;overflow:hidden;font:15px 'Pretendard Variable',sans-serif}
 #stage{position:relative;overflow:auto;outline:none}
@@ -1313,6 +1317,14 @@ body{margin:0;background:#0c1220;color:#f4f7ff;display:grid;height:100dvh;grid-t
 .entry-fx{position:absolute;inset:0;pointer-events:none;z-index:2;width:100%;height:100%}
 body[data-brand="bloom"] #fx{background:radial-gradient(circle,transparent 7%,#ffbf5770 20%,#ff579a59 34%,#a35bff2b 50%,transparent 69%)}
 body[data-brand="bloom"] #fx i{background:linear-gradient(90deg,#ffbf56,#ff3581)}
+body[data-brand="signature"] #fx{background:radial-gradient(circle,transparent 8%,#4ee2d452 22%,#1864a840 38%,transparent 68%)}
+body[data-brand="signature"] #fx i{background:linear-gradient(90deg,#4ee2d4,#8fcaff)}
+body[data-brand="hallym"] #fx{background:radial-gradient(circle,transparent 8%,#00b5ad52 22%,#0066b340 38%,transparent 68%)}
+body[data-brand="hallym"] #fx i{background:linear-gradient(90deg,#00b5ad,#7bc0ff)}
+body[data-brand="mono"] #fx{background:radial-gradient(circle,transparent 8%,#ffffff38 24%,#c9c6bd22 44%,transparent 68%)}
+body[data-brand="mono"] #fx i{background:linear-gradient(90deg,#ffffff,#a9a59d)}
+body[data-brand="oxide"] #fx{background:radial-gradient(circle,transparent 8%,#ff85644c 22%,#5ed4c62a 44%,transparent 68%)}
+body[data-brand="oxide"] #fx i{background:linear-gradient(90deg,#ff8564,#5ed4c6)}
 @media print{.entry-fx,#fx{display:none!important}}
 @media(prefers-reduced-motion:reduce){.entry-fx,#fx{display:none!important}}
 .slide>.sheet{transform-origin:0 0;transform:scale(var(--scale))}
@@ -1332,9 +1344,9 @@ button:disabled{opacity:.45}button:hover:not(:disabled){background:#3a4e70}
 #sections button:hover:before,#dock.open #sections button[aria-current=true]:before,#dock:has(:focus-visible) #sections button[aria-current=true]:before{height:8px}
 #jump-hint{display:none;position:absolute;bottom:80px;max-width:min(80%,520px);padding:7px 12px;border-radius:12px;color:#fff;background:#0e182bef;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
 #dock:is(.open,:has(:focus-visible)) #jump-hint:not(:empty){display:block}
-#tray{position:absolute;bottom:19px;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:5px;max-width:calc(100% - 28px);padding:6px;background:#0e182bf5;box-shadow:0 8px 25px #00142f42;border-radius:20px;border:1px solid #97b5e144;opacity:0;transform:translateY(12px);pointer-events:none;transition:transform .19s ease-out}
+#tray{position:absolute;bottom:19px;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px;max-width:calc(100% - 28px);padding:6px;background:#0e182bf5;box-shadow:0 8px 25px #00142f42;border-radius:24px;border:1px solid #97b5e144;opacity:0;transform:translateY(12px);pointer-events:none;transition:transform .19s ease-out}
 #dock:is(.open,.pinned,:has(:focus-visible)) #tray{opacity:1;transform:translateY(0);pointer-events:auto}
-#tray button{font-size:14px;padding:9px 12px;background:transparent}
+#tray button{font-size:14px;min-height:40px;min-width:40px;padding:8px 14px;border-radius:18px;background:transparent}
 #tray button:hover,#tray button[aria-pressed=true]{background:#324562}
 #tray #pin{color:#8ef3e4;border-left:1px solid #94c6ec40}
 #count{min-width:68px;text-align:center;font-variant-numeric:tabular-nums}
@@ -1345,8 +1357,8 @@ dialog{width:min(620px,85vw);max-height:76vh;color:inherit;background:#141e32;bo
 #picture .diagram{cursor:default;height:100%}
 #picture img.asu-media{display:block;width:100%;height:100%;object-fit:contain;max-width:none;max-height:none}
 #picture{position:relative;isolation:isolate}.sheet .linked{outline:3px solid var(--accent);outline-offset:-3px}
-.active button:active{transform:scale(.94)}
-#fx{position:fixed;top:0;left:0;width:380px;height:380px;border-radius:50%;background:radial-gradient(circle,transparent 8%,#32d4ff62 20%,#995dff55 32%,#ff638a30 46%,transparent 68%);pointer-events:none;opacity:0;transition:opacity .36s;z-index:10}
+.active button:active{transform:scale(.97)}
+#fx{position:fixed;top:0;left:0;width:380px;height:380px;border-radius:50%;background:radial-gradient(circle,transparent 8%,#32d4ff62 20%,#995dff55 32%,#ff638a30 46%,transparent 68%);pointer-events:none;opacity:0;transition:opacity 210ms ease-out;z-index:10}
 #fx i{position:absolute;top:50%;left:50%;height:5px;width:28px;background:linear-gradient(90deg,#64eeff,#d83cff);border-radius:8px}
 #editbox select,#editbox textarea{font:inherit;border:1px solid #60758f;background:#0d1426;color:#f4f7ff;padding:10px;border-radius:10px}
 #editbox label,#editbox select,#labels input,#source{margin:6px 0;max-width:100%;box-sizing:border-box}
@@ -1354,8 +1366,9 @@ dialog{width:min(620px,85vw);max-height:76vh;color:inherit;background:#141e32;bo
 #labels input,#which,#source{width:100%}#source{font-family:monospace}#apply{background:#075fd5}#error{color:#ffb6b6}
 body[data-brand]{--rail:#152636;--ui:#f1f6ff;--hot:#344861;--sweep:linear-gradient(90deg,var(--ui),var(--ui))}
 body[data-brand="mono"]{--ui:#fff;--rail:#191917;--hot:#45443e}
-body[data-brand="mono"] :is(#tray,#tray button,dialog,#results button,#query){border-radius:6px}
+body[data-brand="mono"] :is(#tray,#tray button,dialog,#results button,#query){border-radius:0}
 body[data-brand="oxide"]{--ui:#ffa181;--rail:#192c31;--hot:#55403b}
+body[data-brand="oxide"] :is(#tray,#tray button,dialog,#results button,#query){border-radius:4px}
 body[data-brand="oxide"] #tray{border-bottom:2px solid var(--ui)}
 body[data-brand="signature"]{--ui:#64e3d7;--rail:#112640;--hot:#21415b}
 body[data-brand="hallym"]{--ui:#63e0da;--rail:#002755;--hot:#064682}
@@ -1374,10 +1387,10 @@ body[data-brand] #sections button[aria-current=true]:after{content:"";position:a
 body[data-brand] :is(#tray,#jump-hint,dialog){background-color:var(--rail)}
 body[data-brand] #tray #pin{color:var(--ui)}
 body[data-brand] :is(#tray,#results) button:is(:hover,:focus-visible,[aria-pressed=true]){background-color:var(--hot)}
-body[data-brand="hallym"] :is(#tray,#tray button,dialog,#results button,#query){border-radius:5px}
+body[data-brand="hallym"] :is(#tray,#tray button,dialog,#results button,#query){border-radius:2px}
 body[data-brand="hallym"] #tray{border-bottom:2px solid var(--ui)}
-body:is([data-brand="bloom"],[data-brand="spectrum"]) :is(#tray,dialog){border-radius:30px}
-body.active #tray button:is(:hover,:focus-visible),body.active #results button:is(:hover,:focus-visible){border-radius:13px 23px 9px 20px;box-shadow:inset 0 -3px var(--ui),0 2px 18px color-mix(in srgb,var(--ui) 32%,transparent)}
+body:is([data-brand="bloom"],[data-brand="spectrum"]) :is(#tray,dialog){border-radius:28px}
+body.active #tray button:is(:hover,:focus-visible),body.active #results button:is(:hover,:focus-visible){border-radius:18px;box-shadow:inset 0 -3px var(--ui),0 2px 18px color-mix(in srgb,var(--ui) 32%,transparent)}
 body.active #tray button,body.active #results button{transition:box-shadow .19s,border-radius .23s,background-color .16s}
 body.active #sections button[aria-current=true]:before{background:var(--sweep) left/var(--done,100%) 100% no-repeat,var(--track)}
 body.active .bar:is(:hover,.linked) i{background:var(--sweep)}

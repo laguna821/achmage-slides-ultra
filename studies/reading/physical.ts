@@ -9,6 +9,7 @@ import {visibleName} from "./visible-name";
 
 export type ReadingGroup=SourceDuty & {words:string[];sharedClosing?:boolean;branches?:number[];conditions?:number[]};
 export type Sheet={
+  optics?:readonly import("./surface").Optics[];
   foot?:string;
   verdict:NonNullable<Edge["verdict"]>&{first?:number;end?:number;slices?:readonly SourceSlice[]};
 };
@@ -45,6 +46,32 @@ export function readingGroups(g:DocumentGroup,scope:ReturnType<typeof editorialS
     start=end;
   }
   return groups;
+}
+
+// A split sequence needs its entire sentence in contiguous, visible,
+// physically ordered runs, including the last step.
+// Never extend lookup, numbers, qualifiers or ownership across tracks.
+export function sequenceInk(anchor:string,items:readonly VisibleText[]){
+  const clean=(s:string)=>visibleName(s).replace(/\s+/gu,"");
+  const key=clean(anchor);
+  if(key.length<10||!/[\p{L}]/u.test(key))return false;
+  for(let i=0;i<items.length;i++){
+    let text="";
+    for(let j=i;j<Math.min(items.length,i+16);j++){
+      const item=items[j],b=item.box;
+      if(item.kind!=="text"||item.cropped||(item.contrast??21)<1.5||b.w<=0||b.h<=0)break;
+      if(j>i){
+        const prev=items[j-1],a=prev.box;
+        const below=b.y>=a.y+a.h-2;
+        const right=b.x>=a.x+a.w-2&&Math.max(a.y,b.y)<Math.min(a.y+a.h,b.y+b.h);
+        if(!below&&!right&&!(item.flow!==undefined&&item.flow===prev.flow&&b.y>=a.y-2&&b.x>=a.x))break;
+      }
+      text+=clean(item.text);
+      if(j>i&&text===key)return true;
+      if(!key.startsWith(text)||text.length===key.length)break;
+    }
+  }
+  return false;
 }
 
 // Full rendered text runs in document order. IDs, styling classes and
@@ -139,10 +166,25 @@ export function replayComponents(path:readonly Edge[],gaps:ReadonlySet<number>|u
   return windows;
 }
 
+export type FocusDelta={state:"preserved"|"dependent"|"reversed"|"unmatched";block:number;from:number;to:number};
+export function compareFocus(reference:readonly Pick<Sheet,"optics">[],candidate:readonly Pick<Sheet,"optics">[],
+    tied:(k:number)=>boolean=()=>false):FocusDelta[]{
+  const now=candidate.flatMap(p=>p.optics??[]);
+  return reference.flatMap(p=>(p.optics??[]).filter(x=>x.prominent).map(a=>{
+    const {block,from,to}=a;
+    const found=now.filter(b=>b.block===block&&b.from===from&&b.to===to);
+    const b=found[0];
+    const state=found.length!==1?"unmatched":b.prominent&&
+      (b.size/b.rest>=Math.min(1.1,a.size/a.rest)-.02||b.weight-b.restWeight>=100)?"preserved":
+      tied(block)?"dependent":"reversed";
+    return {block,from,to,state} as FocusDelta;
+  }));
+}
+
 export function agrees(planned:readonly Sheet[],actual:readonly Sheet[]){
   return planned.length===actual.length&&planned.every(({foot,verdict:v},i)=>{
     const a=actual[i];
-    return a.foot===foot&&a.verdict.first===v.first&&a.verdict.end===v.end&&
+    return JSON.stringify(a.optics??[])===JSON.stringify(planned[i].optics??[])&&a.foot===foot&&a.verdict.first===v.first&&a.verdict.end===v.end&&
       a.verdict.status===v.status&&JSON.stringify(a.verdict.slices)===JSON.stringify(v.slices)&&
       (v.satisfied??[]).every(id=>a.verdict.satisfied?.includes(id));
   });

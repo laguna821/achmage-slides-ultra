@@ -187,7 +187,7 @@ try {
     const options = { host: document, title: "Garden", captureVideoArtifact: true };
     const counts = [];
     for (const [index, key] of scenes.entries()) {
-      const settings = { ...plugin.settings, defaultTheme: key, tier3WashMode:"light", cacheLayouts: false };
+      const settings = { ...plugin.settings, semanticSelection: "baseline", defaultTheme: key, tier3WashMode:"light", cacheLayouts: false };
       plugin.renderer.updateSettings(settings);
       document.body.innerHTML = '<div class="achmage-settings-tab"><button class="asu-preset" data-theme="' + key +
         '"><div class="asu-plate"></div></button></div>';

@@ -1,3 +1,5 @@
+import {focusDebt,references} from "./surface";
+import {adjacentChoice} from "./prose/rhythm";
 import {physicalEvidence} from "./physical";
 import type {Edge} from "../document/planner";
 
@@ -12,39 +14,74 @@ export function track(widths:number[]){
 
 function bands(cells:DOMRect[]){
   const ys=[...new Set(cells.flatMap(r=>[r.top,r.bottom]))].sort((a,b)=>a-b);
-  const rows:string[]=[];
+  const rows:DOMRect[][]=[];
   for(let i=1;i<ys.length;i++){
     if(ys[i]-ys[i-1]<3)continue;
     const mid=(ys[i]+ys[i-1])/2;
     const row=cells.filter(r=>r.top<mid&&mid<r.bottom).sort((a,b)=>a.left-b.left);
-    if(!row.length)continue;
-    const mean=row.reduce((n,b)=>n+b.width,0)/row.length;
-    const signature=row.map(r=>r.width<mean*.75?"s":r.width>mean*1.25?"l":"m").join("");
-    if(rows.at(-1)!==signature)rows.push(signature);
+    // Centred columns can begin at different heights. A partial view
+    // of one row is not another row.
+    const previous=rows.at(-1);
+    if(!row.length||previous&&row.every(r=>previous.includes(r)))continue;
+    if(previous?.every(r=>row.includes(r)))rows.pop();
+    rows.push(row);
   }
-  return rows.join("/");
+  return rows.map((row,i)=>{
+    const mean=row.reduce((n,b)=>n+b.width,0)/row.length;
+    const pair=track(row.map(r=>r.width));
+    const widths=pair==="left"?"ls":pair==="right"?"sl":
+      row.map(r=>r.width<mean*.75?"s":r.width>mean*1.25?"l":"m").join("");
+    return row.map((r,j)=>rows[i-1]?.includes(r)?widths[j].toUpperCase():widths[j]).join("");
+  }).join("/");
 }
-export function footprint(area:HTMLElement,semantic=false){
-  const roots=area.querySelectorAll<HTMLElement>(".s51,.doc-pair,.s52-witness,.doc-board,.v4-source,.v4-board,.prose");
+type Reading={purpose:NonNullable<Edge["intent"]>["purpose"];status:string;slices?:readonly unknown[]};
+function readingTrack(f:string,reading?:Reading){
+  if(!reading?.purpose||!f||f.includes("|")||f.startsWith("columns:"))return f;
+  const role=reading.status==="protected"||reading.slices?.length?"fixed":reading.purpose;
+  return role+"|"+f;
+}
+function siblings(root:HTMLElement){
+  if(root.matches?.(".asu-relation")){
+    const parts=root.querySelectorAll<HTMLElement>("[data-prose-part]");
+    if(parts.length>1)return Array.from(parts);
+  }
+  if(root.matches?.(".asu-series"))return Array.from(root.querySelectorAll<HTMLElement>(":scope > div:first-child > section,:scope > .asu-focus"));
+  if(root.matches?.(".s51")&&root.children.length===1&&root.children[0].matches?.(".s51-card"))root=root.children[0] as HTMLElement;
+  if(root.matches?.(".asu-passage,.asu-linked-list")){
+    while(root.children.length===1&&root.children[0].children?.length)root=root.children[0] as HTMLElement;
+    // Inline emphasis inside a paragraph is not a second column.
+    if(root.matches?.("p,strong,em,mark")&&root.ownerDocument.defaultView?.getComputedStyle(root).display!=="grid")return [];
+  }
+  return Array.from(root.children);
+}
+export function footprint(area:HTMLElement,semantic=false,reading?:Reading){
+  const boards=".s51,.doc-pair,.s52-witness,.doc-board,.v4-source,.v4-board,.prose";
+  const roots=area.querySelectorAll<HTMLElement>(semantic?
+    ".asu-passage,.asu-passages,.asu-relation,.asu-linked-list,.asu-measure,.asu-series,article.asu-editorial,.schema-map,"+boards:boards);
   for(const root of Array.from(roots)){
-    const cells=Array.from(root.children).map(x=>x.getBoundingClientRect()).filter(b=>b.width>1&&b.height>1);
+    const cells=(semantic?siblings(root):Array.from(root.children)).map(x=>x.getBoundingClientRect()).filter(b=>b.width>1&&b.height>1);
     if(semantic&&cells.length>1){
       const pattern=bands(cells);
-      if(pattern)return "bands:"+pattern;
+      if(pattern){
+        const view=root.matches?.(".asu-measure")?"comparison":root.dataset?.proseView;
+        const role:Reading|undefined=reading?.purpose==="context"&&(view==="sequence"||view==="contrast"||view==="comparison")?
+          {...reading,purpose:view}:reading;
+        return readingTrack("bands:"+pattern,role);
+      }
     }
     const widths=cells.flatMap(a=>{
       const peers=cells.filter(b=>Math.min(a.bottom,b.bottom)>Math.max(a.top,b.top)+1);
       if(peers.length<2||peers.some((b,j)=>j&&peers[j-1].right>b.left+1))return [];
       return [peers.map(b=>b.width)];
     });
-    if(widths.length)return track(widths[0]);
+    if(widths.length)return readingTrack(track(widths[0]),reading);
   }
-  return "stream";
+  return readingTrack("stream",reading);
 }
 
 // An index, repeated register or continuation of the same table needs
 // alignment. The transition is a bounded soft cost and never licenses a mark.
-export function matchCost(prior:string[],current:string,aligned:boolean){
+export function matchCost(prior:readonly string[],current:string,aligned:boolean){
  const last=prior.at(-1);
  if(!aligned||!current.startsWith("columns:")||!last?.startsWith("columns:"))return 0;
  try{
@@ -56,6 +93,19 @@ export function matchCost(prior:string[],current:string,aligned:boolean){
    return Math.min(36,Math.round(Math.max(0,shift-5)/4));
  }catch{return 0}
 }
+const continuous=new Set(["sequence","comparison","contrast","trend","lookup"]);
+export function rhythmCost(prior:readonly string[],current:string){
+  const last=prior.at(-1);
+  if(!last||!current)return 0;
+  if(current.startsWith("columns:")||last.startsWith("columns:"))return matchCost(prior,current,true);
+  const [from,before]=last.includes("|")?last.split("|"):["",last];
+  const [to,now]=current.includes("|")?current.split("|"):["",current];
+  if(from==="fixed"||to==="fixed")return 0;
+  if(from===to&&continuous.has(to))return Number(before!==now);
+  const newRole=from&&to&&from!==to;
+  const grid=/^bands:.*[sml]{2}|^(?:pair|left|right|matrix)$/.test(now);
+  return Number(before===now&&(newRole||grid));
+}
 type Profile=Edge & {foot?:string;aligned?:boolean;focusLoss?:number};
 export type SourceDuty={id:string;start:number;end:number;required:readonly number[]};
 export type RouteSummary={pages:number;exact:boolean;states:number;transitions:number;split:number;unresolved:number};
@@ -65,17 +115,18 @@ export type RoutePolicy={
   documentRhythm?:boolean; measuredOnly?:boolean; compact?:boolean; requireReceipt?:boolean; summary?:(result:RouteSummary)=>void;
 };
 type Path<T>={
-  cost:number;retained:number;focusLoss:number;broken:number;unresolved:number;uncertainCuts:number;pages:number;risk:number;last:string[];
+  cost:number;rhythm:number;retained:number;focusLoss:number;broken:number;unresolved:number;uncertainCuts:number;pages:number;risk:number;last:string[];
   split:string[];doubt:string[];anonymous:boolean;pending:boolean;deferred:number;generic:boolean;genericRisk:number;
   from?:Path<T>;edge?:T;
 };
 const cmp=(a:string,b:string)=>a===b?0:a<b?-1:1;
-function order<T>(a:Path<T>,b:Path<T>,compact?:boolean){
+function order<T>(a:Path<T>,b:Path<T>,policy:RoutePolicy){
   return b.retained-a.retained||a.broken-b.broken||a.unresolved-b.unresolved||a.deferred-b.deferred||
     a.risk-b.risk||a.focusLoss-b.focusLoss||
     // Protect uncertain runs locally. A distant unresolved page must not
     // turn off the price of readability for every subsequent decision.
-    (compact!==false?a.uncertainCuts-b.uncertainCuts:0)||a.cost-b.cost||(compact?a.pages-b.pages:0);
+    (policy.compact!==false?a.uncertainCuts-b.uncertainCuts:0)||a.cost-b.cost||
+    (policy.measuredOnly?a.rhythm-b.rhythm:policy.compact?a.pages-b.pages:0);
 }
 
 // An obligation is specified by source occurrences. A projection can contain
@@ -104,9 +155,9 @@ function indexDuties(n:number,policy:RoutePolicy){
 }
 export function readPath<T extends Profile>(lines:T[][],prior:string[],start=0,policy:RoutePolicy={}){
  const {gaps,byId,nextFence}=indexDuties(lines.length,policy);
- const compact=policy.compact;
+ const standalone=references(lines);
  const paths=Array.from({length:lines.length+1},()=>new Map<string,Path<T>>());
- paths[start].set("",{cost:0,retained:0,focusLoss:0,broken:0,unresolved:0,uncertainCuts:0,pages:0,risk:0,last:prior.slice(-2),
+ paths[start].set("",{cost:0,rhythm:0,retained:0,focusLoss:0,broken:0,unresolved:0,uncertainCuts:0,pages:0,risk:0,last:prior.slice(-2),
    split:[],doubt:[],anonymous:false,pending:false,deferred:0,generic:false,genericRisk:0});
  let states=1,transitions=0;
  for(let i=start;i<lines.length;i++){
@@ -122,6 +173,7 @@ export function readPath<T extends Profile>(lines:T[][],prior:string[],start=0,p
      if(ends.at(-1)!==e.end||ends.some((k,j)=>!Number.isInteger(k)||k<=i||j>0&&k<ends[j-1]))continue;
      const observed=e.sheets&&physicalEvidence(e.sheets,i,e.end,ends);
      if(e.sheets&&!observed)continue;
+     const lost=standalone.size?focusDebt(e,standalone,n=>!!gaps[n].length):0;
      const review=e.verdict;
      const uncertainty=review?.status==="unknown";
      const pending=uncertainty&&review.reasons?.[0]==="native-pending";
@@ -137,7 +189,7 @@ export function readPath<T extends Profile>(lines:T[][],prior:string[],start=0,p
             v.start>=i&&v.end<=e.end&&
             !(observed?observed.proved(id,v.start,v.end):ends.length===1&&review?.satisfied?.includes(id))))affected.push(id);
      }
-     const tracks=e.sheets?.map(s=>s.foot??"")??[e.foot??""];
+     const tracks=e.sheets?.map(s=>s.foot??"")??[readingTrack(e.foot??"",policy.measuredOnly?e.intent:undefined)];
      const partialIds=observed?[...byId].filter(([,v])=>[...observed.partial].some(k=>k>=v.start&&k<v.end)).map(([id])=>id):[];
      for(const p of paths[i].values()){
        transitions++;
@@ -151,16 +203,17 @@ export function readPath<T extends Profile>(lines:T[][],prior:string[],start=0,p
        const anonymous=(pending||generic)&&!affected.length&&(!continuing||p.anonymous);
        const replaceAnonymous=continuing&&p.anonymous&&!!affected.length;
        const history=policy.resume?.at===i?policy.resume.prior.slice(-2):p.last;
-       let last=history,shift=0;
+       if(!adjacentChoice(e,history,rhythmCost))continue;
+       let last=history,shift=0,rhythm=p.rhythm;
        if(!joined)for(const f of tracks){
          if(policy.documentRhythm){
            if(!e.aligned&&f&&last.at(-1)===f)shift+=last.at(-2)===f?35:24;
-         }else if(!policy.fences?.has(i)||last!==history){
-           shift+=matchCost(last,f,!!policy.measuredOnly);
-           if(policy.measuredOnly&&!e.aligned&&f==="stream"&&last.at(-1)===f&&
-              e.end-i>1&&ends.length===1&&e.shape.startsWith("native-"))shift+=last.at(-2)===f?24:12;
+         }else if(policy.measuredOnly&&review?.status!=="protected"&&!e.retained){
+           if(f.startsWith("columns:"))shift+=matchCost(last,f,true);
+           else if(!e.aligned)rhythm+=rhythmCost(last,f);
          }
-         last=[...last,f].slice(-2);
+         const fixed=policy.measuredOnly&&(e.retained||review?.status==="protected"||e.aligned);
+         last=[...last,fixed&&!f.startsWith("columns:")?"":f].slice(-2);
        }
        const split=new Set(p.split),doubt=new Set(p.doubt);
        if(p.edge&&!joined)for(const id of gaps[i])split.add(id);
@@ -174,29 +227,30 @@ export function readPath<T extends Profile>(lines:T[][],prior:string[],start=0,p
        // At the end of a run only unfinished dependencies affect a suffix.
        const open=(s:Set<string>)=>[...s].filter(id=>byId.get(id)!.end>e.end).sort();
        const candidate:Path<T>={
-         retained:p.retained+(e.retained??0),focusLoss:p.focusLoss+(e.focusLoss??0),
+         retained:p.retained+(e.retained??0),focusLoss:p.focusLoss+(e.focusLoss??0)+lost,
          from:p,last,edge:e,split:open(split),doubt:open(doubt),generic,pending,anonymous,
          genericRisk:generic?Math.max(mergeGeneric?p.genericRisk:0,review?.risk??0):0,
          broken:p.broken+opened+Number(!!e.breaksObligation&&!policy.keep),
          unresolved:p.unresolved+missing-Number(replaceAnonymous)+Number(uncertainty&&!affected.length&&!joined&&!mergeGeneric),
-         uncertainCuts:p.uncertainCuts+(uncertainty?ends.length-1:0)+
-           Number(!!p.edge&&!joined&&!policy.fences?.has(i)&&(uncertainty||p.edge.verdict?.status==="unknown")),
+         uncertainCuts:p.uncertainCuts+Number(!!p.edge&&!joined&&!(policy.measuredOnly&&mergeGeneric)&&!policy.fences?.has(i)&&
+           (uncertainty||p.edge.verdict?.status==="unknown")&&
+           !(p.generic&&review?.status==="pass"&&!gaps[i].length&&!policy.keep?.has(i)&&e.composition?.independent)),
          deferred:p.deferred+Number(pending&&!joined),
          pages:p.pages+ends.length-Number(joined),
          risk:p.risk+(pending?0:mergeGeneric?
            Math.max(0,(review?.risk??0)-p.genericRisk):review?.risk??0),
-         cost:p.cost+e.cost+shift
+         cost:p.cost+e.cost+shift,rhythm
        };
        const key=JSON.stringify([last,e.intent?.purpose,e.intent?.key,candidate.split,candidate.doubt,
          pending,anonymous,generic,uncertainty,candidate.genericRisk,e.continuation]);
        const dest=paths[e.end],current=dest.get(key);
-       if(!current||order(candidate,current,compact)<0)dest.set(key,candidate);
+       if(!current||order(candidate,current,policy)<0)dest.set(key,candidate);
      }
    }
    paths[i].clear();
  }
  const result:T[]=[];
- let head:Path<T>|undefined=[...paths.at(-1)!.values()].sort((a,b)=>order(a,b,compact))[0];
+ let head:Path<T>|undefined=[...paths.at(-1)!.values()].sort((a,b)=>order(a,b,policy))[0];
  if(head)policy.summary?.({pages:head.pages,exact:head.deferred===0,states,transitions,
    split:head.broken,unresolved:head.unresolved});
  while(head?.edge){result.push(head.edge);head=head.from}
