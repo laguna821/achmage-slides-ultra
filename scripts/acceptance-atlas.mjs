@@ -1,3 +1,4 @@
+import { installBrowserStyles } from "./browser-styles.mjs";
 import { build } from "esbuild";
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
@@ -79,7 +80,7 @@ await page.route(/^https?:/, (route) => {
   requests.push(route.request().url());
   return route.abort();
 });
-await page.addStyleTag({ content: readFileSync("styles.css", "utf8") });
+await installBrowserStyles(page);
 await page.addScriptTag({ content: bundle.outputFiles[0].text });
 import { cases, boards } from "./atlas-fixtures.mjs";
 import { createHash } from "node:crypto";

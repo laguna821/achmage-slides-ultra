@@ -168,6 +168,7 @@
 | R-161 | `antigravity-presentation-path-recovery` | 발표 조판과 상호작용이 회복된 경로 및 5.2.1에서의 재현 조건 | complete | 2026-12-18 | 2027-03-18 | [open](reports/R-161.md) |
 | R-162 | `antigravity-53-acceptance-contracts` | 5.3.0 모드별 동작과 기존 검증의 전제 | complete | 2026-12-18 | 2027-03-18 | [open](reports/R-162.md) |
 | R-163 | `community-checks-and-offline-budget-531` | 5.3.1 커뮤니티 검토 오류 수정과 오프라인 설치 파일 크기 관리 | complete | 2026-12-18 | 2027-03-18 | [open](reports/R-163.md) |
+| R-164 | `standalone-browser-font-registration` | 브라우저 조판 검사에서 설치 글꼴 복원 | complete | 2026-12-18 | 2027-03-18 | [open](reports/R-164.md) |
 <!-- research-register:end -->
 
 자동 생성 구간은 직접 수정하지 않는다. 보고서 frontmatter를 수정한 뒤 `npm run research:sync`를 실행한다.
