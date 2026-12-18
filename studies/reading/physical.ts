@@ -177,7 +177,7 @@ export function compareFocus(reference:readonly Pick<Sheet,"optics">[],candidate
     const state=found.length!==1?"unmatched":b.prominent&&
       (b.size/b.rest>=Math.min(1.1,a.size/a.rest)-.02||b.weight-b.restWeight>=100)?"preserved":
       tied(block)?"dependent":"reversed";
-    return {block,from,to,state} as FocusDelta;
+    return {block,from,to,state};
   }));
 }
 

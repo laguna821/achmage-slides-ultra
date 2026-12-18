@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { build } from "esbuild";
@@ -60,7 +60,8 @@ async function bundle(platform, desktop = false) {
   const result = await build({
     stdin: {
       resolveDir: process.cwd(),
-      contents: node ? 'export * from "./src/v4/language"; export { rankRole } from "./src/v4/roles";'
+      contents: node ? 'export * from "./src/v4/language"; export { rankRole } from "./src/v4/roles";' +
+        (desktop ? 'export { installLexicon, unpackDictionary } from "./src/assets/desktop";' : "")
         : 'import * as api from "./src/v4/language"; window.language = api;',
     },
     bundle: true, write: false, target: "es2022",
@@ -157,6 +158,13 @@ const desktop = await bundle("node", true);
 const packedFile = resolve(target, "language-desktop.cjs");
 writeFileSync(packedFile, desktop.text);
 const packed = createRequire(import.meta.url)(packedFile);
+// This isolated bundle has no Plugin.onload. Supply the very same installed
+// dictionary prefix, then compare the analyzer against the original gzip data.
+const css = readFileSync("styles.css", "utf8").replaceAll("\r\n", "\n");
+assert.equal(css, presentationStyles().css, "Mismatched desktop data");
+const prefix = /^\/\* ko-prefix (dict91:\d+:.+) \*\/$/m.exec(css);
+assert.ok(prefix, "Missing installed Korean dictionary prefix");
+packed.installLexicon(packed.unpackDictionary(prefix[1].replaceAll("* /", "*/")));
 assert.deepEqual(await packed.tagPassages([texts[1]]), [rows[1]]);
 assert.deepEqual(await packed.tagPassages(texts), rows);
 for (const row of rows) {

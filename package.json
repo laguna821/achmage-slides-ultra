@@ -1,6 +1,6 @@
 {
   "name": "achmage-slides-ultra",
-  "version": "5.3.0",
+  "version": "5.3.1",
   "description": "Offline, adaptive Markdown presentations for Obsidian.",
   "main": "main.js",
   "scripts": {
@@ -14,7 +14,7 @@
     "build": "node scripts/build-language.mjs --bundle && node esbuild.config.mjs production",
     "build:ship": "npm run build && node scripts/build-ship.mjs",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint \"src/**/*.ts\" --max-warnings 0",
+    "lint": "eslint \"src/**/*.ts\" \"studies/**/*.ts\" --max-warnings 0",
     "scorecard:preflight": "node scripts/scorecard-preflight.mjs",
     "qualification:video-codec": "node scripts/video-codec-qualification.mjs",
     "generate:tier3-bg": "node scripts/generate-tier3-backgrounds.mjs",

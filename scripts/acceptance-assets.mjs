@@ -22,25 +22,11 @@ const fonts = [...(read("src/assets/fonts.generated.ts") + read("src/v2/fonts.ts
 assert.equal(fonts.length, 3);
 const urls = [...fonts, ...[...scenes,"mono-dark","oxide-dark"].map((name) => "data:image/webp;base64," +
   readFileSync("src/assets/scenes/" + name + ".webp").toString("base64"))];
-const block = css.split("/* ASU visuals:begin */")[1].split("/* ASU visuals:end */")[0];
-assert.equal((block.match(/@font-face\{/g) ?? []).length, 3);
-assert.equal((block.match(/background-image:url\(/g) ?? []).length, 8);
-assert.equal((block.match(/data:/g) ?? []).length, 11);
-for (const url of urls) {
-  assert.ok(block.includes(url), "Missing source asset");
-  assert.ok(!js.includes(url), "Visual payload duplicated in main.js");
-}
-
-// Independently recover every shipped model. The source artifacts are the
-// original pinned gzip data and the raw signed role weights.
-const source = [...read("src/v4/languageData.ts").matchAll(/(?:wasm|ko|en): "([^"]+)"/g)]
-  .map(([, encoded]) => gunzipSync(Buffer.from(encoded, "base64")));
-source.push(Buffer.from(read("src/v4/roleData.ts").match(/ROLE_DATA="([^"]+)"/)[1], "base64"));
-const payloads = [...js.matchAll(/["']([a-zA-Z0-9+/=]{10000,})["']/g)].map(([, s]) => s);
+const block = css.replaceAll("\r\n", "\n").split("/* ASU visuals:begin */")[1].split("/* ASU visuals:end */")[0];
+const packed = [...block.matchAll(/^\/\* (font\/woff2|image\/webp|ko-prefix) dict91:(\d+):(.+) \*\/$/gm)];
+assert.equal(packed.length, 12);
 const digits = [...Array(94)].map((_, i) => String.fromCharCode(33+i)).filter(c => !['"', "'", "\\"].includes(c)).join("");
-const dictionaries = [...js.matchAll(/["']dict91:(\d+):([^"']+)["']/g)];
-assert.equal(dictionaries.length, 2);
-for (const [, length, encoded] of dictionaries) {
+function recover(length, encoded) {
   const binary = Buffer.alloc(Number(length));
   assert.equal(encoded.length, Math.ceil(8 * binary.length / 13) * 2);
   for (let j=0; j < encoded.length; j += 2) {
@@ -53,7 +39,50 @@ for (const [, length, encoded] of dictionaries) {
       else assert.equal(bits >> b & 1, 0);
     }
   }
-  payloads.push(binary.toString("base64"));
+  return binary;
+}
+const resources = packed.map(([, kind, size, data]) => ({
+  kind, bytes: recover(size, data.replaceAll("* /", "*/")),
+}));
+for (const [i, url] of urls.entries()) {
+  const resource = resources[i];
+  assert.equal("data:" + resource.kind + ";base64," + resource.bytes.toString("base64"), url);
+  assert.ok(!js.includes(url), "Visual payload duplicated in main.js");
+}
+assert.equal(resources[11].kind, "ko-prefix");
+for (const {bytes} of Object.values(installation)) assert.ok(bytes < 5_000_000, "Sync file budget exceeded");
+
+// Every binary table in the plugin must be a JSON literal from the corresponding
+// checked-in module or the lockfile-pinned KaTeX font metrics. Never run input.
+const tables = [...js.matchAll(/["']table91:(\d+):([^"']+)["']/g)];
+const catalog = [...read("src/v3/selectionIndex.ts").replaceAll("\r\n","\n")
+  .matchAll(/^export const (\w+): [^\n]+? = ([\s\S]*?);$/gm)].map(([, key, value]) => [key, JSON.parse(value)]);
+catalog.push(["maps", JSON.parse(read("src/v3/geodata.ts").split("export const maps=")[1].trim())]);
+catalog.push(["metrics", JSON.parse(read("node_modules/katex/dist/katex.mjs")
+  .split("var fontMetricsData = ")[1].split("\n};")[0] + "\n}")]);
+const verified = new Set();
+const syncTables = tables.map(([, length, encoded]) => {
+  const bytes = recover(length, encoded);
+  const raw = brotliDecompressSync(bytes);
+  const match = catalog.find(([, value]) => JSON.stringify(value) === raw.toString());
+  assert.ok(match, "Non-canonical offline table");
+  verified.add(match[0]);
+  return { encoded: bytes.toString("base64"), unpacked: raw.toString("base64") };
+});
+for (const name of ["rules", "recipes", "maps", "metrics"]) assert.ok(verified.has(name), name);
+
+// Independently recover every shipped model. The source artifacts are the
+// original pinned gzip data and the raw signed role weights.
+const source = [...read("src/v4/languageData.ts").matchAll(/(?:wasm|ko|en): "([^"]+)"/g)]
+  .map(([, encoded]) => gunzipSync(Buffer.from(encoded, "base64")));
+source.push(Buffer.from(read("src/v4/roleData.ts").match(/ROLE_DATA="([^"]+)"/)[1], "base64"));
+const payloads = [...js.matchAll(/["']([a-zA-Z0-9+/=]{10000,})["']/g)].map(([, s]) => s);
+const dictionaries = [...js.matchAll(/["']dict91:(\d+):([^"']+)["']/g)];
+assert.equal(dictionaries.length, 2);
+for (const [, length, encoded] of dictionaries) {
+  const part = recover(length, encoded);
+  const ko = Buffer.concat([resources[11].bytes, part]);
+  payloads.push((ko.equals(source[1]) ? ko : part).toString("base64"));
 }
 assert.equal(payloads.length, 4);
 assert.equal(source.length, 4);
@@ -109,7 +138,7 @@ try {
     assert.ok(payloads.includes(encoded));
     return brotliDecompressSync(Buffer.from(encoded, "base64")).toString("base64");
   });
-  await page.evaluate(({ role }) => {
+  await page.evaluate(({ role, syncTables }) => {
     window.activeDocument = document;
     Object.defineProperty(Document.prototype, "win", { get() { return this.defaultView; } });
     window.createEl = (tag) => document.createElement(tag);
@@ -153,16 +182,19 @@ try {
           window.expand(encode(input)).then((s) => cb(null, decode(s)), cb);
         },
         brotliDecompressSync(input) {
-          if (encode(input) !== role.encoded) throw Error("Unexpected role data");
-          return decode(role.unpacked);
+          const encoded = encode(input);
+          const found = [role, ...syncTables].find(table => table.encoded === encoded);
+          if (!found) throw Error("Unknown synchronous input");
+          return decode(found.unpacked);
         },
       };
       if (["node:crypto", "node:path"].includes(name)) return {};
       throw Error("Unexpected import " + name);
     };
-  }, { role });
+  }, { role, syncTables });
   await page.addScriptTag({ content: js });
-  const result = await page.evaluate(async ({ manifest, css, scenes }) => {
+  assert.deepEqual(errors, [], "The installed bundle must load before testing its stylesheet");
+  const result = await page.evaluate(async ({ manifest, css, scenes, urls }) => {
     const check = (ok, label) => { if (!ok) throw Error(label); };
     const dir = ".test-config/plugins/custom-install";
     const load = async (styles) => {
@@ -175,12 +207,17 @@ try {
       await plugin.onload();
       return plugin;
     };
-    for (const invalid of ["", css.replace("data:font/woff2", "data:font/woffX")]) {
+    for (const invalid of ["", css.replace("font/woff2", "font/woffX"), css.replace("ko-prefix", "ko-damaged")]) {
       const reason = await load(invalid).then(() => "", (e) => e.message);
-      check(reason.includes("styles.css"), "Mismatched installation accepted");
+      check(reason.includes("styles.css"), "Expected styles.css rejection, got " + (reason || "no error"));
     }
     const plugin = await load(css.replaceAll("\r\n", "\n").replaceAll("\n", "\r\n"));
-    const urls = [...css.matchAll(/url\("(data:[^"]+)"\)/g)].map((m) => m[1]);
+    const visual = Array.from(document.querySelectorAll("style"), s => s.textContent)
+      .find(s => s.includes('data:font/woff2;base64,'));
+    check(visual && (visual.match(/@font-face\{/g) ?? []).length === 3, "Host font rules");
+    check((visual.match(/background-image:url\(/g) ?? []).length === 8, "Host scene rules");
+    const used = [...visual.matchAll(/url\("(data:[^"]+)"\)/g)].map(m => m[1]);
+    check(used.length === 11 && urls.every((url,i) => used[i] === url), "Reconstructed host assets");
     const ready = Array.from(document.fonts).filter((f) => f.status === "loaded");
     check(ready.length >= 3, "Host font registration failed");
     const input = "# 작은 정원\n\n작년에는 12그루를 심었다. 올해는 18그루를 심었다.\n\nThe team planted 18 trees in 2025.";
@@ -223,8 +260,10 @@ try {
     const custom = await plugin.renderer.renderMeasured(input, plugin.app.vault, options);
     check(custom.html.includes(override) && custom.videoArtifactDraft.sharedCss.includes(override), "Local override");
     for (const cleanup of window.cleanups.reverse()) cleanup();
+    check(!Array.from(document.querySelectorAll("style")).some(s => s.textContent === visual),
+      "Host styles survived unload");
     return { counts, hostFonts: ready.length, analyzed: window.analyzed };
-  }, { manifest, css, scenes });
+  }, { manifest, css, scenes, urls });
   assert.ok(result.analyzed > 0, "No successful analysis in the shipped worker");
   assert.deepEqual(network, []);
   assert.deepEqual(errors, []);

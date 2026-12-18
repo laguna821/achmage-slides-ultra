@@ -319,7 +319,7 @@ const conversions = [];
 for (const name of Object.keys(output.inputs ?? {})) {
   const path = name.replaceAll("\\", "/");
   const linguistic = path === "build/linguistic/engines.js";
-  if (!linguistic && (!path.startsWith("src/") || !path.endsWith(".ts"))) continue;
+  if (!linguistic && (!/^(?:src|studies)\//.test(path) || !path.endsWith(".ts"))) continue;
   if (linguistic) {
     const sha = createHash("sha256").update(readFileSync(resolve(root,path),"utf8").replaceAll("\r\n","\n")).digest("hex");
     if (sha !== "9d40e148d562544b43d03dc795892772ec61d082c20ee8d3c04e5a8d7520a5da")
@@ -435,7 +435,9 @@ if (result.main.hasBom) failures.push("main.js contains a UTF-8 BOM");
 if (result.main.replacementCharacters > 0) {
   failures.push("main.js contains a Unicode replacement character");
 }
-// Package sizes are reported to users separately from integrity failures.
+for (const [name, bytes] of [["main.js", main.length], ["styles.css", Buffer.byteLength(styles)]]) {
+  if (bytes >= 5_000_000) failures.push(name + " exceeds the offline sync budget: " + bytes);
+}
 if (result.css.importantDeclarations > result.css.importantMaximum) {
   failures.push(
     `styles.css !important declarations increased to ${result.css.importantDeclarations}`

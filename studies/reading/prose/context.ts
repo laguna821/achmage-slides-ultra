@@ -1,3 +1,4 @@
+import type {ProseChoice} from "../proseViews";
 /** Local envelopes for expressions which cannot readily stand alone.
  * The operation is co-display, not coreference substitution. Never copy
  * a noun, fill an omitted subject, add a number, or label a premise true.
@@ -113,7 +114,7 @@ export function envelopes(ps:Member[],fences:ReadonlySet<number>,reserved:Readon
  return desk;
 }
 type Size={width:number;height:number;density:string};
-export function displayWindow(w:Window,ps:Member[],base:number,dimension:Size,frag:Fragment){
+export function displayWindow(w:Window,ps:Member[],base:number,dimension:Size,frag:Fragment):ProseChoice|undefined{
  const p=ps.slice(w.first,w.last+1) as Paragraph[];
  const governed=w.reasons.at(-1)==="predicate",triple=p.length===3;
  const spans=p.map((q,i)=>({block:q.block,start:q.offset,end:q.offset+q.raw.length,role:triple&&!i?"source":i===p.length-1?"extension":"anchor"}));

@@ -496,7 +496,7 @@ function anteposedTrack(s:Sentence):Reading|undefined{
     }
   }
   if(!count&&!purpose&&!lead.actor)return;
-  if(count&&s.slots.some(x=>x.unit&&x.unit.text!==count!.text))return;
+  if(count&&s.slots.some(x=>x.unit&&x.unit.text!==count.text))return;
   if(lead.actor&&!s.slots.every(x=>x.unit))return;
   const compound=count&&/^([\p{L}]+(?:-[\p{L}]+)+)\s+(.+)$/du;
   const parts=count&&compound?capture(count,compound):undefined;

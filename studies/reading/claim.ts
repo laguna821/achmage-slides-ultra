@@ -77,7 +77,7 @@ function inflectedHead(t:ResolutionTrace,field:SourceRef,doc:MaterialReport){
 }
 
 export const sourceReading=(t:ResolutionTrace)=>JSON.stringify([t.scope,t.kind,t.start,t.end,
-  t.rows.map(r=>[roles.map(k=>r[k]&&occurrence(r[k]!)),r.fieldParts?.map(occurrence)]),
+  t.rows.map(r=>[roles.map(k=>r[k]&&occurrence(r[k])),r.fieldParts?.map(occurrence)]),
   t.shared.map(s=>[s.role,occurrence(s.donor),s.receivers]).sort()]);
 
 export function crossesArgument(raw:string,t:ResolutionTrace,doc:MaterialReport,certs:Certificate[]){
@@ -122,7 +122,7 @@ export function license(raw:string,t:ResolutionTrace,doc:MaterialReport,certs:Ce
   }
   const active=certs.filter(c=>overlaps(c,t));
   if(t.kind==="prose"){
-    const owners=new Set(rows.flatMap(r=>roles.flatMap(k=>r[k]?[r[k]!.owner]:[])));
+    const owners=new Set(rows.flatMap(r=>roles.flatMap(k=>r[k]?[r[k].owner]:[])));
     for(const i of owners){
       const b=doc.blocks[i];
       if(!b||b.scope!==scope||b.passages?.some(p=>overlaps(p,t)&&(p.interrupted||raw.slice(p.start,p.end)!==p.value)))

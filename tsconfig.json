@@ -7,6 +7,7 @@
     "target": "ES2022",
     "allowJs": true,
     "noImplicitAny": true,
+    "strictBindCallApply": true,
     "moduleResolution": "bundler",
     "importHelpers": true,
     "isolatedModules": true,
@@ -14,5 +15,5 @@
     "skipLibCheck": true,
     "lib": ["DOM", "ES2022"]
   },
-  "include": ["src/**/*.ts"]
+  "include": ["src/**/*.ts", "studies/**/*.ts"]
 }

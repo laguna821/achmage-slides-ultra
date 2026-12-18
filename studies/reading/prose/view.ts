@@ -1,3 +1,5 @@
+import type {ProseChoice} from "../proseViews";
+import type {Choice} from "../../document/planner";
 import {readingOf} from "../relations";
 /** Layout compiler. It can only render slices of the original passage. */
 import {type Part,type Plan,type Paragraph,type Reading} from "./plan";
@@ -43,7 +45,6 @@ function projection(p:Paragraph,s:Plan,frag:Fragment){
  const rows=s.parts.filter(x=>x.row);
  const rowCount=new Set(rows.map(x=>x.row)).size;
  const isPair=s.kind==="pairs"||s.kind==="subjects";
- const lead=s.parts.filter(x=>!x.row),stem=s.parts.find(x=>x.role==="stem");
  const content=(x:Part,i:number)=>{
   const f=sliceOriginal(p,x,frag);if(!f)return;
   const attrs=' data-prose-part="'+x.role+'" data-source-block="'+p.block+'" data-source-start="'+(p.offset+x.start)+'" data-source-end="'+(p.offset+x.end)+'"'+(x.row?' data-association="'+x.row+'"':'');
@@ -101,7 +102,7 @@ function projection(p:Paragraph,s:Plan,frag:Fragment){
  }
  return {body,left,rowCount,longest,sum,attrs,plain};
 }
-function candidate(reading:Reading,s:Plan,base:number,frag:Fragment,dim:Bounds){
+function candidate(reading:Reading,s:Plan,base:number,frag:Fragment,dim:Bounds):ProseChoice|undefined{
  const {p}=reading;
  const v=projection(p,s,frag);if(!v)return;
  const {left,rowCount,sum,body,attrs,plain}=v;
@@ -126,13 +127,13 @@ function candidate(reading:Reading,s:Plan,base:number,frag:Fragment,dim:Bounds){
  return {start:p.block,end:p.block+1,shape:"prose-r6-"+s.kind,benefit:strength(s),cost,proof,html,
   originalInk:p.units.map(u=>u.value).join(""),composition:{offset:p.offset,rule:s.rule,kind:s.kind,marks:s.marks,source:s.source,floor,size,ceiling:sum<60?96:sum<130?82:sum<260?68:55,plain,independent:independentClose(p,s),grouped:true}};
 }
-function unsafeEnumeration(p:Paragraph,c:any){
+function unsafeEnumeration(p:Paragraph,c:ProseChoice){
  if(c?.proof?.kind!=="sequence"||c?.proof?.order!=="source")return false;
  // A dependent predicate ending is not a third complete coordinate.
- const steps=c.proof.spans.filter((s:any)=>s.role==="step");
- return p.units.some(u=>junctions(u).some(e=>e.k==="means"&&steps.some((x:any)=>u.roots[e.next]+p.offset===x.start)));
+ const steps=c.proof.spans.filter(s=>s.role==="step");
+ return p.units.some(u=>junctions(u).some(e=>e.k==="means"&&steps.some(x=>u.roots[e.next]+p.offset===x.start)));
 }
-export function composeRelations(ps:(Paragraph|undefined)[],old:any[][],base:number,frag:Fragment,bounds?:Bounds,fences?:ReadonlySet<number>){
+export function composeRelations(ps:(Paragraph|undefined)[],old:ProseChoice[][],base:number,frag:Fragment,bounds?:Bounds,fences?:ReadonlySet<number>){
  // Prose sequences certified by the original compiler already have a
  // reading order. Only their reveal is changed, after the source proof.
  // No user-authored shape, SVG or input document is traversed here.
@@ -157,7 +158,7 @@ export function composeRelations(ps:(Paragraph|undefined)[],old:any[][],base:num
   const editorial=r.plans.filter(x=>x.source==="form");
   const semantic=nested.length?nested:scoped?[scoped]:r.plans.filter(x=>x.source==="syntax");
   const policies=[...new Set([...(closure?[closure]:[]),...semantic,...editorial])];
-  const extra=policies.map(s=>candidate(r,s,base,frag,dim)).filter(Boolean);
+  const extra=policies.map(s=>candidate(r,s,base,frag,dim)).filter(c=>c!==undefined);
   return [...prev,...extra];
  });
  {
@@ -174,7 +175,7 @@ export function composeRelations(ps:(Paragraph|undefined)[],old:any[][],base:num
 }
 /** Binary search the actual slide area. A failed fit loses its place
  * without changing the source, lowering the floor, or shrinking a neighbour. */
-export function trialSize(c:any,probe:(html:string,index:number)=>number|undefined,i:number,trace:any,area?:HTMLElement){
+export function trialSize(c:Choice,probe:(html:string,index:number)=>number|undefined,i:number,trace:Record<string,unknown>|undefined,area?:HTMLElement){
  if(!c.composition)return probe(c.html,i);
  const {size,floor}=c.composition,original=c.html;
  let lo=floor,hi=size,fit=0,seen:number|undefined,attempts=0;
@@ -207,7 +208,7 @@ export function trialSize(c:any,probe:(html:string,index:number)=>number|undefin
  if(!fit||seen===undefined)return;
  c.html=template(fit);
  if(area){
-   const fix=arrangeWords(area,c.html,v=>probe(v,i),seen,trace);
+   const fix=arrangeWords(area,c.html,v=>probe(v,i),trace);
    if(fix?.failed)return;
    if(fix){c.html=fix.html;seen=fix.fill;c.composition.ink=measureInk(area)}
  }

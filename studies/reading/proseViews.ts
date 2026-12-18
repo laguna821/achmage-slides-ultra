@@ -16,7 +16,13 @@ type Kind="sequence"|"hierarchy"|"contrast"|"argument";
 type Role="context"|"actor"|"step"|"parent"|"member"|"left"|"right"|"evidence"|"conclusion";
 type Part=SourceSpan&{block:number;role:Role};
 type Proof={kind:Kind;spans:Part[];order?:"source"|"explicit"};
-export interface ProseChoice extends Choice{proof:Proof;originalInk:string}
+// Legacy relation proofs and R6 passages share absolute source intervals.
+export interface PassageProof {
+  kind: string;
+  spans: {block:number;start:number;end:number;role:string;row?:number}[];
+  order?: "source"|"explicit";
+}
+export interface ProseChoice extends Choice{proof:PassageProof;originalInk:string}
 type Mark=SourceSpan&{html:string};
 type Paragraph={block:number;offset:number;raw:string;marks:Mark[];units:Passage[];facts:RelationEvidence[]};
 type Cut={at:number;role:Role};
@@ -352,7 +358,7 @@ function originalViews(g:DocumentGroup,portions:readonly (string|undefined)[],
 // Index by the proof object shared by measured copies, never by template
 // name, rendered text, or an attribute supplied by the generated markup.
 type SourcePart={block:number;from:number;to:number;role:string;ink:string};
-const passageParts=new WeakMap<Proof,SourcePart[]>();
+const passageParts=new WeakMap<PassageProof,SourcePart[]>();
 const plainInk=(s:string)=>s.normalize("NFC").replace(/\s+/gu,"");
 function bindPassage(c:ProseChoice,ps:(Paragraph|undefined)[]){
  const parts:SourcePart[]=[];
@@ -476,7 +482,7 @@ export function proseViews(g:DocumentGroup,portions:readonly (string|undefined)[
     bindPassage(c,ps);
     // Attached introductions still use the following paragraph's proof.
     const origin=c.end-1,p=ps[origin];
-    const spans=c.proof.spans.filter((s:Part)=>s.block===origin);
+    const spans=c.proof.spans.filter(s=>s.block===origin);
     const binding=p&&bindings[origin]?.find(a=>a.form.kind===x.kind&&a.form.rule===x.rule.replace(/^attached-fragment\//u,"")&&
       a.form.parts.length===spans.length&&a.form.parts.every((t,j)=>p.offset+t.start===spans[j].start&&
         p.offset+t.end===spans[j].end&&t.role===spans[j].role));

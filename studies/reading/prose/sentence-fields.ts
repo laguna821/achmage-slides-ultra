@@ -1,3 +1,4 @@
+import { makeElement, layoutStyles } from "../../../src/v2/dom";
 /**
  * Field boundaries in a pair of existing paragraphs. Distinguish
  * "a visible, closed utterance" from a proposed speaker, or a proposed
@@ -68,7 +69,7 @@ export function field(a:Line,b:Line,marked:string|undefined):Field|undefined{
 function split(p:HTMLElement,boundary:number,kind:string){
  if(p.childNodes.length!==1||p.firstChild?.nodeType!==3)return;
  const t=p.textContent||"";if(boundary<=0||boundary>=t.length)return;
- const cells=[p.ownerDocument.createElement("span"),p.ownerDocument.createElement("span")];
+ const cells=[makeElement(p.ownerDocument,"span"),makeElement(p.ownerDocument,"span")];
  cells[0].textContent=t.slice(0,boundary);cells[1].textContent=t.slice(boundary);
  cells[0].className="r6-field-first";cells[1].className="r6-field-last";
  p.dataset.r6Clause=kind;p.replaceChildren(...cells);
@@ -78,19 +79,15 @@ export function placeField(box:HTMLElement,p:HTMLElement[],plan:Field,px:number)
  const [a,b]=p;
  const cols=(f:number)=>"minmax(0,"+f+"fr) minmax(0,"+(1-f)+"fr)";
  const single="minmax(0,1fr)";
- box.style.gridTemplateColumns=single;
- box.style.alignItems="start";
- box.style.gap=Math.max(22,Math.min(54,px*.77))+"px";
+ layoutStyles(box,{"grid-template-columns":single,"align-items":"start","gap":Math.max(22,Math.min(54,px*.77))+"px"});
  if(plan.role==="marked"){
   const label=a.querySelector("strong");
   if(!label||a.children.length!==1)return false;
   // A marked question remains an inline part of the author's paragraph.
-  label.style.display="inline";label.style.fontSize=px>65?"1.10em":"1.20em";
-  label.style.lineHeight="1.32";label.style.wordBreak="keep-all";
-  a.style.textWrap="pretty";label.dataset.r6Whole="question";
-  a.style.maxWidth="97%";
-  b.style.width="85%";b.style.marginLeft="15%";
-  b.style.borderTop="2px solid var(--key)";b.style.paddingTop=".51em";
+  layoutStyles(label,{"display":"inline","font-size":px>65?"1.10em":"1.20em","line-height":"1.32","word-break":"keep-all"});
+  layoutStyles(a,{"text-wrap":"pretty"});label.dataset.r6Whole="question";
+  layoutStyles(a,{"max-width":"97%"});
+  layoutStyles(b,{"width":"85%","margin-left":"15%","border-top":"2px solid var(--key)","padding-top":".51em"});
   return true;
  }
  if(plan.role==="voice"){
@@ -100,13 +97,9 @@ export function placeField(box:HTMLElement,p:HTMLElement[],plan:Field,px:number)
   const share=Math.min(.47,Math.max(.28,Math.sqrt(ratio)*.94));
   // One complete reported sentence in the second paragraph. Its attribution
   // belongs to the lead. The following story keeps the original voice.
-  b.style.display="grid";b.style.gridTemplateColumns=cols(share);
-  b.style.gap=Math.min(58,px*1.04)+"px";b.style.alignItems="start";
-  b.style.borderTop="2px solid var(--accent)";b.style.paddingTop=".7em";
-  lead.style.fontSize=px>60?"1.16em":"1.39em";lead.style.lineHeight="1.25";
-  lead.style.minWidth="0";lead.style.wordBreak="keep-all";lead.style.fontWeight="695";
-  lead.style.color="var(--key)";lead.style.textWrap="balance";
-  tail.style.minWidth="0";tail.style.wordBreak="keep-all";
+  layoutStyles(b,{"display":"grid","grid-template-columns":cols(share),"gap":Math.min(58,px*1.04)+"px","align-items":"start","border-top":"2px solid var(--accent)","padding-top":".7em"});
+  layoutStyles(lead,{"font-size":px>60?"1.16em":"1.39em","line-height":"1.25","min-width":"0","word-break":"keep-all","font-weight":"695","color":"var(--key)","text-wrap":"balance"});
+  layoutStyles(tail,{"min-width":"0","word-break":"keep-all"});
   // Bind a short, balanced quoted expression to the following marker.
   // Too wide? The ordinary trial and bounds checks still own the decision.
   const address=lead.textContent||"",extent=scopes(address);
@@ -115,7 +108,7 @@ export function placeField(box:HTMLElement,p:HTMLElement[],plan:Field,px:number)
    const suffix=/^이?(?:라)?고/u.exec(address.slice(end))?.[0]||"";
    const through=end+suffix.length,phrase=address.slice(start,through);
    if(suffix&&gap(phrase)<=9&&/\s/u.test(phrase)){
-    const q=lead.ownerDocument.createElement("span");q.className="r6-tiny-speech";
+    const q=makeElement(lead.ownerDocument,"span");q.className="r6-tiny-speech";
     q.textContent=phrase;lead.replaceChildren(address.slice(0,start),q,address.slice(through));
    }
   }
@@ -123,10 +116,9 @@ export function placeField(box:HTMLElement,p:HTMLElement[],plan:Field,px:number)
  }
  for(const [i,q] of p.entries()){
   const cells=split(q,plan.begins[i],"turns");if(!cells)return false;
-  q.style.display="grid";q.style.gridTemplateColumns=cols(plan.fraction);q.style.alignItems="start";
-  q.style.gap=Math.min(74,px*1.24)+"px";q.style.borderTop="2px solid var(--key)";q.style.paddingTop=".51em";
-  for(const c of cells){c.style.wordBreak="keep-all";c.style.minWidth="0"}
-  cells[1].style.fontWeight="605";cells[1].style.borderLeft=".059em solid var(--accent)";cells[1].style.paddingLeft=".63em";
+  layoutStyles(q,{"display":"grid","grid-template-columns":cols(plan.fraction),"align-items":"start","gap":Math.min(74,px*1.24)+"px","border-top":"2px solid var(--key)","padding-top":".51em"});
+  for(const c of cells){layoutStyles(c,{"word-break":"keep-all","min-width":"0"})}
+  layoutStyles(cells[1],{"font-weight":"605","border-left":".059em solid var(--accent)","padding-left":".63em"});
  }
  return true;
 }

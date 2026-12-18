@@ -77,16 +77,14 @@ export function outline(g:Group):DocumentOutline{
 // Change only the flanking decision at an East Asian punctuation boundary.
 // Leave delimiter matching, escapes, literals and nested inline rules to Markdown-it.
 export function cjk(md:MarkdownIt){
-  type Scan={can_open:boolean;can_close:boolean;length:number};
-  type S={src:string;scanDelims:(start:number,split:boolean)=>Scan};
   const installed=new WeakSet<object>();
   const script=(ch:string)=>/[\p{Script=Hangul}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(ch);
   md.inline.ruler.before("emphasis","document-emphasis",(state)=>{
     if(installed.has(state)||state.src[state.pos]!=="*")return false;
-    const s=state as unknown as S;
-    const original=s.scanDelims.bind(s);
+    const s=state;
+    const scan=s.scanDelims.bind(s);
     s.scanDelims=(start,split)=>{
-      const d=original(start,split);
+      const d=scan(start,split);
       if(s.src[start]==="*"&&d.length===2){
         const last=s.src[start-1]??"",next=s.src[start+d.length]??"";
         if(script(next)&&/\p{P}/u.test(last))d.can_close=true;

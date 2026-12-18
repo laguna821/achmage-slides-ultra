@@ -16,7 +16,7 @@ import {quotePanel} from "../reading/spread";
 import {license,type License} from "../reading/claim";
 import {interpret} from "./claims";
 import {composedComparison} from "../reading/comparisons";
-import {arm,level,marked,outline,smallest,type DocumentGroup,type Projection,type DocumentOutline} from "./ownership";
+import {arm,level,marked,outline,smallest,type DocumentGroup} from "./ownership";
 import {comparisonFigure,record,namedSeries,unitsAgree} from "../../src/v4/compose";
 import {bodyMinimum} from "../../src/v4/typography";
 import {observationRoles,type ResolutionTrace} from "../../src/v6/binding/model";
@@ -120,7 +120,7 @@ export async function prepare(groups:DocumentGroup[],raw:string,s:AchmageSetting
                 [...proof.values,...proof.labels].every(r=>!!r&&item.x.start<=r.start&&r.end<=item.x.end)){
               const ref=(r:{start:number;end:number})=>({...r,owner:index,text:raw.slice(r.start,r.end)});
               d.charts.push({first:index,last:index,item:item.index,reading:{...proof.span,status:"confirmed",kind:"list",scope:"body",reasons:[],shared:[],
-                rows:proof.values.map((r,k)=>({value:ref(r!),axis:ref(proof.labels[k]),candidates:[],domain:[]}))}});
+                rows:proof.values.map((r,k)=>({value:ref(r),axis:ref(proof.labels[k]),candidates:[],domain:[]}))}});
             }
             suggest(f,"소속 항목에서만 표시");
           }else{

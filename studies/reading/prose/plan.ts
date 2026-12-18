@@ -1,13 +1,14 @@
+import type { RelationEvidence } from "../../../src/v4/evidence";
 import {coordinated} from "./phrasing";
 import {repeatedMeasures} from "./quantities";
 import {spanProgram} from "./paragraph";
-import type {Sentence,Span,Edge,Term} from "../syntax";
-import {authorities,junctions,scopes,material,topical,subject} from "../syntax";
+import type {Sentence,Span,Edge} from "../syntax";
+import {authorities,junctions,scopes,material,topical} from "../syntax";
 
 import {pairRights,distinctTopics,mayForeground} from "./license";
 import {emphasis,insideWholeMark,modifiers,scopeChange,rangeChange,listed} from "./discourse";
 export type Unit=Sentence&Span&{roots:number[];guard?:string;voice?:string};
-export type Paragraph={block:number;offset:number;raw:string;marks:(Span&{html:string})[];units:Unit[];facts:any[]};
+export type Paragraph={block:number;offset:number;raw:string;marks:(Span&{html:string})[];units:Unit[];facts:RelationEvidence[]};
 export type Role="stem"|"tail"|"twin"|"point"|"query"|"shift"|"before"|"after"|"pivot"|"answer"|"note"|"line"|"key"|"value"|"row"|"aside"|"crest"|"run"|"modifier"|"head"|"lead"|"passed"|"picked"|"contextual"|"item"|"ground"|"return"|"entity"|"detail"|"closing"|"situation"|"speech";
 export type Kind="continuous"|"pairs"|"subjects"|"questions"|"between"|"limits"|"exception"|"turn"|"refrain"|"tied"|"lineup"|"compact"|"keyline"|"columns"|"coda"|"modifiers"|"range"|"pivot"|"relay"|"listed"|"parallels"|"examples"|"reported"|"amounts"|"actions"|"activities";
 export type Cut={at:number;role:Role;row?:number};
@@ -55,7 +56,6 @@ function scoped(p:Paragraph,i:number,last:number,cuts:Cut[]){
 const terminalQuestion=(s:string)=>/[?？]\s*$/u.test(s);
 const signal=/^(?:하지만|그러나|그렇지만|그런데|그럼에도|반면(?:에)?|반대로|한편|이와\s*달리|한편으로는|정작|오히려|다만|그에\s*비해)(?=[,\s，])/u;
 const caveat=/^(?:다만|단(?:[,，]|\s)|예외|오직|단지|만약|그럼에도)/u;
-const outlook=/(?:ㄹ|을)\s*(?:것|예정)|(?:[가-힣]면|[가-힣]다면|경우에|경우에는)\s/u;
 function form(p:Paragraph,emit:Emit){
  const us=p.units;
  emphasis(p,emit);listed(p,emit);

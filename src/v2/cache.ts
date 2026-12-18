@@ -30,11 +30,11 @@ async function fontMetrics(host:Document,d:ReturnType<typeof design>){
   try{
     const doc=plane.contentDocument!;
     if(!attachBundle(host,doc)){
-      const css=doc.createElement("style");
+      const css=makeElement(doc,"style");
       css.textContent=d.css.slice(0,d.faceLength);
       doc.head.appendChild(css);
     }
-    const probe=doc.createElement("canvas").getContext("2d")!;
+    const probe=makeElement(doc,"canvas").getContext("2d")!;
     const samples=["한글 읽기 폭과 의미","AVi MW09.82% +−", "依存 관계"];
     const fonts=["400 28px "+d.font,"760 40px "+d.font,'24px "JetBrains Mono"'];
     const loaded=await Promise.all(fonts.map(f=>doc.fonts.load(f,samples.join(""))));

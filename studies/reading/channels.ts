@@ -84,7 +84,7 @@ export function typedChannel(p:DataProfile,k:ChartKind,labels?:string[],boardPri
   if(c.time!=null){
     if(c.total!=null)return k==="skyline"&&complete(c.time,c.value,c.total);
     // Allow both multi-series and single-series (time, value) charts!
-    if(series!=null&&complete(series,c.time,c.value??c.rank)&&new Set(p.rows.map(row=>row[series!])).size>1)return true;
+    if(series!=null&&complete(series,c.time,c.value??c.rank)&&new Set(p.rows.map(row=>row[series])).size>1)return true;
     if(c.value!=null&&complete(c.time,c.value))return k==="line"||k==="area"||k==="sparkline"||k==="calendar"||k==="bar";
     return false;
   }

@@ -98,14 +98,12 @@ export function choose(tracks:Observation[][]){
   while(last?.prev){picks.push(last.lane);last=last.prev}
   return picks.reverse();
 }
-function summarize(groups:Group[],pages:Page[],host:Document){
+function summarize(groups:Group[],pages:(Page & {surfaceFailed?:boolean})[]){
   const rows=groups.map(()=>({unsafe:false,pages:0,source:"",marks:[] as string[],shapes:[] as string[],slack:0,refs:[] as string[]}));
-  const holder=host.createElement("template");
   for(const page of pages){
     const row=rows[page.group];row.pages++;
-    // Template content is inert. Never attach media or execute note content.
-    holder.innerHTML=page.html;
-    const body=holder.content.querySelector(".area");
+    // Inspect a detached tree only. Nothing is inserted in the live document.
+    const body=new DOMParser().parseFromString(page.html,"text/html").querySelector(".area");
     if(!body)throw Error("Missing presentation area");
     body.querySelectorAll("figure[data-measure]").forEach(figure=>row.marks.push(figure.getAttribute("data-measure")!));
     body.querySelectorAll("figure,svg").forEach(x=>x.remove());
@@ -128,7 +126,7 @@ function reduce(g:Group,limit:number){
     else count+=block.lightReadings.length;
   }
 }
-export async function composeSections(groups:Group[],host:Document,settings:object,measure:(groups:Group[])=>Promise<Page[]>){
+export async function composeSections(groups:Group[],_host:Document,settings:object,measure:(groups:Group[])=>Promise<Page[]>){
   ownRendering(groups);
   const variant=(settings as {__variant48?:Variant}).__variant48??"joint";
   if(variant==="projection")return;
@@ -141,7 +139,7 @@ export async function composeSections(groups:Group[],host:Document,settings:obje
     const copy=structuredClone(groups);
     copy.forEach(g=>reduce(g,limit));
     const pages=await measure(copy);
-    tracks.push(summarize(copy,pages,host));
+    tracks.push(summarize(copy,pages));
   }
   const picks=choose(tracks);
   // Joins can change pagination, ID ownership or the available space.
@@ -149,7 +147,7 @@ export async function composeSections(groups:Group[],host:Document,settings:obje
   const selected=structuredClone(groups);
   selected.forEach((g,i)=>reduce(g,limits[picks[i]]));
   const mixed=new Set(picks).size>1;
-  const actual=mixed?summarize(selected,await measure(selected),host):tracks[picks[0]];
+  const actual=mixed?summarize(selected,await measure(selected)):tracks[picks[0]];
   const verified=actual.every((row,i)=>{
     const plan=tracks[picks[i]][i];
     return (!picks[i]||feasible(tracks[0][i],row))&&row.source===plan.source&&

@@ -8,7 +8,7 @@ export default defineConfig([
   },
   ...obsidianmd.configs.recommended,
   {
-    files: ["src/**/*.ts"],
+    files: ["src/**/*.ts", "studies/**/*.ts"],
     languageOptions: {
       parser: tsParser,
       parserOptions: {
@@ -18,6 +18,15 @@ export default defineConfig([
     },
     rules: {
       "obsidianmd/prefer-active-doc": "error",
+      "@typescript-eslint/no-explicit-any": "error",
+      "@typescript-eslint/no-unnecessary-type-assertion": "error",
+      "@typescript-eslint/no-unsafe-assignment": "error",
+      "@typescript-eslint/no-unsafe-call": "error",
+      "@typescript-eslint/no-unsafe-return": "error",
+      "@typescript-eslint/no-unsafe-member-access": "error",
+      "@typescript-eslint/no-unsafe-argument": "error",
+      "@typescript-eslint/no-unused-vars": "error",
+      "no-useless-escape": "error",
       // Keep official findings visible without making intentional diagnostic
       // logging a release blocker.
       "obsidianmd/rule-custom-message": "warn",

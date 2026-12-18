@@ -1,7 +1,7 @@
 import {positions} from "../../src/v6/binding/observe";
 import type {ScopeCandidate} from "../../src/v6/parallel/contracts";
 import {protectedScope} from "../../src/v4/evidence";
-import {inside,intersects,witness,type Ref,type Amount,type Block,type Clause} from "./model";
+import {inside,intersects,witness,type Ref,type Amount,type Clause} from "./model";
 import type {Input} from "../joint/contracts";
 // Lexical scanner only: one grammar for signed decimals and compound units.
 // No part of the scanner chooses the axis, subject, or measurement role.
