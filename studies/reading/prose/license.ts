@@ -3,7 +3,7 @@
  * identity, agency or a sequence. Deleting the comparison must leave a
  * still complete and correctly ordered passage.
  */
-import type {Cell,Paragraph,Unit,Kind,Part} from "./plan";
+import type {Cell,Paragraph,Kind,Part} from "./plan";
 import type {Edge,Term} from "../syntax";
 import {material,topical,authorities} from "../syntax";
 const width=(text:string)=>text.replace(/\s|[*_]/gu,"").length;
@@ -32,7 +32,7 @@ export function distinctTopics(rows:Cell[],breaks:number[]){
  const heads=names.map(exactNoun);
  const evidence=names.map((w,i)=>{
   const j=w.findIndex(topical);
-  if(j<=0||!heads[i]||['NP','NNB'].includes(heads[i]!.tag))return false;
+  if(j<=0||!heads[i]||['NP','NNB'].includes(heads[i].tag))return false;
   if(/^(?:JKB|JKG|EC|NNB|NP|MAG|MAJ|ETN|JX)$/u.test(w[j-1].tag))return false;
   if(w.some(t=>t.tag==="EF"||t.tag==="EC"&&t.lemma!=="아"))return false;
   return true;

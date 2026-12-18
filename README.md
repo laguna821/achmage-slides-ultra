@@ -1,12 +1,16 @@
 # Achmage Slides Ultra 1920
 
-**5.3.0 · Antigravity** · [Install or update](#install-or-update) · [Release notes · 한국어 안내](docs/release/5.3.0.md) · [Earlier releases](docs/release) · [Research](docs/research/REGISTER.md)
+**5.3.1 · Antigravity** · [Install or update](#install-or-update) · [Release notes · 한국어 안내](docs/release/5.3.1.md) · [Earlier releases](docs/release) · [Research](docs/research/REGISTER.md)
 
 > **MP4** now records slide transitions and staggered card entrances. MP4에 장면 전환과 카드 등장 효과가 담깁니다. [Verification / 검증 기록](docs/execution/E-069.md)
 
-**5.3.0 / Antigravity** · The selector still says **Presentation · 6.0**. Check for missing text after a short opener, lost breaks, grouped card edits and stale layouts. Review network preferences before opening untrusted notes. See the [known limitations](docs/release/5.3.0.md).
+5.3.1 keeps each install file under 5,000,000 bytes. Replace `main.js`, `styles.css` and `manifest.json` together. The stylesheet contains verified offline fonts, backgrounds and part of the Korean lexicon.
 
-**5.3.0 / Antigravity** · 선택 화면에는 **발표 · 6.0**으로 표시됩니다. 짧은 도입 뒤 원문 누락, 구분선 무시, 여러 카드의 동시 편집과 캐시 차이를 확인하세요. 외부 이미지 기본값과 [알려진 제한](docs/release/5.3.0.md)을 먼저 확인하세요.
+5.3.1은 설치 파일마다 5,000,000바이트 미만입니다. 글꼴과 배경, 한국어 사전 일부를 설치용 스타일시트에 포함하므로 세 파일을 함께 교체하세요.
+
+**5.3.1 / Antigravity** · The selector still says **Presentation · 6.0**. Check for missing text after a short opener, lost breaks, grouped card edits and stale layouts. Review network preferences before opening untrusted notes. See the [known limitations](docs/release/5.3.1.md).
+
+**5.3.1 / Antigravity** · 선택 화면에는 **발표 · 6.0**으로 표시됩니다. 짧은 도입 뒤 원문 누락, 구분선 무시, 여러 카드의 동시 편집과 캐시 차이를 확인하세요. 외부 이미지 기본값과 [알려진 제한](docs/release/5.3.1.md)을 먼저 확인하세요.
 
 Open a Markdown note in Obsidian and run **Open slide preview**. The new default, **Presentation · 6.0**, can give a short line between two `---` breaks a page of its own. When two figures support one conclusion, it tries to keep both figures and any qualifying sentence on the same slide. It measures each slide separately and leaves the note untouched.
 
@@ -146,7 +150,7 @@ npm run review:stage
 
 The full suite includes `npm run acceptance:52`. To run that check on its own, run `npm run build` first. It exercises pagination, settings upgrades and the rendered slides at all three densities with synthetic examples. Review the three installation files together and compare their SHA-256 hashes with the clean production build.
 
-Follow the [contribution and release checklist](CONTRIBUTING.md) and run `npm run governance:check -- --base <merge-base>` with the actual comparison commit. The repository owner must author the release PR or approve its current head when it changes `package.json`. After Governance succeeds on the reviewed `main` commit, the annotated `5.3.0` tag must point directly to that commit. The workflow creates a draft. Before publishing, the owner rechecks the tag and `main` head, clean build, downloaded files, hashes, attestations, bilingual notes, quality checks and candidate Community Scorecard.
+Follow the [contribution and release checklist](CONTRIBUTING.md) and run `npm run governance:check -- --base <merge-base>` with the actual comparison commit. The repository owner must author the release PR or approve its current head when it changes `package.json`. After Governance succeeds on the reviewed `main` commit, the annotated `5.3.1` tag must point directly to that commit. The workflow creates a draft. Before publishing, the owner rechecks the tag and `main` head, clean build, downloaded files, hashes, attestations, bilingual notes, quality checks and candidate Community Scorecard.
 
 The deployed files are `main.js`, `manifest.json` and `styles.css`. Preserve `THIRD_PARTY_NOTICES.md` and `licenses/MPL-2.0.txt` with redistributed builds. The repository keeps the 1.x engine as a regression fixture. See [presentation composition](studies/reading), [document composition](studies/section) and [chart selection](src/v3/panels.ts) for the layout and evidence checks.
 

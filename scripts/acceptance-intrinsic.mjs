@@ -1,3 +1,4 @@
+import { installBrowserStyles } from "./browser-styles.mjs";
 import { build } from "esbuild";
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
@@ -57,7 +58,7 @@ try {
     window.createEl = (tag) => document.createElement(tag);
     window.sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   });
-  await page.addStyleTag({ content: readFileSync("styles.css", "utf8") });
+  await installBrowserStyles(page);
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
   // All source, image bytes, and exported slides are synthetic and memory-only.
   async function inspect(md, settings = {}) {

@@ -19,7 +19,7 @@ const anyNumber=(t:Term)=>/^(?:NUM|SN)$/u.test(t.tag)&&/[0-9]/u.test(t.text);
 const temporalNoun=(x:Term)=>/^(?:NNG|NNB)$/u.test(x.tag)&&/^(?:동안|때|경우|무렵|시점|당시|초기|후반|직전|직후|전후|중|도중|이후|이전|내내|마지막|사이)$/u.test(x.lemma);
 const plainLabel=(s:string)=>/^[가-힣\p{Script=Han}a-zA-Z][가-힣\p{Script=Han}a-zA-Z·.\s-]{0,30}$/u.test(s.trim());
 const skip=(s:string,k:number)=>k+(/^\s*/u.exec(s.slice(k))?.[0].length??0);
-const commas=(s:string)=>[...s.matchAll(/[,，、](?!\d{3}(?:[,.]|\D|$))/gu)].map(m=>m.index!);
+const commas=(s:string)=>[...s.matchAll(/[,，、](?!\d{3}(?:[,.]|\D|$))/gu)].map(m=>m.index);
 const phrases=(s:string)=>{
  const terms=commas(s);
  return [0,...terms.map(c=>skip(s,c+1))].map((a,i)=>({a,z:terms[i]??s.length}));
@@ -66,7 +66,7 @@ function priced(u:Unit){
    const m=lane.match(numeric);
    if(!m)break;
    const head=[...lane.matchAll(numeric)][0];
-   const fig=skip(s,a+head.index!+(/^\s/u.test(head[0])?1:0));
+   const fig=skip(s,a+head.index+(/^\s/u.test(head[0])?1:0));
    const amount=qualified.exec(s.slice(fig));
    if(!amount)return;
    if(!u.terms.some(t=>anyNumber(t)&&t.start>=fig&&t.start<fig+amount[0].length))return;
@@ -148,9 +148,9 @@ export function repeatedMeasures(p:Paragraph,emit:Emit){
  const readings=p.units.flatMap(u=>{
    if(!safe(p,u))return [];
    const rows=priced(u);
-   if(rows)return [{u,rows,tail:skip(u.value,rows.at(-1)!.end),kind:"amounts" as string}];
+   if(rows)return [{u,rows,tail:skip(u.value,rows.at(-1)!.end),kind:"amounts"}];
    const pack=events(u);
-   return pack?[{u,...pack,rows:pack.rows.map(x=>({...x,unit:'',post:''})),kind:"actions" as string}]:[];
+   return pack?[{u,...pack,rows:pack.rows.map(x=>({...x,unit:'',post:''})),kind:"actions"}]:[];
  });
  if(readings.length!==1)return;
  const {u,rows,tail,kind}=readings[0];

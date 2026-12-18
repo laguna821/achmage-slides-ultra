@@ -1,3 +1,4 @@
+import { installBrowserStyles } from "./browser-styles.mjs";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { build } from "esbuild";
@@ -108,7 +109,7 @@ try {
     content:
       "body{margin:0;background:#0c1220;color:#f8faff;font:14px sans-serif;--text-normal:#f8faff;--text-muted:#d8e3eb;--background-secondary:#182639;--interactive-normal:#243550;--interactive-hover:#324569;--background-modifier-border:#405476;--interactive-accent:#1547aa;--text-on-accent:white}",
   });
-  await page.addStyleTag({ content: readFileSync("styles.css", "utf8") });
+  await installBrowserStyles(page);
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
   await page.evaluate(async () => {
     window.activeDocument = document;

@@ -62,7 +62,7 @@ export async function attachSections(groups:Indexed[],s:AchmageSettings,signal?:
     signal?.throwIfAborted();
     const batch=queue.slice(off,off+64);
     try{
-      const tags=await (tagPassages as (...a:[string[],AbortSignal|undefined,boolean])=>Promise<Lexeme[][]>)(batch.map(m=>m.text),signal,true);
+      const tags=await (tagPassages)(batch.map(m=>m.text),signal,true);
       for(const [j,o] of batch.entries()){
         const cues=quantities(o.text,tags[j]);
         if(cues.length)o.group.sectionIndex!.cues[o.i]=cues;

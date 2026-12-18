@@ -1,3 +1,4 @@
+import { installBrowserStyles } from "./browser-styles.mjs";
 import { tmpdir } from "node:os";
 import { join, dirname, resolve, basename } from "node:path";
 import { verifyRecordedMotion } from "./acceptance-53.mjs";
@@ -96,7 +97,7 @@ await page.route(/^https?:/, (route) => {
   requests.push(route.request().url());
   return route.abort();
 });
-await page.addStyleTag({ content: readFileSync("styles.css", "utf8") });
+await installBrowserStyles(page);
 await page.addScriptTag({ content: bundle.outputFiles[0].text });
 const render = (md, opts = {}, title = "Demo", editable = false) =>
   page.evaluate(
@@ -1282,7 +1283,7 @@ try {
         }),
       );
       await p.goto("https://local.invalid/");
-      await p.addStyleTag({ content: readFileSync("styles.css", "utf8") });
+      await installBrowserStyles(p);
       await p.addScriptTag({ content: bundle.outputFiles[0].text });
       return await p.evaluate(
         async ({ table, repeat }) => {

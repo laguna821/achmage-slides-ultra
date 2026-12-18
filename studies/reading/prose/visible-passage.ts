@@ -1,3 +1,5 @@
+import type {SlideIntent} from "../slide-intent";
+import type {Block} from "../../../src/v2/source";
 // Numeric geometry and complete painted text are the only inputs to this
 // check. Never authorise a data mark, fact, speaker, answer, or owner here.
 type Box={x:number;y:number;w:number;h:number};
@@ -12,7 +14,7 @@ export function samePassage<T extends {scope:{start:number;end:number}}>(origina
  if(raw&&original.scope.start===copy.scope.start&&original.scope.end===copy.scope.end)expected.set(copy,raw);
  return copy;
 }
-export function holdParagraph(intent:any,rows:any[],b:any){
+export function holdParagraph(intent:SlideIntent,rows:readonly {text:string;fixed?:boolean}[],b:Block|undefined){
  if(!intent||rows.length!==1||b?.kind!=="flow"||b?.media?.length||b?.clips?.length||
      b?.node?.source?.token!=="paragraph_open"||b.node.source.tokenLevel!==0||b.semantics?.graph?.callout||
      rows[0].fixed||intent.status!=="resolved"||intent.slices?.length||intent.task||intent.window||

@@ -1,7 +1,6 @@
 import {digest} from "../../src/v2/cache";
 import type {Block} from "../../src/v2/source";
 import type {DocumentGroup,OutlineNode} from "../document/ownership";
-type Table=Extract<Block,{kind:"table"}> & {tableAssertion?:string};
 
 // Context exists before any layout or diagram is selected. A nested owner
 // is a source occurrence, not its displayed heading. Bind the ordered local
@@ -25,11 +24,11 @@ export async function repeatedTables(groups:DocumentGroup[],raw:string){
       // Old keys contain no subsection provenance. Even a single table at
       // the top level can be a replacement for a withdrawn descendant.
       // Use the same proof everywhere. Unknown saved keys remain recoverable.
-      for(const b of g.blocks)if(b.kind==="table")delete (b as Table).tableAssertion;
+      for(const b of g.blocks)if(b.kind==="table")delete b.tableAssertion;
       let provenance:string|undefined;
       for(const [i,item] of g.blocks.entries()){
         if(item.kind!=="table")continue;
-        const b=item as Table;
+        const b=item;
         let current=g.structure50?.tree;
         const path=[];
         for(;;){

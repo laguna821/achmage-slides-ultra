@@ -1,7 +1,12 @@
+import type {Choice,Edge} from "../../document/planner";
+import type {PassageProof} from "../proseViews";
+export type MeasuredEdge=Edge & {
+  proof?:PassageProof; originalInk?:string; foot?:string; aligned?:boolean; focusLoss?:number;
+};
 /** Presentation variants may only fill unused probe slots. The source,
  * proof, reading roles, page extent and ordinary layout costs are fixed.
  * A repeated shape is never evidence for a different semantic assertion. */
-type Ink={floor:number;orphans:number;longest:number;h:number;coverage:number};
+export type Ink={floor:number;orphans:number;longest:number;h:number;coverage:number};
 export function measureInk(area:HTMLElement):Ink|undefined{
  const x=area.querySelector<HTMLElement>('.r6');if(!x)return;
  const range=area.ownerDocument.createRange(),win=area.ownerDocument.defaultView!;
@@ -48,10 +53,10 @@ export function enlarge(area:HTMLElement,probe:(n:number)=>number|undefined,fit:
  }
  probe(fit);
 }
-function alternative(c:any){
+function alternative<T extends Choice & {proof?:PassageProof}>(c:T){
  const t=c.composition;
  if(!t||t.plain||!c.html||c.retained||c.figure||c.extent||c.claims?.length)return;
- const how=t.kind==="lineup"&&t.rule==="even-sentences"?"along":
+ const how:"along"|"over"|"under"|""=t.kind==="lineup"&&t.rule==="even-sentences"?"along":
    t.kind==="keyline"?"over":t.kind==="questions"&&c.html.includes('data-lead="yes"')?"over":
    t.kind==="columns"?"under":t.kind==="reported"&&c.html.includes('data-treatment="aside"')?"over":
    t.kind==="pivot"&&c.html.includes('data-treatment="side"')?"over":"";
@@ -63,7 +68,7 @@ function alternative(c:any){
  const html=c.html.replace('<div class="asu-relation','<div data-r6-layout="'+how+'" data-r6-count="'+count+'" class="asu-relation');
  return html===c.html?undefined:{...c,html,composition:{...t,option:how}};
 }
-export function flexSlots<T>(original:T[],limit:number){
+export function flexSlots<T extends Choice>(original:T[],limit:number){
  if(original.length>=limit)return original;
  const work=original.slice();
  for(const c of original){
@@ -72,17 +77,17 @@ export function flexSlots<T>(original:T[],limit:number){
  }
  return work;
 }
-export function retainPeers<T>(choices:T[]){
- return choices.filter((c:any)=>{
+export function retainPeers<T extends MeasuredEdge>(choices:T[]){
+ return choices.filter(c=>{
    const q=c.composition;
    if(!q?.option)return true;
-   const a:any=choices.find((v:any)=>v.composition&&!v.composition.option&&v.proof===c.proof&&v.start===c.start&&v.end===c.end);
+   const a=choices.find(v=>v.composition&&!v.composition.option&&v.proof===c.proof&&v.start===c.start&&v.end===c.end);
    if(!a||!a.foot||!c.foot||a.foot===c.foot||c.aligned||c.retained||a.verdict?.status==="protected"||
       a.verdict?.status!==c.verdict?.status||a.verdict?.risk!==c.verdict?.risk||a.focusLoss!==c.focusLoss||
       c.verdict?.status==="violation"||a.cost!==c.cost||a.intent?.key!==c.intent?.key)return false;
    if(JSON.stringify(a.verdict?.satisfied)!==JSON.stringify(c.verdict?.satisfied)||
       JSON.stringify(a.verdict?.reasons)!==JSON.stringify(c.verdict?.reasons))return false;
-   const pre=a.composition.ink as Ink,now=q.ink as Ink;
+   const pre=a.composition?.ink,now=q.ink;
    if(!pre||!now||now.floor<pre.floor||now.orphans>pre.orphans||now.longest>pre.longest+2||
        now.coverage<pre.coverage*.9)return false;
    q.alongside=a.foot;
@@ -91,7 +96,7 @@ export function retainPeers<T>(choices:T[]){
 }
 // Scope: only a substitute that passed the above equality tests. Do not
 // relabel an unaltered page as a fresh type and never move settled tables.
-export function adjacentChoice(edge:any,prior:readonly string[],penalty:(p:readonly string[],c:string)=>number){
+export function adjacentChoice(edge:MeasuredEdge,prior:readonly string[],penalty:(p:readonly string[],c:string)=>number){
  const x=edge?.composition;
  if(!x?.option)return true;
  if(!x.alongside||!edge.foot||!prior.length)return false;

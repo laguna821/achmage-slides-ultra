@@ -1,3 +1,5 @@
+import { makeElement, layoutStyles } from "../../../src/v2/dom";
+type PageTrace={checks?:string[];[key:string]:unknown};
 /**
  * Final page proof. No change to the search, original paragraphs, their
  * order, or the number of pages. The words are read back from the actual
@@ -94,7 +96,7 @@ function physical(area:HTMLElement,shape:string,current?:HTMLElement[]):Profile|
    const em=parseFloat(s.fontSize);if(!Number.isFinite(em)||em<7)return;
    low=Math.min(low,em);high=Math.max(high,em);
    for(const m of v.data.matchAll(/\S+/gu)){
-    r.setStart(v,m.index!);r.setEnd(v,m.index!+m[0].length);
+    r.setStart(v,m.index);r.setEnd(v,m.index+m[0].length);
     const rects=Array.from(r.getClientRects()).filter(z=>z.width>0&&z.height>0);
     if(!rects.length)return;
     if(rects.length>1&&rects.some(t=>Math.abs(t.top-rects[0].top)>.5*em))breaks++;
@@ -122,7 +124,7 @@ function mark(p:HTMLElement,key:string){
  if(i<0||suffix.length>4)return false;
  // One indivisible printed word, no duplicate, no annotation in the source.
  const r=p.ownerDocument.createRange();r.setStart(node,i);r.setEnd(node,i+key.length+suffix.length);
- const chip=p.ownerDocument.createElement("span");chip.className="r6-repeated";r.surroundContents(chip);return true;
+ const chip=makeElement(p.ownerDocument,"span");chip.className="r6-repeated";r.surroundContents(chip);return true;
 }
 function spread(copy:HTMLElement,shape:string,name:Cue,ps:HTMLElement[],rate:number,width:number){
  const d=copy.ownerDocument,a=copy.firstElementChild as HTMLElement;
@@ -132,36 +134,34 @@ function spread(copy:HTMLElement,shape:string,name:Cue,ps:HTMLElement[],rate:num
  const make=shape==="direct";
  let box=a;
  if(make){
-  box=d.createElement("div");box.className="asu-passage asu-sequence";
-  for(const p of ps){const cell=d.createElement("div");cell.append(p);box.append(cell)}
+  box=makeElement(d,"div");box.className="asu-passage asu-sequence";
+  for(const p of ps){const cell=makeElement(d,"div");cell.append(p);box.append(cell)}
   copy.replaceChildren(box);
  }
  box.dataset.r6Line=name.role;
  const lens=ps.map(e=>canon(text(e)).length);
  const ratio=Math.max(.33,Math.min(.65,Math.sqrt(lens[0])/(Math.sqrt(lens[0])+Math.sqrt(lens[1]))));
  const across=name.role==="parallel"||name.role==="counter"&&total<234||name.role==="question"&&lens[0]>=20&&lens[1]<210;
- box.style.display="grid";box.style.alignItems="center";box.style.margin="0";box.style.width="100%";
- box.style.gridTemplateColumns=across?"minmax(0,"+ratio+"fr) minmax(0,"+(1-ratio)+"fr)":"minmax(0,1fr)";
- box.style.gap=(across?Math.min(85,width*.049):Math.max(20,Math.min(53,rate*.54)))+"px";
+ layoutStyles(box,{"display":"grid","align-items":"center","margin":"0","width":"100%","grid-template-columns":across?"minmax(0,"+ratio+"fr) minmax(0,"+(1-ratio)+"fr)":"minmax(0,1fr)","gap":(across?Math.min(85,width*.049):Math.max(20,Math.min(53,rate*.54)))+"px"});
  for(const p of ps){
-   p.style.margin="0";p.style.minWidth="0";p.style.border="0";p.style.background="none";p.style.padding="0";p.style.borderRadius="0";
+   layoutStyles(p,{"margin":"0","min-width":"0","border":"0","background":"none","padding":"0","border-radius":"0"});
  }
  if(name.role==="voice"||name.role==="marked"||name.role==="turns")return placeField(box,ps,name,rate);
  if(name.role==="echo"&&name.key){
    if(!mark(first,name.key)||!mark(last,name.key))return false;
-   first.style.width="90%";last.style.marginLeft="8%";last.style.borderTop="2px solid var(--key)";last.style.paddingTop=".48em";
+   layoutStyles(first,{"width":"90%"});layoutStyles(last,{"margin-left":"8%","border-top":"2px solid var(--key)","padding-top":".48em"});
  }else if(across){
    if(name.role==="parallel"){
-     for(const p of ps){p.style.borderTop=".073em solid var(--accent)";p.style.paddingTop=".52em"}
-     box.style.alignItems="start";
+     for(const p of ps){layoutStyles(p,{"border-top":".073em solid var(--accent)","padding-top":".52em"})}
+     layoutStyles(box,{"align-items":"start"});
    }else{
-     last.style.borderLeft=".09em solid var(--accent)";last.style.paddingLeft=".72em";
+     layoutStyles(last,{"border-left":".09em solid var(--accent)","padding-left":".72em"});
      const target=name.role==="question"?first:last;
-     target.style.fontWeight="650";target.style.color="var(--key)";
+     layoutStyles(target,{"font-weight":"650","color":"var(--key)"});
    }
  }else{
-   last.style.borderTop=".061em solid var(--accent)";last.style.paddingTop=".5em";
-   if(name.role==="counter")last.style.fontWeight="610";
+   layoutStyles(last,{"border-top":".061em solid var(--accent)","padding-top":".5em"});
+   if(name.role==="counter")layoutStyles(last,{"font-weight":"610"});
  }
  return true;
 }
@@ -185,7 +185,7 @@ function goal(p:Profile,a:HTMLElement,count:number){
  return Math.max(p.floor,Math.min(topAllowed,Math.floor(room),Math.floor(102*p.floor/p.ceiling)));
 }
 const summary=(v:Profile)=>({min:Math.round(v.floor*10)/10,max:Math.round(v.ceiling*10)/10,area:+v.fill.toFixed(3),lines:v.rows.map(t=>t.lines),breaks:v.breaks,short:v.short});
-export function finishProse(area:HTMLElement,html:string,blocks:Block[],limit:number,trial:(s:string)=>boolean,valid:()=>boolean,trace:any){
+export function finishProse(area:HTMLElement,html:string,blocks:Block[],limit:number,trial:(s:string)=>boolean,valid:()=>boolean,trace:PageTrace|undefined){
  const shape=stock(area);if(!shape||!limit||limit<0)return;
  const ps=collect(area),visible=text(area),size=canon(visible).length;
  if(!ps.length||ps.length!==blocks.length||ps.length>4||size<3||size>540||!/[가-힣]/u.test(visible)||canon(ps.map(text).join(""))!==canon(visible))return;
@@ -199,12 +199,11 @@ export function finishProse(area:HTMLElement,html:string,blocks:Block[],limit:nu
  if(area.querySelector("a,em,b,i,u,mark,code,pre,sub,sup,br,svg,img,video,canvas,iframe,math,table,figure,blockquote,hr,ul,ol,.r6,.asu-prose-view,[data-figure],[data-variant],[data-viz],[contenteditable=true],[data-font-lock],[style*='position: absolute']"))return;
  for(const [j,b] of blocks.entries()){
    if(b.kind!=="flow"||!b.html||!/^<p(?:\s|>)/u.test(b.html)||b.semantics?.graph?.callout)return;
-   const original=area.ownerDocument.createElement("template");
-   original.innerHTML=b.html;
-   if(marked!==undefined&&j===0&&(original.content.querySelectorAll("strong").length!==1||
-     original.content.querySelector("strong")?.textContent!==marked))return;
-   if(original.content.childElementCount!==1||original.content.firstElementChild?.tagName!=="P"||
-     canon(original.content.textContent??"")!==canon(text(ps[j])))return;
+   const original=new DOMParser().parseFromString(b.html,"text/html").body;
+   if(marked!==undefined&&j===0&&(original.querySelectorAll("strong").length!==1||
+     original.querySelector("strong")?.textContent!==marked))return;
+   if(original.childElementCount!==1||original.firstElementChild?.tagName!=="P"||
+     canon(original.textContent??"")!==canon(text(ps[j])))return;
  }
  const pre=physical(area,shape);if(!pre||pre.floor<10||pre.ceiling>106)return;
  const meta=cue(blocks,ps,shape,marked);
@@ -240,11 +239,8 @@ export function finishProse(area:HTMLElement,html:string,blocks:Block[],limit:nu
   for(const [i,p] of raw.entries()){
    if(multiplier>1.01){
     const px=Math.ceil(before[i]*multiplier);
-    p.style.fontSize=px+"px";p.style.lineHeight=target>58?"1.34":"1.42";
-    p.style.letterSpacing=target>58?"-.033em":"-.021em";
-    p.style.wordBreak="keep-all";p.style.overflowWrap="anywhere";
-    p.style.textWrap=canon(text(p)).length<=78?"balance":"pretty";
-    if(shape==="direct"&&name.role==="prose")p.style.marginBlock=ps.length===1?"0":".24em";
+    layoutStyles(p,{"font-size":px+"px","line-height":target>58?"1.34":"1.42","letter-spacing":target>58?"-.033em":"-.021em","word-break":"keep-all","overflow-wrap":"anywhere","text-wrap":canon(text(p)).length<=78?"balance":"pretty"});
+    if(shape==="direct"&&name.role==="prose")layoutStyles(p,{"margin-block":ps.length===1?"0":".24em"});
     p.dataset.r6Body=shape;
    }
   }
@@ -312,16 +308,15 @@ function paragraphs(a:HTMLElement){return Array.from(a.querySelectorAll<HTMLElem
 function canProve(a:HTMLElement,ps:HTMLElement[],blocks:Block[]){
  if(!ps.length||ps.length>6||blocks.length!==ps.length||a.querySelector(rejectBody))return false;
  if(canon(text(a))!==canon(ps.map(text).join("")))return false;
- const tpl=a.ownerDocument.createElement("template");
  for(const [j,p] of ps.entries()){
   const b=blocks[j];
   if(b.kind!=="flow"||!b.html||b.semantics?.graph?.callout||!/^<p(?:\s|>)/u.test(b.html))return false;
-  tpl.innerHTML=b.html;
-  if(tpl.content.childElementCount!==1||tpl.content.querySelector(rejectBody))return false;
-  if(!canon(text(p))||canon(text(p))!==canon(tpl.content.textContent??""))return false;
+  const tpl=new DOMParser().parseFromString(b.html,"text/html").body;
+  if(tpl.childElementCount!==1||tpl.querySelector(rejectBody))return false;
+  if(!canon(text(p))||canon(text(p))!==canon(tpl.textContent??""))return false;
   if(Array.from(p.querySelectorAll("*")).some(t=>!['BR','STRONG','EM','MARK','S','DEL','SPAN','B','I','U','SMALL'].includes(t.tagName)))return false;
   // A source line break is as binding as the emphasis that surrounds it.
-  if(tpl.content.querySelectorAll("br").length!==p.querySelectorAll("br").length)return false;
+  if(tpl.querySelectorAll("br").length!==p.querySelectorAll("br").length)return false;
  }
  return true;
 }
@@ -350,7 +345,7 @@ function axes(ps:HTMLElement[]){
  }
  return out.join(".");
 }
-export function finishWhole(area:HTMLElement,html:string,blocks:Block[],limit:number,trial:(s:string)=>boolean,valid:()=>boolean,trace:any){
+export function finishWhole(area:HTMLElement,html:string,blocks:Block[],limit:number,trial:(s:string)=>boolean,valid:()=>boolean,trace:PageTrace|undefined){
  const initial=paragraphs(area);
  if(!canProve(area,initial,blocks)){if(trace)trace.reason="source";return}
  const order=axes(initial),profile=physical(area,"article",initial);
@@ -369,8 +364,7 @@ export function finishWhole(area:HTMLElement,html:string,blocks:Block[],limit:nu
    const factor=aim/profile.floor;
    const next=saved.cloneNode(true) as HTMLElement;
    for(const [i,p] of paragraphs(next).entries()){
-    p.style.fontSize=(Math.round(pSizes[i]*factor*10)/10)+"px";
-    p.style.wordBreak="keep-all";p.style.overflowWrap="anywhere";
+    layoutStyles(p,{"font-size":(Math.round(pSizes[i]*factor*10)/10)+"px","word-break":"keep-all","overflow-wrap":"anywhere"});
     p.style.setProperty("--r6-read-ratio",String(Math.round(1000*pSizes[i]/profile.floor)/1000));
     p.setAttribute("data-r6-whole","prose");
     markInterval(p);

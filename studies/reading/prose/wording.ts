@@ -41,7 +41,7 @@ export function pressure(area:HTMLElement):Pressure|undefined{
    const node=w.currentNode as Text;
    for(const m of node.data.matchAll(/\S+/gu)){
     if(m[0].length<2)continue;
-    r.setStart(node,m.index!);r.setEnd(node,m.index!+m[0].length);
+    r.setStart(node,m.index);r.setEnd(node,m.index+m[0].length);
     const rects=Array.from(r.getClientRects()).filter(x=>x.width>.2&&x.height>1);
     if(rects.length<2||Math.max(...rects.map(q=>q.top))-Math.min(...rects.map(q=>q.top))<em*.58)continue;
     split++;
@@ -61,7 +61,7 @@ function better(a:Pressure,b:Pressure,original:Pressure){
  return a.split<b.split||a.split===b.split&&a.alone<b.alone||
   a.split===b.split&&a.alone===b.alone&&a.lines<b.lines;
 }
-export function arrangeWords(area:HTMLElement,html:string,probe:(html:string)=>number|undefined,fill:number,diag:any){
+export function arrangeWords(area:HTMLElement,html:string,probe:(html:string)=>number|undefined,diag:Record<string,unknown>|undefined){
  if(!html.includes("r6-words"))return;
  const pre=pressure(area);
  if(!pre||!pre.rows||!pre.split&&!pre.over)return;
@@ -87,17 +87,17 @@ export function arrangeWords(area:HTMLElement,html:string,probe:(html:string)=>n
    withWidth(Math.max(27,Math.min(width+3,47)),wide);
    withWidth(Math.max(27,Math.min(width,39)),html.replace('class="asu-relation','data-r6-wrapping="wide" class="asu-relation'));
  }
- let candidate=html,best=pre,cost=fill,steps=0;
+ let candidate=html,best=pre,steps=0;
  for(const v of variants){
   steps++;
   const trial=probe(v);
   if(trial===undefined||!isFinite(trial))continue;
   const now=pressure(area);
   if(!now||!better(now,best,pre))continue;
-  best=now;candidate=v;cost=trial;
+  best=now;candidate=v;
   if(!now.split&&!now.alone&&now.lines<=pre.lines+1)break;
  }
- if(best.split===pre.split&&best.alone===pre.alone&&best.over===pre.over){candidate=html;best=pre;cost=fill}
+ if(best.split===pre.split&&best.alone===pre.alone&&best.over===pre.over){candidate=html;best=pre}
  const last=probe(candidate);
  if(best.over||last===undefined||!Number.isFinite(last))return {failed:true as const};
  if(diag)diag.words={pre,best,steps,changed:html!==candidate};

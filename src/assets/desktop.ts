@@ -1,9 +1,26 @@
 import { brotliDecompress, brotliDecompressSync } from "node:zlib";
 
+// This prefix comes only from the digest-verified resource block.
+let koreanPrefix: Uint8Array | undefined;
+export function installLexicon(prefix: Uint8Array) {
+  koreanPrefix = prefix;
+}
+
+export function unpackTable(encoded: string): unknown {
+  const data = brotliDecompressSync(unpackDictionary(encoded));
+  return JSON.parse(new TextDecoder().decode(data)) as unknown;
+}
+
 // Decode only requested models, off the renderer thread. Garu's dictionary
 // is already compressed internally. Return owned buffers safe for transfer.
 export function expandModel(id: string, bytes: Uint8Array<ArrayBuffer>) {
-  if (id === "ko") return Promise.resolve(bytes);
+  if (id === "ko") {
+    if (!koreanPrefix) throw Error("Missing Slides Ultra lexicon in styles.css");
+    const model = new Uint8Array(koreanPrefix.length + bytes.length);
+    model.set(koreanPrefix);
+    model.set(bytes, koreanPrefix.length);
+    return Promise.resolve(model);
+  }
   return new Promise<Uint8Array<ArrayBuffer>>((resolve, reject) => {
     brotliDecompress(bytes, (error, output) => {
       if (error) reject(error);
@@ -21,8 +38,10 @@ export function expandRoles(bytes: Int8Array<ArrayBuffer>) {
 }
 
 export function unpackDictionary(encoded: string): Uint8Array<ArrayBuffer> {
-  const start = encoded.indexOf(":", 7) + 1;
-  const size = Number(encoded.slice(7, start - 1));
+  const header = /^(?:dict91|table91):(\d+):/.exec(encoded);
+  if (!header) throw new Error("Invalid asset header");
+  const start = header[0].length;
+  const size = Number(header[1]);
   if (!Number.isSafeInteger(size) || size < 1 || size > 4000000 ||
       encoded.length - start !== Math.ceil(size * 8 / 13) * 2) throw new Error("Invalid dictionary size");
   const digits = new Int16Array(128).fill(-1);
@@ -52,9 +71,14 @@ function restoreEnglish(bytes: Uint8Array) {
   let at = 4;
   for (let i = 0; i < 16; i++) for (let j = i; j < size; j += 16) lex[j] = bytes[at++];
   const json = new TextDecoder().decode(bytes.subarray(at));
-  let binary = "";
-  for (let i = 0; i < size; i += 8192) binary += String.fromCharCode(...lex.subarray(i, i + 8192));
   const marker = '"lexicon":""';
   if (json.split(marker).length !== 2) throw new Error("Missing lexicon");
-  return new TextEncoder().encode(json.replace(marker, '"lexicon":"' + btoa(binary) + '"'));
+  return new TextEncoder().encode(json.replace(marker, '"lexicon":"' + base64(lex) + '"'));
+}
+
+export function base64(lex: Uint8Array) {
+  const size = lex.length;
+  let binary = "";
+  for (let i = 0; i < size; i += 8192) binary += String.fromCharCode(...lex.subarray(i, i + 8192));
+  return btoa(binary);
 }

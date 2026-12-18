@@ -106,7 +106,7 @@ function analyze(fs:MeasurementFrame[],dec:DecisionTrace,out:Proposition[],limit
         });
         const shared:ResolutionTrace["shared"]=[];
         for(const k of ["entity","unit","field","condition"] as const){
-          const assigned=rows.flatMap(r=>r[k]?[r[k]!]:[]);
+          const assigned=rows.flatMap(r=>r[k]?[r[k]]:[]);
           if(!assigned.length)continue;
           const mixed=unique(assigned)>1;
           if(k==="condition"){
@@ -121,9 +121,9 @@ function analyze(fs:MeasurementFrame[],dec:DecisionTrace,out:Proposition[],limit
           for(const r of rows)if(!r[k])assign(r,k,assigned[0],"context");
         }
         for(const k of ["entity","field","unit","condition"] as const){
-          const refs=new Map(rows.flatMap(r=>r[k]?[[id(r[k]!),r[k]!] as const]:[]));
+          const refs=new Map(rows.flatMap(r=>r[k]?[[id(r[k]),r[k]] as const]:[]));
           for(const donor of refs.values()){
-            const receivers=rows.flatMap((r,i)=>r[k]&&id(r[k]!)===id(donor)?[i]:[]);
+            const receivers=rows.flatMap((r,i)=>r[k]&&id(r[k])===id(donor)?[i]:[]);
             if(receivers.length>1)shared.push({role:k,donor,receivers});
           }
         }

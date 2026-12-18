@@ -90,7 +90,7 @@ function observation(first:number,last:number,t:ResolutionTrace):Observation{
   const sharing=t.shared.map(s=>({role:s.role,donor:address(s.donor),receivers:[...s.receivers]}));
   const bindings=t.rows.map(r=>{
     const binding:Binding={};
-    for(const k of roles)if(r[k])binding[k]=address(r[k]!);
+    for(const k of roles)if(r[k])binding[k]=address(r[k]);
     if(r.fieldParts)binding.fieldParts=r.fieldParts.map(address);
     return binding;
   });

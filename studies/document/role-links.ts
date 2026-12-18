@@ -58,7 +58,7 @@ export function resolveRoleLinks(input:readonly ObservationFrame[],opts:LinkOpti
     domains.push(axes);row.domain=axes;
     for(const role of observationRoles){
       if(role==="value"||role==="axis")continue;
-      const refs=unique([...local(row,role).map(c=>c.ref),...(row[role]?[row[role]!]:[])]);
+      const refs=unique([...local(row,role).map(c=>c.ref),...(row[role]?[row[role]]:[])]);
       if(refs.length>1){multiple=true;ambiguous.add("competing-"+role);continue}
       if(refs.length===1)row[role]=refs[0];
     }

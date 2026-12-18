@@ -53,7 +53,7 @@ function json(text:string):RecordRow[]|undefined {
   // keys and positions that would be lost in a JSON.parse object round trip.
   JSON.parse(text);
   const items=text.matchAll(/"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null|[{}[\],:]/gu);
-  function next(){return items.next().value as RegExpExecArray|undefined;}
+  function next(){const item=items.next();return item.done?undefined:item.value;}
   const field=(m:RegExpExecArray):Field=>({
     from:m.index,to:m.index+m[0].length,
     value:m[0][0]==='"'?String(JSON.parse(m[0])):m[0],

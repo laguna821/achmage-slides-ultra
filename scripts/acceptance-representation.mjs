@@ -1,5 +1,6 @@
 // Pin the block compositor for its geometry and attribution contracts.
 // The document compositor runs in acceptance-reader51 and the default browser matrix.
+import { installBrowserStyles } from "./browser-styles.mjs";
 import { build } from "esbuild";
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
@@ -80,7 +81,7 @@ await page.route(/^https?:/, (route) => {
   requests.push(route.request().url());
   return route.abort();
 });
-await page.addStyleTag({ content: readFileSync("styles.css", "utf8") });
+await installBrowserStyles(page);
 await page.addScriptTag({ content: bundle.outputFiles[0].text });
 
 const fixture = readFileSync("examples/haeon-2032.md", "utf8").replace(

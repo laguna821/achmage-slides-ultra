@@ -123,7 +123,7 @@ function assembleObservations(run:readonly Sentence[],source?:Observations):Read
       axis=witness(c.raw,c.owner,np[0].start,np.at(-1)!.end);
     }
     if(!axis||axis.owner!==c.owner||axis.end>slot.left||axis.start<span.start||
-       !validName(axis)||axes.some(x=>x.text.toLowerCase()===axis!.text.toLowerCase()))return;
+       !validName(axis)||axes.some(x=>x.text.toLowerCase()===axis.text.toLowerCase()))return;
     const syntax=heads("finite-head").filter(x=>local&&x.start===local.start&&x.end===local.end);
     const verb=syntax[0];
     if(!i)predicate=verb;

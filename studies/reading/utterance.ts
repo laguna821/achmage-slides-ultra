@@ -1,3 +1,4 @@
+import type {Block} from "../../src/v2/source";
 import {scopes,type Sentence} from "./syntax";
 // Used *after* the pinned tagger. It can reject a false terminal question;
 // it cannot turn a purpose or a quotation into a statement of fact.
@@ -14,7 +15,7 @@ export function act(s:Sentence):"open"|"dependent"|"unknown"{
  }
  return "unknown";
 }
-export function isQuestion(b:any,nominal:boolean){
+export function isQuestion(b:Block|undefined,nominal:boolean){
  if(!nominal||b?.kind!=="flow"||b.node?.source?.token!=="paragraph_open"||
      b?.media?.length||b?.clips?.length)return nominal;
  const graph=b.semantics?.graph;

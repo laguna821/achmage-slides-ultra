@@ -43,7 +43,7 @@ export function trial(group:Region,basis:string,scope:Scope,data:UnitRow[],resid
   });
   if(new Set(rows.flatMap(r=>r.axis?[key(r.axis)]:[])).size!==rows.length)why.add("axis");
   for(const k of ["field","unit","entity","condition"] as const){
-    if(new Set(rows.map(r=>r[k]?key(r[k]!):"")).size>1)why.add("mixed-"+k);
+    if(new Set(rows.map(r=>r[k]?key(r[k]):"")).size>1)why.add("mixed-"+k);
   }
   if(residual.some(a=>a.kind==="unknown"||!a.proof.length))why.add("unbound-number");
   const rights=rows.map(r=>id(r.value)),reasons=[...why].sort();

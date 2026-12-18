@@ -1,3 +1,4 @@
+import type {ProseChoice} from "../proseViews";
 /**
  * One-way inclusion of an immediately preceding, non-finite continuation.
  * It stays outside the relation. It is never a heading, row name, measure
@@ -20,14 +21,14 @@ export function needs(a:Paragraph|undefined,b:Paragraph|undefined){
  const x=key(a),y=key(b);
  return x.size>0&&[...x].some(t=>y.has(t));
 }
-export function adjacent(rows:any[][],ps:(Paragraph|undefined)[],reserved:Set<number>,fences:ReadonlySet<number>,frag:Fragment,trace:any){
+export function adjacent(rows:ProseChoice[][],ps:(Paragraph|undefined)[],reserved:Set<number>,fences:ReadonlySet<number>,frag:Fragment,trace:Record<string,unknown>[]|undefined){
  for(let j=1;j<ps.length;j++){
    if(fences.has(j)||reserved.has(j)||reserved.has(j-1)||rows[j-1].length||!rows[j].length)continue;
    const prev=ps[j-1],p=ps[j];
    if(!p||!prev||!needs(prev,p))continue;
    const main=rows[j].find(t=>t.start===j&&t.end===j+1&&t.composition?.source==="syntax"&&
     ["amounts","actions","activities","examples","pairs","parallels"].includes(t.composition.kind)&&!t.composition.plain);
-   if(!main)continue;
+   if(!main?.composition)continue;
    const text=frag(prev.raw,prev.marks,0,prev.raw.length);
    if(!text)continue;
    const role="overture",span={block:j-1,start:prev.offset,end:prev.offset+prev.raw.length,role};
@@ -36,7 +37,7 @@ export function adjacent(rows:any[][],ps:(Paragraph|undefined)[],reserved:Set<nu
    if(a<0)continue;
    const html=main.html.slice(0,a)+' data-r6-companion="true">'+header+main.html.slice(a+1);
    const proof={...main.proof,spans:[span,...main.proof.spans]};
-   const choice={...main,html,start:j-1,benefit:138,cost:0,proof,originalInk:prev.units.map(t=>t.value).join("")+main.originalInk,
+   const choice:ProseChoice={...main,html,start:j-1,benefit:138,cost:0,proof,originalInk:prev.units.map(t=>t.value).join("")+main.originalInk,
      composition:{...main.composition,offset:prev.offset,rule:"attached-fragment/"+main.composition.rule,grouped:true,independent:false,attached:true}};
    rows[j-1].push(choice);
    trace?.push({status:"fragment",at:j-1,with:j,kind:main.composition.kind});

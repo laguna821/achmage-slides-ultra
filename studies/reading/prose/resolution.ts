@@ -1,3 +1,4 @@
+import type {MeasuredEdge} from "./rhythm";
 /** Additional detail must be a strict partition refinement of the evidence
  * in an already admissible display. It cannot change the set of messages.
  * Object identity, family scores and topic strings do not grant this right.
@@ -30,7 +31,7 @@ export function refines(broad:Interval[],narrow:Interval[]){
  }
  return j===narrow.length&&expanded>=2;
 }
-function fits(a:any,b:any){
+function fits(a:MeasuredEdge,b:MeasuredEdge){
  if(!a.composition||!b.composition||a.composition.source!=="form"||b.composition.source!=="syntax")return;
  if(a.composition.plain||b.composition.plain||a.composition.attached||b.composition.attached||
     a.composition.option||b.composition.option||a.aligned||b.aligned||a.retained||b.retained||a.figure||b.figure||
@@ -46,10 +47,10 @@ function fits(a:any,b:any){
     !old||!now||old.orphans<now.orphans||!isFinite(now.floor)||now.floor<b.composition.floor?"type":
     // Discount only the different fixed type benefit. Every other cost,
     // including the measured reading cost, stays charged.
-    b.cost+Math.min(b.benefit,138)>a.cost+Math.min(a.benefit,138)?"cost":"";
+    b.cost+Math.min(b.benefit??NaN,138)>a.cost+Math.min(a.benefit??NaN,138)?"cost":"";
  return {obstacle,before:old?.floor,after:now?.floor,orphans:[old?.orphans,now?.orphans],first:a.cost,second:b.cost};
 }
-export function resolution<T>(edges:T[],density:string):T[]{
+export function resolution<T extends MeasuredEdge>(edges:T[],density:string):T[]{
  if(density!=="dense")return edges;
  // Keep the broader layout as a reachable fallback. A verified
  // refinement may outrank it only among identical duties and risk.
@@ -58,9 +59,9 @@ export function resolution<T>(edges:T[],density:string):T[]{
    const valid=edges.filter(b=>fits(a,b)?.obstacle==="");
    if(valid.length===1){
      const current=valid[0];
-     const cost=(a as {cost:number}).cost;
+     const cost=a.cost;
      preferred.set(current,Math.min(preferred.get(current)??Infinity,cost-1));
    }
  }
- return edges.map(e=>preferred.has(e)?{...e,cost:Math.min((e as {cost:number}).cost,preferred.get(e)!)}:e);
+ return edges.map(e=>preferred.has(e)?{...e,cost:Math.min(e.cost,preferred.get(e)!)}:e);
 }

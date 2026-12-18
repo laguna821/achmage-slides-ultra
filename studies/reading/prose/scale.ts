@@ -1,3 +1,4 @@
+import { layoutStyles } from "../../../src/v2/dom";
 /**
  * Measure the actual heading letters, not the size inherited by a wrapper.
  * This never changes the source, a manual placement, an image footprint,
@@ -102,12 +103,12 @@ export function fitRoles(area:HTMLElement,html:string,base:number,trial:(s:strin
      if(!e||roles(e)!==t.role)continue;
      const px=round(t.size+fraction*(t.goal-t.size));
      if(px<=t.size+2)continue;
-     e.style.fontSize=px+"px";e.style.lineHeight=""+t.line;
+     layoutStyles(e,{"font-size":px+"px","line-height":""+t.line});
      e.dataset.r6Measured=t.role;
-     e.style.wordBreak="keep-all";e.style.overflowWrap="anywhere";
-     if(t.role==='headline')e.style.textWrap="balance";
+     layoutStyles(e,{"word-break":"keep-all","overflow-wrap":"anywhere"});
+     if(t.role==='headline')layoutStyles(e,{"text-wrap":"balance"});
      const label=e.querySelector<HTMLElement>(':scope > .asu-callout-title');
-     if(label&&label.style.fontSize==='')label.style.fontSize=".93em";
+     if(label&&label.style.fontSize==='')layoutStyles(label,{"font-size":".93em"});
      log.push({role:t.role,from:Math.round(t.size*10)/10,to:px});
    }
    if(!log.length)break;

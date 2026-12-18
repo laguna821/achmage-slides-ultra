@@ -1,3 +1,4 @@
+import { installBrowserStyles } from "./browser-styles.mjs";
 import "./acceptance-context.mjs";
 import { build } from "esbuild";
 import { chromium } from "playwright-core";
@@ -92,7 +93,7 @@ await page.route(/^https?:/, (route) => {
   requests.push(route.request().url());
   return route.abort();
 });
-await page.addStyleTag({ content: readFileSync("styles.css", "utf8") });
+await installBrowserStyles(page);
 await page.addScriptTag({ content: bundle.outputFiles[0].text });
 
 try {

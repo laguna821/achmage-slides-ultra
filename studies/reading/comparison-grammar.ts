@@ -30,7 +30,7 @@ export function suffix(s:Ref,re:RegExp){
 export const omit=(s:Ref,re:RegExp)=>portion(s,re.exec(s.text)?.[0].length??0);
 
 const uncertain=/\b(?:would|should|must|can|could|might|will|shall|may|reportedly|possibly|probably|approximately|imagine|imaginary|exercise|simulation|scenarios?|targets?|forecast\w*|predict\w*|expect\w*|projected|projections?|estimates?|estimated|planned|assum\w*|illustrations?|illustrative|examples?|fictional|hypothetical|dummy|practice|provisional|claimed?|claiming|says?|said|saying|told|reported|stated|alleged|suggests?|argued|according\s+to|as\s+per|quot(?:e|ed|es)|if|provided|except|excluding|unless|not|unverified|unconfirmed|incomparable|different\s+(?:periods?|dates?|denominators?|definitions?|units?|populations?))\b|예시|예제|가령|연습|가상|모의\s*(?:수치|자료|결과|실험)|시나리오|말했|계획\s*중|확정되지|(?:실제|관측|실측)(?:값|치)?이?\s*아니|가정하|가정한|가정해|가정이다|기대\s*(?:수익|효과|비용|매출)|전망|추정|예상|목표|잠정|전언|허구|예측|조건부|따르면|에\s*의하면|주장|발언|설명했|보도|(?:라|다)고\s*(?:했|말|전|밝|보|주장|적|진술)|(?:할|일)\s*(?:수|것|예정)|확인되지|불확실|각기\s*다른|서로\s*다른|비교할\s*수\s*없/iu;
-const punctuation=/[\uFFFC*_\x60~<>{}\[\]“”‘’「」『』«»"?？±≥≤≈≃…]|(?:^|\s)['’]|['’](?:\s|$)/u;
+const punctuation=/[\uFFFC*_\x60~<>{}[\]“”‘’「」『』«»"?？±≥≤≈≃…]|(?:^|\s)['’]|['’](?:\s|$)/u;
 export function uncertainSource(s:string){
   // Distinguish a noun serving as an activity adjunct from a prenominal
   // marker of illustrative data. Keep an unqualified imperative guarded.

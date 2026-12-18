@@ -5,7 +5,7 @@ import {syntax} from "./grammar";
 import {read} from "../../src/v6/parallel/read";
 import {interpret as events} from "../event/claims";
 import {clauses} from "../event/units";
-import {settle,id,key,intersects,mark,witness,type Ref,type Clause,type Draft} from "../event/model";
+import {settle,id,key,intersects,mark,type Ref,type Clause,type Draft} from "../event/model";
 import type {Options} from "../../src/v6/parallel/contracts";
 import type {MaterialReport} from "../../src/v6/materials/model";
 import {observationRoles,occurrence,sharedRoles,type RoleCandidate,type ResolutionTrace} from "../../src/v6/binding/model";
@@ -18,7 +18,7 @@ const signature=sourceReading;
 // supplied role and sharing edge. Do not erase conflicting actors or predicates.
 function subsumes(a:ResolutionTrace,b:ResolutionTrace){
   if(a.kind!==b.kind||a.scope!==b.scope||a.rows.length!==b.rows.length)return false;
-  return b.rows.every((row,j)=>observationRoles.every(k=>!row[k]||a.rows[j][k]&&occurrence(row[k])===occurrence(a.rows[j][k]!))&&
+  return b.rows.every((row,j)=>observationRoles.every(k=>!row[k]||a.rows[j][k]&&occurrence(row[k])===occurrence(a.rows[j][k]))&&
     (!row.fieldParts||JSON.stringify(row.fieldParts.map(occurrence))===JSON.stringify(a.rows[j].fieldParts?.map(occurrence))))&&
     b.shared.every(x=>a.shared.some(y=>x.role===y.role&&id(x.donor)===id(y.donor)&&x.receivers.join(",")===y.receivers.join(",")));
 }

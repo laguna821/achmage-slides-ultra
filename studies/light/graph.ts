@@ -150,7 +150,7 @@ export function collectGraph(raw:string,doc:MaterialReport,opts:Options={}):Inte
   const map=new Map<string,RoleDomain>();
   for(const e of ordered){
     e.via.sort();
-    const d=map.get(id(e.value))??{value:e.value,choices:{} as RoleDomain["choices"]};
+    const d=map.get(id(e.value))??{value:e.value,choices:{}};
     (d.choices[e.role]??=[]).push(e);map.set(id(e.value),d);
   }
   return {observations,domains:[...map.values()],mentions:[...mentions.values()].sort((a,b)=>a.start-b.start||a.end-b.end),

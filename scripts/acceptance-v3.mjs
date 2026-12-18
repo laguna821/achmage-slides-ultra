@@ -1,3 +1,4 @@
+import { installBrowserStyles } from "./browser-styles.mjs";
 import { checkRoutes } from "./acceptance-routes.mjs";
 import { checkComposition } from "./acceptance-composition.mjs";
 import { build } from "esbuild";
@@ -96,7 +97,7 @@ await page.route(/^https?:/, (route) => {
   requests.push(route.request().url());
   return route.abort();
 });
-await page.addStyleTag({ content: readFileSync("styles.css", "utf8") });
+await installBrowserStyles(page);
 await page.addScriptTag({ content: bundle.outputFiles[0].text });
 
 const fixture = readFileSync("examples/haeon-2032.md", "utf8").replace(

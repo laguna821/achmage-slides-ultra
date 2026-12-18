@@ -1,3 +1,4 @@
+import { installBrowserStyles } from "./browser-styles.mjs";
 import { build } from "esbuild";
 import { chromium } from "playwright-core";
 
@@ -65,7 +66,7 @@ try {
     window.createEl = (tag) => document.createElement(tag);
     window.sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   });
-  await page.addStyleTag({ content: readFileSync("styles.css", "utf8") });
+  await installBrowserStyles(page);
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
