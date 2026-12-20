@@ -14,8 +14,8 @@ const bundle = await build({
       import { SlidePreviewView } from "./src/view/slidePreviewView";
       import { DEFAULT_SETTINGS } from "./src/settingsDefaults";
       import { registerBundle } from "./src/v4/liveFonts";
-      import { PRETENDARD_WOFF2_DATAURL } from "./src/assets/fonts.generated";
-      Object.assign(window, { registerBundle, PRETENDARD_WOFF2_DATAURL, NoteRenderer, compose, surface, SlidePreviewView, DEFAULT_SETTINGS });`,
+      import { PRETENDARD_WOFF2_DATAURL, JETBRAINS_MONO_WOFF2_DATAURL } from "./src/assets/fonts.generated";
+      Object.assign(window, { registerBundle, PRETENDARD_WOFF2_DATAURL, JETBRAINS_MONO_WOFF2_DATAURL, NoteRenderer, compose, surface, SlidePreviewView, DEFAULT_SETTINGS });`,
     resolveDir: process.cwd(),
   },
   plugins: [
@@ -196,8 +196,9 @@ try {
         ...(first && {
           onFirstSection(snapshot) {
             call.first = snapshot.pages.length;
+            const previous = view.iframe.srcdoc;
             const painting=first(snapshot);
-            call.pendingAtCommit=view.iframe.srcdoc.includes("data-generation=");
+            call.pendingAtCommit=view.iframe.srcdoc !== previous && view.iframe.srcdoc.includes("data-generation=");
             call.paintBlocksLayout=!!painting;
             return painting;
           },
@@ -1161,7 +1162,7 @@ try {
     state.events["active-leaf-change"]();
   });
   await wait(
-    () => state.resume && sheets().length > 1 && /첫 섹션/.test(statusText()),
+    () => state.resume && sheets().length > 1 && /첫 (섹션|두 장)/.test(statusText()),
   );
   await slide.locator("#stage").press("ArrowRight", { timeout: 3000 });
   const activeFrame = await page.evaluate(() => {
@@ -1176,6 +1177,61 @@ try {
     await page.evaluate(() => view.iframe.contentWindow.achmageFrameIndex),
     1,
   );
+  // A deck of short sections can be smaller than the old byte threshold.
+  // Hold final delivery to prove Next works in the actual pending player.
+  await page.evaluate(() => {
+    state.coverless = false;
+    state.file = { basename: "첫 넘김", path: "첫 넘김.md", extension: "md" };
+    plugin.settings.layoutEngine = "semantic";
+    state.resume = null;
+    state.hold = state.editor = state.disk = Array.from(
+      { length: 8 }, (_, i) => "## 자료 " + (i + 1) + "\n\n관찰 문장 " + (i + 1) + ".",
+    ).join("\n\n");
+    state.events["active-leaf-change"]();
+  });
+  await wait(() => state.resume && sheets().length === 2 && /첫 두 장/.test(statusText()));
+  const pair = await page.evaluate(() => {
+    const call = state.calls.at(-1);
+    state.pairDoc = doc();
+    state.pairPages = sheets();
+    doc().getElementById("next").click();
+    const result = [
+      call.first, call.pendingAtCommit, call.paintBlocksLayout,
+      current() === state.pairPages[1], current().textContent.includes("관찰 문장 1"),
+      view.exportHtmlButton.disabled, view.exportMp4Button.disabled,
+      doc().getElementById("compose-layout").disabled,
+    ];
+    state.resume();
+    state.resume = state.hold = undefined;
+    return result;
+  });
+  assert.deepEqual(pair, [2, true, false, true, true, true, true, true]);
+  await wait(() => ready() && sheets().length > 2);
+  const navigation = await page.evaluate(() => {
+    const cards = [...doc().querySelectorAll("#stage > .slide")];
+    const buttons = [...doc().querySelectorAll("#sections button")];
+    const position = (n) =>
+      cards.every((c, i) => c.hidden === (i !== n) && c.inert === (i !== n)) &&
+      buttons.every((b, i) => b.getAttribute("aria-current") === String(i === n) &&
+        b.classList.contains("past") === (i <= n) &&
+        b.style.getPropertyValue("--done") === (i <= n ? "100%" : "0%"));
+    const kept = doc() === state.pairDoc && current() === state.pairPages[1] &&
+      state.pairPages.every((sheet, i) => sheet === sheets()[i]) && position(1);
+    const changes = new MutationObserver(() => {});
+    changes.observe(doc().body, {
+      attributes: true, subtree: true, attributeFilter: ["hidden", "inert", "aria-current"],
+    });
+    doc().getElementById("next").click();
+    const touched = new Set(changes.takeRecords().map((r) => r.target));
+    changes.disconnect();
+    const local = position(2) && cards.filter((c) => touched.has(c)).length === 2 &&
+      buttons.filter((b) => touched.has(b)).length === 2;
+    buttons.at(-1).click();
+    const end = position(cards.length - 1);
+    buttons[0].click();
+    return [kept, local, end, position(0), !view.exportHtmlButton.disabled];
+  });
+  assert.deepEqual(navigation, [true, true, true, true, true]);
   const beforeClose = await page.evaluate(async () => {
     const n = state.calls.length;
     save(state.initial);
@@ -1184,6 +1240,40 @@ try {
     return n === state.calls.length;
   });
   assert.equal(beforeClose, true);
+  const cachedMetrics = await page.evaluate(async () => {
+    const faces = await Promise.all([
+      new FontFace("Pretendard Variable", "url(" + PRETENDARD_WOFF2_DATAURL + ")", {weight:"100 900"}).load(),
+      new FontFace("JetBrains Mono", "url(" + JETBRAINS_MONO_WOFF2_DATAURL + ")", {weight:"100 800"}).load(),
+    ]);
+    let unregister = registerBundle(document, faces);
+    let planes = 0;
+    const record = (changes) => {
+      for (const change of changes) for (const node of change.addedNodes)
+        if (node.classList?.contains("achmage-measure-plane")) planes++;
+    };
+    const observer = new MutationObserver(record);
+    observer.observe(document.body, {childList:true});
+    const open = async () => {
+      planes = 0;
+      const deck = await compose("## 다시 읽기\n\n한글과 ABC", vault,
+        {...DEFAULT_SETTINGS, fontChoice:"pretendard", semanticSelection:"combined", cacheLayouts:true},
+        {}, {sourcePath:"글꼴 재사용.md", editable:true, livePreview:true});
+      record(observer.takeRecords());
+      return [deck.layoutStats.storage, planes, deck.preview.pages.map((p) => p.html)];
+    };
+    try {
+      const cold = await open(), warm = await open();
+      unregister();
+      unregister = registerBundle(document, faces);
+      const refreshed = await open();
+      return [cold[0], cold[1] >= 2, warm[0], warm[1], refreshed[0], refreshed[1],
+        JSON.stringify(cold[2]) === JSON.stringify(warm[2])];
+    } finally {
+      observer.disconnect();
+      unregister();
+    }
+  });
+  assert.deepEqual(cachedMetrics, ["miss", true, "hit", 0, "hit", 1, true]);
   // A fresh JS realm has no open-store map or previous in-memory deck.
   await page.reload();
   await page.addScriptTag({ content: bundle.outputFiles[0].text });

@@ -172,6 +172,12 @@ export async function compose(
     sectionCount = groups.length;
     if(!remaining)await cache.prepare(groups);
     options.signal?.throwIfAborted();
+    // On a cold open, make the first turn usable as soon as two pages are
+    // measured. Tiny notes keep their deferred mount, and the public HTML
+    // progress callback still reports a whole first section.
+    const paired = live && !!options.onFirstSection && !options.onPartial &&
+      (groups.length > 4 || markdown.length >= 8192);
+    let published = false;
     const pages = await paginate(
       groups,
       d,
@@ -185,18 +191,26 @@ export async function compose(
       live || options.onPartial
         ? (batch, count) => {
             if (
-              count !== 1 ||
+              published ||
               (!options.onFirstSection && !options.onPartial) ||
               options.signal?.aborted ||
               !batch.length ||
-              batch.some((p) => p.plan?.provisional)
+              (paired ? batch.length < 2 : count !== 1)
             )
+              return;
+            published = true;
+            const prefix = paired ? batch.slice(0, 2) : batch;
+            if (prefix.some((p) => p.plan?.provisional)) return;
+            // A saved box override needs the final identity map. A chart
+            // sequence can still change frame when the next group arrives.
+            if (live && !options.onPartial && (Object.keys(slideEdits).length ||
+                prefix.some((p) => (p.plan?.sequence?.alternatives.length ?? 0) > 1)))
               return;
             // Pagination appends to batch and key assignment mutates pages.
             // A partial view must own an immutable copy of that prefix.
             const first: PlayerState = {
               ...display,
-              pages: batch.map((p) => ({
+              pages: prefix.map((p) => ({
                 ...p,
                 plan: p.plan && structuredClone(p.plan),
               })),
@@ -210,7 +224,7 @@ export async function compose(
             };
             const opening = options.onFirstSection?.(first);
             options.onPartial?.(player(first, group, frame), count);
-            return opening;
+            return opening ?? (paired ? "interactive" : "published");
           }
         : undefined,
       remaining ? async()=>{await remaining;await cache.prepare(groups);} : undefined,

@@ -333,7 +333,7 @@ export async function paginate(
   book = new FigureBook({}),
   cache?: LayoutCache,
   prefs: Record<string, Preference> = {},
-  progress?: (pages: Page[], group: number) => void | Promise<void>,
+  progress?: (pages: Page[], group: number) => void | "published" | "interactive" | Promise<void>,
   joinAnalysis?: ()=>Promise<void>,
   staticOutput = false,
 ): Promise<Page[]> {
@@ -369,6 +369,12 @@ export async function paginate(
     let links = joinAnalysis ? [[]] : cache?.references ?? documentEvidence(groups);
     let chapter = 0;
     let lastYield = performance.now();
+    let behindPlayer = false;
+    const win = host.defaultView ?? window;
+    const scheduler = (win as Window & { scheduler?: {
+      yield?(): Promise<void>;
+      postTask?(task: () => void, options: { priority: "background"; signal?: AbortSignal }): Promise<void>;
+    } }).scheduler;
     const measures = measurementSession(d.font);
     const measured = new Map<string, number>();
     function width(html: string) {
@@ -393,13 +399,20 @@ export async function paginate(
       signal?.throwIfAborted();
       if (group && progress && !groups[group - 1].semantic?.provisional) {
         const painting = progress(pages, group);
-        if (painting) {
+        if (painting === "interactive") behindPlayer = true;
+        if (painting && typeof painting !== "string") {
           await painting;
           lastYield = performance.now();
-        } else if (group === 1 || performance.now() - lastYield > 20) {
-          await new Promise<void>((resolve) =>
-            (host.defaultView ?? window).setTimeout(resolve, 0),
-          );
+        } else if (painting || performance.now() - lastYield >= (behindPlayer ? 8 : 12)) {
+          // srcdoc navigation, parsing and input are separate browser tasks.
+          // A boosted yield continuation can run ahead of them repeatedly.
+          // Let all remaining layout use spare time without waiting for load,
+          // a paint count, or a minimum duration of the two-page preview.
+          if (behindPlayer && scheduler?.postTask)
+            await scheduler.postTask(() => undefined, { priority: "background", signal });
+          else if (!behindPlayer && scheduler?.yield)
+            await scheduler.yield();
+          else await new Promise<void>((resolve) => win.setTimeout(resolve, 0));
           lastYield = performance.now();
         }
         signal?.throwIfAborted();
