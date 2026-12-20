@@ -12,12 +12,19 @@ import monoPlate from "./scenes/mono.webp";
 import oxide from "./scenes/oxide.webp";
 import monoDark from "./scenes/mono-dark.webp";
 import oxideDark from "./scenes/oxide-dark.webp";
+import signatureDark from "./scenes/signature-dark.webp";
+import hallymDark from "./scenes/hallym-dark.webp";
+import spectrumLight from "./scenes/spectrum-light.webp";
+import bloomDark from "./scenes/bloom-dark.webp";
 
 const embedded = {
   pretendard: PRETENDARD_WOFF2_DATAURL,
   mono: JETBRAINS_MONO_WOFF2_DATAURL,
   google: GOOGLE_SANS,
-  plates: { signature, hallym, spectrum, bloom, mono:monoPlate, oxide, monoDark, oxideDark },
+  plates: {
+    signature, hallym, spectrum, bloom, mono: monoPlate, oxide,
+    monoDark, oxideDark, signatureDark, hallymDark, spectrumLight, bloomDark,
+  },
 };
 export type Visuals = typeof embedded;
 

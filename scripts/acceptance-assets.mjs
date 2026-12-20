@@ -20,11 +20,14 @@ const scenes = ["signature", "hallym", "spectrum", "bloom", "mono", "oxide"];
 const fonts = [...(read("src/assets/fonts.generated.ts") + read("src/v2/fonts.ts"))
   .matchAll(/data:font\/woff2;base64,[a-zA-Z0-9+/=]+/g)].map(([url]) => url);
 assert.equal(fonts.length, 3);
-const urls = [...fonts, ...[...scenes,"mono-dark","oxide-dark"].map((name) => "data:image/webp;base64," +
-  readFileSync("src/assets/scenes/" + name + ".webp").toString("base64"))];
+const names = [...scenes, "mono-dark", "oxide-dark", "signature-dark", "hallym-dark", "spectrum-light", "bloom-dark"];
+const images = names.map(name => readFileSync("src/assets/scenes/" + name + ".webp"));
+const imageBytes = images.reduce((n, image) => n + image.length, 0);
+assert.ok(imageBytes <= 1_050_000, "Offline background budget exceeded");
+const urls = [...fonts, ...images.map(image => "data:image/webp;base64," + image.toString("base64"))];
 const block = css.replaceAll("\r\n", "\n").split("/* ASU visuals:begin */")[1].split("/* ASU visuals:end */")[0];
 const packed = [...block.matchAll(/^\/\* (font\/woff2|image\/webp|ko-prefix) dict91:(\d+):(.+) \*\/$/gm)];
-assert.equal(packed.length, 12);
+assert.equal(packed.length, urls.length + 1);
 const digits = [...Array(94)].map((_, i) => String.fromCharCode(33+i)).filter(c => !['"', "'", "\\"].includes(c)).join("");
 function recover(length, encoded) {
   const binary = Buffer.alloc(Number(length));
@@ -49,7 +52,8 @@ for (const [i, url] of urls.entries()) {
   assert.equal("data:" + resource.kind + ";base64," + resource.bytes.toString("base64"), url);
   assert.ok(!js.includes(url), "Visual payload duplicated in main.js");
 }
-assert.equal(resources[11].kind, "ko-prefix");
+const prefix = resources[urls.length];
+assert.equal(prefix.kind, "ko-prefix");
 for (const {bytes} of Object.values(installation)) assert.ok(bytes < 5_000_000, "Sync file budget exceeded");
 
 // Every binary table in the plugin must be a JSON literal from the corresponding
@@ -81,7 +85,7 @@ const dictionaries = [...js.matchAll(/["']dict91:(\d+):([^"']+)["']/g)];
 assert.equal(dictionaries.length, 2);
 for (const [, length, encoded] of dictionaries) {
   const part = recover(length, encoded);
-  const ko = Buffer.concat([resources[11].bytes, part]);
+  const ko = Buffer.concat([prefix.bytes, part]);
   payloads.push((ko.equals(source[1]) ? ko : part).toString("base64"));
 }
 assert.equal(payloads.length, 4);
@@ -194,7 +198,7 @@ try {
   }, { role, syncTables });
   await page.addScriptTag({ content: js });
   assert.deepEqual(errors, [], "The installed bundle must load before testing its stylesheet");
-  const result = await page.evaluate(async ({ manifest, css, scenes, urls }) => {
+  const result = await page.evaluate(async ({ manifest, css, scenes, names, urls }) => {
     const check = (ok, label) => { if (!ok) throw Error(label); };
     const dir = ".test-config/plugins/custom-install";
     const load = async (styles) => {
@@ -207,29 +211,70 @@ try {
       await plugin.onload();
       return plugin;
     };
-    for (const invalid of ["", css.replace("font/woff2", "font/woffX"), css.replace("ko-prefix", "ko-damaged")]) {
+    for (const invalid of ["", css.replace("font/woff2", "font/woffX"), css.replace("image/webp", "image/bad!"),
+      css.replace("ko-prefix", "ko-damaged")]) {
       const reason = await load(invalid).then(() => "", (e) => e.message);
       check(reason.includes("styles.css"), "Expected styles.css rejection, got " + (reason || "no error"));
     }
+    // Instrument only WebP conversion. Do not count fonts or model work.
+    let conversions = 0, nativeScenes = 0;
+    const isScene = binary => binary.startsWith("RIFF") && binary.slice(8, 12) === "WEBP";
+    const native = Uint8Array.prototype.toBase64;
+    if (native) Uint8Array.prototype.toBase64 = function(...args) {
+      if (isScene(String.fromCharCode(...this.subarray(0, 12)))) {
+        conversions++;
+        nativeScenes++;
+      }
+      return native.apply(this, args);
+    };
+    const encode = window.btoa;
+    window.btoa = (binary) => {
+      if (isScene(binary)) conversions++;
+      return encode.call(window, binary);
+    };
     const plugin = await load(css.replaceAll("\r\n", "\n").replaceAll("\n", "\r\n"));
+    const startupScenes = conversions;
+    check(startupScenes === 0, "Startup must not convert an unopened theme");
     const visual = Array.from(document.querySelectorAll("style"), s => s.textContent)
       .find(s => s.includes('data:font/woff2;base64,'));
     check(visual && (visual.match(/@font-face\{/g) ?? []).length === 3, "Host font rules");
-    check((visual.match(/background-image:url\(/g) ?? []).length === 8, "Host scene rules");
+    check(!visual.includes("data:image/webp"), "Host must not preload all scenes");
     const used = [...visual.matchAll(/url\("(data:[^"]+)"\)/g)].map(m => m[1]);
-    check(used.length === 11 && urls.every((url,i) => used[i] === url), "Reconstructed host assets");
+    check(used.length === 3 && used.every((url,i) => urls[i] === url), "Reconstructed host fonts");
     const ready = Array.from(document.fonts).filter((f) => f.status === "loaded");
     check(ready.length >= 3, "Host font registration failed");
+    const current = plugin.settings.tier3WashMode;
+    const thumbnails = new Set();
+    for (const mode of ["light", "dark", "auto"]) {
+      // Exercise the original binary-string fallback on hosts with both paths.
+      if (native && mode === "dark") Uint8Array.prototype.toBase64 = undefined;
+      plugin.settings.tier3WashMode = mode;
+      for (const key of scenes) {
+        const dark = mode === "dark" || (mode === "auto" && ["signature","hallym","spectrum","oxide"].includes(key));
+        const name = key === "spectrum" ? (dark ? key : "spectrum-light") : dark ? key + "-dark" : key;
+        const url = plugin.sceneThumbnail(key);
+        check(url === urls[3 + names.indexOf(name)], mode + " " + key + " thumbnail bytes");
+        thumbnails.add(url);
+        check(plugin.sceneThumbnail(key) === url && conversions === thumbnails.size, "Lazy scene cache: " + name);
+        const image = new Image();
+        image.src = url;
+        await image.decode();
+        check(image.naturalWidth === 1672 && image.naturalHeight === 941, name + " dimensions");
+      }
+    }
+    window.btoa = encode;
+    if (native) Uint8Array.prototype.toBase64 = native;
+    check(nativeScenes === (native ? scenes.length : 0), "Unexpected native conversion count");
+    plugin.settings.tier3WashMode = current;
+    check(thumbnails.size === names.length, "Missing or duplicated theme background");
     const input = "# 작은 정원\n\n작년에는 12그루를 심었다. 올해는 18그루를 심었다.\n\nThe team planted 18 trees in 2025.";
     const options = { host: document, title: "Garden", captureVideoArtifact: true };
     const counts = [];
     for (const [index, key] of scenes.entries()) {
-      const settings = { ...plugin.settings, semanticSelection: "baseline", defaultTheme: key, tier3WashMode:"light", cacheLayouts: false };
+      const settings = { ...plugin.settings, semanticSelection: "baseline", defaultTheme: key,
+        tier3WashMode: key === "spectrum" ? "dark" : "light", cacheLayouts: false };
       plugin.renderer.updateSettings(settings);
-      document.body.innerHTML = '<div class="achmage-settings-tab"><button class="asu-preset" data-theme="' + key +
-        '"><div class="asu-plate"></div></button></div>';
       const photo = urls[index + 3];
-      check(getComputedStyle(document.querySelector(".asu-plate")).backgroundImage.includes(photo), key + " thumbnail");
       const deck = await plugin.renderer.renderMeasured(input, plugin.app.vault, options);
       const video = deck.videoArtifactDraft;
       check(video.frames.length === deck.slideCount && deck.slideCount > 0, key + " frames");
@@ -262,13 +307,13 @@ try {
     for (const cleanup of window.cleanups.reverse()) cleanup();
     check(!Array.from(document.querySelectorAll("style")).some(s => s.textContent === visual),
       "Host styles survived unload");
-    return { counts, hostFonts: ready.length, analyzed: window.analyzed };
-  }, { manifest, css, scenes, urls });
+    return { counts, hostFonts: ready.length, analyzed: window.analyzed, startupScenes, conversions, nativeScenes };
+  }, { manifest, css, scenes, names, urls });
   assert.ok(result.analyzed > 0, "No successful analysis in the shipped worker");
   assert.deepEqual(network, []);
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ installation, total: Object.values(installation).reduce((n, item) => n + item.bytes, 0),
-    models: 4, fonts: 3, scenes: 8, network: network.length, ...result }, null, 2));
+    models: 4, fonts: 3, scenes: names.length, imageBytes, network: network.length, ...result }, null, 2));
 } finally {
   await browser.close();
 }

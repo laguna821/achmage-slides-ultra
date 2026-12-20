@@ -77,6 +77,10 @@ function restoreEnglish(bytes: Uint8Array) {
 }
 
 export function base64(lex: Uint8Array) {
+  // Use the browser's byte encoder when available. Older Obsidian hosts still
+  // need the bounded binary-string path below.
+  const bytes: Uint8Array & { toBase64?(): string } = lex;
+  if (bytes.toBase64) return bytes.toBase64();
   const size = lex.length;
   let binary = "";
   for (let i = 0; i < size; i += 8192) binary += String.fromCharCode(...lex.subarray(i, i + 8192));

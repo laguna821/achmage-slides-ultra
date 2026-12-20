@@ -7,6 +7,7 @@ import type { Visuals } from "./visuals";
 // user overrides or external URLs into the presentation or video artifact.
 declare const ASU_VISUALS_SHA256: string;
 declare const ASU_VISUALS_TEMPLATE: string;
+declare const ASU_SCENE_KEYS: readonly (keyof Visuals["plates"])[];
 let installed: Visuals | undefined;
 
 export async function loadVisuals(plugin: Plugin) {
@@ -24,19 +25,31 @@ export async function loadVisuals(plugin: Plugin) {
   // These are fixed binary resources, never stylesheet or script input.
   // Build data URLs from checked bytes and a fixed list of MIME types.
   const rows = block.trimEnd().split("\n").slice(2);
-  if (rows.length !== 12) throw Error("Incomplete Slides Ultra stylesheet.");
+  const scenes = ASU_SCENE_KEYS;
+  const fontCount = 3;
+  const dictIndex = fontCount + scenes.length;
+  if (rows.length !== dictIndex + 1) throw Error("Incomplete Slides Ultra stylesheet.");
   const unpack = (i: number, kind: string) => {
     const prefix = "/* " + kind + " ";
     const row = rows[i];
     if (!row.startsWith(prefix) || !row.endsWith(" */")) throw Error("Invalid Slides Ultra resource");
     return unpackDictionary(row.slice(prefix.length, -3).replaceAll("* /", "*/"));
   };
-  const urls = rows.slice(0, 11).map((_, i) => {
-    const mime = i < 3 ? "font/woff2" : "image/webp";
-    return "data:" + mime + ";base64," + base64(unpack(i, mime));
-  });
-  installLexicon(unpack(11, "ko-prefix"));
-  const rules = ASU_VISUALS_TEMPLATE.replace(/__asu_(\d+)__/g, (_, i: string) => urls[Number(i)]);
+  const fonts = rows.slice(0, fontCount).map((_, i) =>
+    "data:font/woff2;base64," + base64(unpack(i, "font/woff2")));
+  installLexicon(unpack(dictIndex, "ko-prefix"));
+  const rules = ASU_VISUALS_TEMPLATE.replace(/__asu_(\d+)__/g, (_, i: string) => fonts[Number(i)]);
+  // Integrity covers every row up front. Only requested scenes pay the conversion cost.
+  const plates = {} as Visuals["plates"];
+  for (const [i, key] of scenes.entries()) {
+    let url: string | undefined;
+    Object.defineProperty(plates, key, {
+      enumerable: true,
+      get() {
+        return url ??= "data:image/webp;base64," + base64(unpack(fontCount + i, "image/webp"));
+      },
+    });
+  }
   const mounted = new WeakSet<Document>();
   const mount = (doc: Document) => {
     if (mounted.has(doc)) return;
@@ -51,8 +64,10 @@ export async function loadVisuals(plugin: Plugin) {
     workspace.iterateAllLeaves(leaf => mount(leaf.view.containerEl.ownerDocument));
     plugin.registerEvent(workspace.on("window-open", (_, win) => mount(win.document)));
   }
-  const [pretendard, mono, google, signature, hallym, spectrum, bloom, monoPlate, oxide, monoDark, oxideDark] = urls;
-  installed = { pretendard, mono, google, plates: { signature, hallym, spectrum, bloom, mono:monoPlate, oxide, monoDark, oxideDark } };
+  const [pretendard, mono, google] = fonts;
+  const bundle = { pretendard, mono, google, plates };
+  installed = bundle;
+  plugin.register(() => { if (installed === bundle) installed = undefined; });
 }
 
 export function visuals(): Visuals {

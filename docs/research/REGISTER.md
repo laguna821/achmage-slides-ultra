@@ -170,6 +170,7 @@
 | R-163 | `community-checks-and-offline-budget-531` | 5.3.1 커뮤니티 검토 오류 수정과 오프라인 설치 파일 크기 관리 | complete | 2026-12-18 | 2027-03-18 | [open](reports/R-163.md) |
 | R-164 | `standalone-browser-font-registration` | 브라우저 조판 검사에서 설치 글꼴 복원 | complete | 2026-12-18 | 2027-03-18 | [open](reports/R-164.md) |
 | R-165 | `ultra54-rendering` | 발표를 시작하는 첫 두 장과 후속 조판 | complete | 2026-12-20 | 2027-03-20 | [open](reports/R-165.md) |
+| R-166 | `ultra54-offline-assets` | 12개 배경의 오프라인 설치와 지연 복원 | complete | 2026-12-20 | 2027-03-20 | [open](reports/R-166.md) |
 <!-- research-register:end -->
 
 자동 생성 구간은 직접 수정하지 않는다. 보고서 frontmatter를 수정한 뒤 `npm run research:sync`를 실행한다.
