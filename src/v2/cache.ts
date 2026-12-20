@@ -2,7 +2,7 @@
 import {makeElement} from "./dom";
 import {taskObligations} from "../../studies/reading/task-tree";
 import {slideIntent} from "../../studies/reading/slide-intent";
-import {attachBundle} from "../v4/liveFonts";
+import {attachBundle, fontBundleKey} from "../v4/liveFonts";
 import type {design} from "./presets";
 import { externalImagePolicy, sceneArt } from "../settingsDefaults";
 import {clearMedia, filesFor, revision} from "../v4/media";
@@ -23,13 +23,23 @@ function styleEngineVersion(): string {
   const runtime = window as Window & { process?: { versions?: { chrome?: string } } };
   return runtime.process?.versions?.chrome ?? (runtime.process ? "desktop" : "browser");
 }
+const measuredFonts = new WeakMap<object, {
+  family: string;
+  ratio: number;
+  metrics: (string | number[] | string[][])[][];
+}>();
 async function fontMetrics(host:Document,d:ReturnType<typeof design>){
+  const bundle = fontBundleKey(host);
+  const ratio = host.defaultView?.devicePixelRatio ?? 1;
+  const cached = bundle && measuredFonts.get(bundle);
+  if (cached?.family === d.font && cached.ratio === ratio) return cached.metrics;
   const plane=makeElement(host,"iframe");
   plane.className="achmage-measure-plane";
   plane.setAttribute("aria-hidden","true");host.body.appendChild(plane);
   try{
     const doc=plane.contentDocument!;
-    if(!attachBundle(host,doc)){
+    const shared = attachBundle(host,doc);
+    if(!shared){
       const css=makeElement(doc,"style");
       css.textContent=d.css.slice(0,d.faceLength);
       doc.head.appendChild(css);
@@ -39,13 +49,16 @@ async function fontMetrics(host:Document,d:ReturnType<typeof design>){
     const fonts=["400 28px "+d.font,"760 40px "+d.font,'24px "JetBrains Mono"'];
     const loaded=await Promise.all(fonts.map(f=>doc.fonts.load(f,samples.join(""))));
     await doc.fonts.ready;
-    return fonts.map((f,i)=>{
+    const metrics = fonts.map((f,i)=>{
       probe.font=f;
       return [f,loaded[i].map(face=>[face.family,face.weight,face.status]),...samples.map(text=>{
         const m=probe.measureText(text);
         return [m.width,m.actualBoundingBoxAscent,m.actualBoundingBoxDescent];
       })];
     });
+    if (shared && bundle && loaded.every((faces) => faces.length > 0))
+      measuredFonts.set(bundle, { family: d.font, ratio, metrics });
+    return metrics;
   }finally{plane.remove()}
 }
 const SCHEMA = {
@@ -145,8 +158,8 @@ async function write(db: IDBDatabase, data: Snapshot) {
     cursor.onsuccess = () => {
       const c = cursor.result;
       if (!c) return;
-      const snapshot = c.value as Snapshot;
-      bytes += snapshot.bytes;
+      // Avoid deserializing the deck we just wrote merely to read its size.
+      bytes += c.primaryKey === data.id ? data.bytes : (c.value as Snapshot).bytes;
       if (++count > 25 || bytes > LIMIT) c.delete();
       c.continue();
     };
@@ -189,8 +202,6 @@ export class LayoutCache {
     )
       return;
     try {
-      this.db = await open(await location(vault));
-      this.id = await digest(opts.sourcePath);
       const {
         figureEdits,
         slideEdits,
@@ -222,23 +233,37 @@ export class LayoutCache {
       void upgradeSnapshot;
       this.preferences = groupPreferences?.[opts.sourcePath] ?? {};
       this.patches = figureEdits?.[opts.sourcePath] ?? {};
-      this.patch = await digest(
-        JSON.stringify([this.patches, this.preferences]),
-      );
-      this.engine = await digest(
-        JSON.stringify([
-          SCHEMA,settings.semanticSelection && settings.semanticSelection!=="baseline" ? ["reading-contract-p067-composition-1",externalImagePolicy(settings).allowed,settings.semanticSelection,staticOutput,await fontMetrics(host,designSpec),bodyWashOpacity,sceneOpacity,sceneLevels,tier3WashOpacity,tier3BgOverrides,assets] : "reading-52-guarded-reserve-11",
-          styleEngineVersion(),
-          settings.semanticSelection==="combined" ? opts.title : undefined,
-          style,
-          sceneArt(settings,assets).artStyle,
-          assets.mark,
-        ]),
-      );
-      this.source = await digest(JSON.stringify([opts.titleOrigin, opts.title, text]));
-      const value = (await request(
-        this.db.transaction("notes").objectStore("notes").get(this.id),
-      )) as Snapshot | undefined;
+      // Only the vault and path are needed to start the read. Validate the
+      // retrieved snapshot against all source, font and edit keys as before.
+      const semantic = settings.semanticSelection && settings.semanticSelection !== "baseline";
+      const [{ db, id, value }, patch, source, engine] = await Promise.all([
+        Promise.all([location(vault).then(open), digest(opts.sourcePath)]).then(async ([db, id]) => {
+          const value = (await request(
+            db.transaction("notes").objectStore("notes").get(id),
+          )) as Snapshot | undefined;
+          return { db, id, value };
+        }),
+        digest(JSON.stringify([this.patches, this.preferences])),
+        digest(JSON.stringify([opts.titleOrigin, opts.title, text])),
+        (semantic ? fontMetrics(host, designSpec) : Promise.resolve(null)).then((metrics) =>
+          digest(JSON.stringify([
+            SCHEMA,
+            semantic ? ["reading-contract-p067-composition-1", externalImagePolicy(settings).allowed,
+              settings.semanticSelection, staticOutput, metrics, bodyWashOpacity, sceneOpacity,
+              sceneLevels, tier3WashOpacity, tier3BgOverrides, assets] : "reading-52-guarded-reserve-11",
+            styleEngineVersion(),
+            settings.semanticSelection === "combined" ? opts.title : undefined,
+            style,
+            sceneArt(settings, assets).artStyle,
+            assets.mark,
+          ])),
+        ),
+      ]);
+      this.db = db;
+      this.id = id;
+      this.patch = patch;
+      this.source = source;
+      this.engine = engine;
       this.stats.storage = "miss";
       if (
         value?.engine !== this.engine ||

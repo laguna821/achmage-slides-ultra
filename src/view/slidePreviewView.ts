@@ -1051,16 +1051,18 @@ export class SlidePreviewView extends ItemView {
               : (state) => {
                   if (stale()) return;
                   this.setStatus("화면 갱신 중 · 내보내기 대기");
-                  // Avoid mounting and immediately discarding a second DOM
-                  // for short notes. A slow group can still unveil the immutable
-                  // prefix. Long notes get a head start on the first frame.
+                  // Two measured pages can already answer the first Next.
+                  // Defer a lone cover on a short note to avoid mounting
+                  // and immediately expanding a temporary player.
                   const show = () => {
                     if(stale())return;
                     opening = this.mount(state, path, 0, signal).then(() => {
-                      if (!stale()) this.setStatus("첫 섹션 준비 완료 · 나머지 갱신 중");
+                      if (!stale()) this.setStatus(state.pages.length === 2
+                        ? "첫 두 장 준비 완료 · 나머지 갱신 중"
+                        : "첫 섹션 준비 완료 · 나머지 갱신 중");
                     }, () => undefined);
                   };
-                  if (markdown.length >= 8192) show();
+                  if (state.pages.length >= 2 || markdown.length >= 8192) show();
                   else prefixTimer = window.setTimeout(show, 160);
                 },
         },

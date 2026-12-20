@@ -445,6 +445,7 @@ function installPlayer(
       return btn;
     });
   let sectionButtons = makeButtons();
+  let activeSection = -1;
   Object.defineProperties(window, {
     achmageGroupIndex: { get: () => Number(slides[current].dataset.section) },
     achmageFrameIndex: {
@@ -517,9 +518,19 @@ function installPlayer(
     el("count").textContent = current + 1 + " / " + slides.length;
     (el("prev") as HTMLButtonElement).disabled = !current;
     (el("next") as HTMLButtonElement).disabled = current === slides.length - 1;
-    sectionButtons.forEach((b, i) => {
+    // Section boundaries stay fixed until a preview patch. Walk only the
+    // intervening sections, including both ends for reverse jumps.
+    const before = activeSection;
+    let next = Math.max(0, before);
+    while (next > 0 && sections[next].i > current) next--;
+    while (next + 1 < sections.length && sections[next + 1].i <= current) next++;
+    activeSection = next;
+    const first = before < 0 ? 0 : Math.min(before, next);
+    const last = before < 0 ? sections.length - 1 : Math.max(before, next);
+    for (let i = first; i <= last; i++) {
+      const b = sectionButtons[i];
       const length = (sections[i + 1]?.i ?? slides.length) - sections[i].i;
-      b.style.flexGrow = String(length);
+      if (before < 0) b.style.flexGrow = String(length);
       b.style.setProperty(
         "--done",
         Math.max(
@@ -528,14 +539,8 @@ function installPlayer(
         ) + "%",
       );
       b.classList.toggle("past", sections[i].i <= current);
-      b.setAttribute(
-        "aria-current",
-        String(
-          sections[i].i <= current &&
-            (sections[i + 1]?.i ?? slides.length) > current,
-        ),
-      );
-    });
+      b.setAttribute("aria-current", String(i === next));
+    }
   }
   const canAnimate = () => !reduce && !prefersReduced && !doc.hidden;
   const entrance = mount(doc, engine, () => canAnimate() && !reading, createNode);
@@ -551,18 +556,27 @@ function installPlayer(
     resetReactions();
     entrance.start(slides[current]);
   };
-  function go(to: number, play = true) {
+  function go(to: number, play = true, reset = false) {
     stopEntry();
     doc.dispatchEvent(new Event("pagechange"));
+    const previous = current;
     current = Math.max(0, Math.min(slides.length - 1, to));
-    cards.forEach((c, i) => {
-      c.hidden = !reading && i !== current;
-      c.inert = c.hidden;
-    });
-    size();
+    if (reset) {
+      cards.forEach((c, i) => {
+        const hidden = !reading && i !== current;
+        if (c.hidden !== hidden) c.hidden = hidden;
+        if (c.inert !== hidden) c.inert = hidden;
+      });
+      size();
+    } else if (!reading && previous !== current) {
+      // A normal turn does not resize the stage. ResizeObserver handles
+      // viewport changes without a forced layout on every keystroke.
+      cards[previous].hidden = cards[previous].inert = true;
+      cards[current].hidden = cards[current].inert = false;
+    }
     status();
     if (reading) stage.scrollTop = cards[current].offsetTop;
-    else stage.scrollTop = 0;
+    else if (fullWidth || reset) stage.scrollTop = 0;
     (el("replay") as HTMLButtonElement).disabled =
       reading || reduce || prefersReduced;
     if (play) entrance.start(slides[current]);
@@ -573,7 +587,7 @@ function installPlayer(
     reading = !reading;
     stage.classList.toggle("reading", reading);
     el("read").textContent = reading ? "Present" : "Read";
-    go(current, false);
+    go(current, false, true);
   };
   el("fit").onclick = () => {
     fullWidth = !fullWidth;
@@ -581,7 +595,7 @@ function installPlayer(
     stage.classList.remove("reading");
     el("fit").textContent = fullWidth ? "Fit" : "Width";
     el("read").textContent = "Read";
-    go(current, false);
+    go(current, false, true);
   };
   stage.onscroll = () => {
     if (reading) {
@@ -1239,6 +1253,7 @@ function installPlayer(
       el("jump-hint").textContent = "";
       el("sections").replaceChildren();
       sectionButtons = makeButtons();
+      activeSection = -1;
       entries.length = 0;
       for (const entry of updated) entries.push(entry);
       el("editor-data").textContent = patch.entries;
@@ -1248,13 +1263,13 @@ function installPlayer(
       if (index.open) results();
       else el("results").replaceChildren();
       doc.dispatchEvent(new Event("previewpatch"));
-      go(patch.current, before !== slides[patch.current]);
+      go(patch.current, before !== slides[patch.current], true);
       if (reading) stage.scrollTop += offset;
       return true;
     };
   }
   new ResizeObserver(size).observe(stage);
-  go(current);
+  go(current, true, true);
 }
 export function player(
   state: PlayerState,
