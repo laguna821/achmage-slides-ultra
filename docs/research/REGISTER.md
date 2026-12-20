@@ -173,6 +173,7 @@
 | R-166 | `ultra54-offline-assets` | 12개 배경의 오프라인 설치와 지연 복원 | complete | 2026-12-20 | 2027-03-20 | [open](reports/R-166.md) |
 | R-167 | `ultra54-theme-toggle` | 여섯 테마의 명암 전환과 장 이동 우선권 | complete | 2026-12-20 | 2027-03-20 | [open](reports/R-167.md) |
 | R-168 | `ultra54-smart-snap` | 그룹 안 개별 선택과 화면 거리 정렬 | complete | 2026-12-20 | 2027-03-20 | [open](reports/R-168.md) |
+| R-169 | `ultra54-rich-editor` | 박스별 범위 서식과 원문 연결 보존 | complete | 2026-12-20 | 2027-03-20 | [open](reports/R-169.md) |
 <!-- research-register:end -->
 
 자동 생성 구간은 직접 수정하지 않는다. 보고서 frontmatter를 수정한 뒤 `npm run research:sync`를 실행한다.
