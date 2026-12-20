@@ -1,5 +1,13 @@
 # Achmage Slides Ultra 1920
 
+**[5.4.0 RC1 · 후보판 안내 / Release candidate](docs/release/5.4.0.md)**
+
+**D** 또는 하단 버튼으로 라이트·다크를 바꿉니다. **자동**으로 원래 밝기를 복원합니다. Obsidian에서는 카드를 다시 클릭해 개별 선택하고 **F2**로 문구를 편집합니다. Ctrl 또는 ⌘를 누른 채 끌면 정렬선에 붙지 않습니다. 후보판은 별도 테스트 볼트에 설치하세요.
+
+Press **D** or tap the bottom switch to change brightness. Select **Auto** to restore the theme. In Obsidian, click again to select an individual card, press **F2** to edit text and hold Ctrl or Command to drag freely. Use a separate test vault.
+
+## Stable release
+
 **5.3.1 · Antigravity** · [Install or update](#install-or-update) · [Release notes · 한국어 안내](docs/release/5.3.1.md) · [Earlier releases](docs/release) · [Research](docs/research/REGISTER.md)
 
 > **MP4** now records slide transitions and staggered card entrances. MP4에 장면 전환과 카드 등장 효과가 담깁니다. [Verification / 검증 기록](docs/execution/E-069.md)
