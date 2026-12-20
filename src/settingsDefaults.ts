@@ -147,6 +147,7 @@ export function swapLayout(s: AchmageSettings) {
  * recursively include the other side of the reversible swap. */
 function snapshot(input:Partial<AchmageSettings>) {
   const copy={...input};
+  delete copy.shareLibrary;
   delete copy.upgradeSnapshot;
   delete copy.priorUpgradeSnapshot;
   delete copy.olderUpgradeSnapshots;
@@ -192,6 +193,7 @@ export function swapSnapshot(input: AchmageSettings, earlier: boolean | number =
   backups[index] = snapshot(input);
   return migrate({
     ...snapshot(other),
+    shareLibrary: input.shareLibrary,
     ...savedComposition(other),
     ...backupFields(backups),
     settingsVersion: DEFAULT_SETTINGS.settingsVersion,
@@ -231,6 +233,7 @@ export function migrate(
     ...DEFAULT_SETTINGS,
     ...old,
     ...(restore && old ? savedComposition(old) : {}),
+    ...(input?.shareLibrary ? {shareLibrary:input.shareLibrary} : {}),
     externalImages: input?.externalImages !== false,
     presentationExternalImages: presentationPermission(input),
     previousSettings,

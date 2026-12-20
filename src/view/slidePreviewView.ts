@@ -479,6 +479,16 @@ export class SlidePreviewView extends ItemView {
         : mediaPermission(externalImagePolicy(this.plugin.settings).allowed, media.ownerDocument);
     };
     this.updateMedia();
+    const publishBtn = formats.createEl("button", { text: ko ? "웹에 공유" : "Share on the web" });
+    publishBtn.addEventListener("click",()=>{
+      share.open = false;
+      if(this.currentFile)this.plugin.openShare(this.currentFile);
+    });
+    const manageBtn = formats.createEl("button", { text: ko ? "공유한 슬라이드" : "Shared slides" });
+    manageBtn.addEventListener("click",()=>{
+      share.open = false;
+      this.plugin.openShare();
+    });
     const exportBtn = formats.createEl("button", {
       text: ko ? "HTML 문서" : "Export HTML",
     });

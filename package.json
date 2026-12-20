@@ -1,6 +1,6 @@
 {
   "name": "achmage-slides-ultra",
-  "version": "5.4.0",
+  "version": "6.0.0",
   "description": "Offline, adaptive Markdown presentations for Obsidian.",
   "main": "main.js",
   "scripts": {
@@ -57,6 +57,7 @@
     "acceptance:tri": "node scripts/tri-test.mjs && node scripts/triangulation-test.mjs && node scripts/tri-coverage.mjs && node scripts/tri-layout.mjs",
     "acceptance:v6": "node scripts/acceptance-v6.mjs && node scripts/acceptance-v6-layout.mjs && node scripts/acceptance-v6-media.mjs",
     "acceptance:release6": "node scripts/acceptance-release4.mjs --v6",
+    "acceptance:ultra6": "node scripts/acceptance-github6.mjs && node scripts/acceptance-device6.mjs && node scripts/acceptance-advanced6.mjs && node scripts/acceptance-share6.mjs",
     "acceptance:integrated": "node scripts/acceptance-reader51.mjs && node scripts/acceptance-license51.mjs && node scripts/acceptance-series.mjs"
   },
   "keywords": [
@@ -73,7 +74,8 @@
     "katex": "0.18.10",
     "markdown-it": "14.3.3",
     "mediabunny": "1.52.3",
-    "pele": "1.6.0"
+    "pele": "1.6.0",
+    "qrcode-generator": "2.0.4"
   },
   "devDependencies": {
     "@marp-team/marp-core": "5.0.2",

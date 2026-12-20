@@ -16,6 +16,7 @@ import { migrate, type Preset } from "./settingsDefaults";
 import { NoteRenderer } from "./v2/render";
 import { SlidePreviewView, SLIDE_VIEW_TYPE } from "./view/slidePreviewView";
 import { VideoExportService } from "./video/videoExportService";
+import { registerSharing, ShareDialog } from "./share/plugin";
 
 const MP4_FORMAT_NAME = "MP4";
 
@@ -33,6 +34,7 @@ export default class AchmageSlides extends Plugin {
     await this.injectBundledFonts();
     await this.loadSettings();
     this.renderer = new NoteRenderer(this.settings);
+    registerSharing(this);
     // v7.0 — 로컬 override 이미지를 미리 data URI로 읽어 렌더러에 주입(있을 때만).
     await this.resolveTier3Overrides();
     this.videoExportService = new VideoExportService({
@@ -147,6 +149,10 @@ export default class AchmageSlides extends Plugin {
     const loaded = (await this.loadData()) as Partial<AchmageSettings> | null;
     this.settings = migrate(loaded);
     if ((loaded?.settingsVersion ?? 0) < this.settings.settingsVersion) await this.saveData(this.settings);
+  }
+
+  openShare(file?:TFile,configure=false) {
+    new ShareDialog(this,file,configure).open();
   }
 
   private saving: Promise<void> = Promise.resolve();

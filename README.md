@@ -1,6 +1,10 @@
 # Achmage Slides Ultra 1920
 
-**[5.4.0 RC1 · 후보판 안내 / Release candidate](docs/release/5.4.0.md)**
+**[6.0.0 RC1 · 웹 공유 및 편집 안내 / Release candidate](docs/release/6.0.0.md)**
+
+**발표·저장 → 웹 공유**에서 개인 GitHub Pages를 연결합니다. 링크를 가진 누구나 발표를 볼 수 있습니다. 웹 편집과 볼트 원고는 독립적입니다. 다시 공유하면 같은 주소의 웹 편집본이 교체됩니다.
+
+**Playback → Web sharing** connects your own public GitHub Pages site. Browser edits stay on the web. Sharing again replaces the published deck at the same address. See the release notes for permissions, device registration and privacy.
 
 **D** 또는 하단 버튼으로 라이트·다크를 바꿉니다. **자동**으로 원래 밝기를 복원합니다. Obsidian에서는 카드를 다시 클릭해 개별 선택하고 **F2**로 문구를 편집합니다. Ctrl 또는 ⌘를 누른 채 끌면 정렬선에 붙지 않습니다. 후보판은 별도 테스트 볼트에 설치하세요.
 

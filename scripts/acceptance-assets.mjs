@@ -6,6 +6,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { brotliDecompressSync, gunzipSync } from "node:zlib";
 import { chromium } from "playwright-core";
 import { presentationStyles } from "./build-assets.mjs";
+import { studioPackage } from "./build-studio.mjs";
 
 const read = (path) => readFileSync(path, "utf8");
 const files = ["main.js", "styles.css", "manifest.json"];
@@ -81,6 +82,10 @@ const source = [...read("src/v4/languageData.ts").matchAll(/(?:wasm|ko|en): "([^
   .map(([, encoded]) => gunzipSync(Buffer.from(encoded, "base64")));
 source.push(Buffer.from(read("src/v4/roleData.ts").match(/ROLE_DATA="([^"]+)"/)[1], "base64"));
 const payloads = [...js.matchAll(/["']([a-zA-Z0-9+/=]{10000,})["']/g)].map(([, s]) => s);
+// Verify the deployment archive byte-for-byte separately from the 4 models.
+const { packed: studio } = await studioPackage();
+assert.equal(payloads.filter(p=>p===studio).length, 1, "Expected the matching Studio distribution");
+payloads.splice(payloads.indexOf(studio),1);
 const dictionaries = [...js.matchAll(/["']dict91:(\d+):([^"']+)["']/g)];
 assert.equal(dictionaries.length, 2);
 for (const [, length, encoded] of dictionaries) {
@@ -171,6 +176,7 @@ try {
         loadData() { return null; }
         saveData() {}
         addCommand() {}
+        registerEvent() {}
         registerView() {}
         addSettingTab() {}
         addRibbonIcon() {}
@@ -204,7 +210,7 @@ try {
     const load = async (styles) => {
       const plugin = new window.module.exports.default();
       plugin.manifest = { ...manifest, dir };
-      plugin.app = { vault: { adapter: { read(path) {
+      plugin.app = { vault: { on() {}, adapter: { read(path) {
         check(path === dir + "/styles.css", "Unexpected file read");
         return Promise.resolve(styles);
       } } } };

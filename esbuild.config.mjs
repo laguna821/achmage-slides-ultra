@@ -1,10 +1,12 @@
 import esbuild from "esbuild";
+import { studioPackage } from "./scripts/build-studio.mjs";
 import process from "process";
 import { builtinModules } from "node:module";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { desktopAssets, presentationStyles } from "./scripts/build-assets.mjs";
 
 const prod = process.argv[2] === "production";
+const studio = await studioPackage();
 const visuals = prod ? presentationStyles() : undefined;
 const outfile = "main.js";
 const thirdPartyBanner =
@@ -62,6 +64,7 @@ const context = await esbuild.context({
   minify: prod,
   banner: prod ? { js: thirdPartyBanner } : undefined,
   define: {
+    __ULTRA_STUDIO_ARCHIVE__: JSON.stringify(studio.packed),
     "process.env.NODE_ENV": prod ? '"production"' : '"development"',
   },
   platform: "node",

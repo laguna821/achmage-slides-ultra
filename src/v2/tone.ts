@@ -110,8 +110,9 @@ export function installTone(
   // Decode only this deck's companion plate after the first drawing opportunity.
   function prepare() {
     const rule = (doc.getElementById("tone-plate") as HTMLStyleElement | null)?.sheet?.cssRules[0] as CSSStyleRule | undefined;
-    const url = rule?.style.getPropertyValue("--plate").trim().match(/^url\("?(data:image\/webp;base64,[A-Za-z0-9+/=]+)"?\)$/)?.[1];
+    const url = rule?.style.getPropertyValue("--plate").trim().match(/^url\("?(data:image\/webp;base64,[A-Za-z0-9+/=]+|https:\/\/[^"()\s]+\/assets\/player\/v6-[a-f0-9]{64}\.webp)"?\)$/)?.[1];
     if (!url || doc.hidden) return;
+    if (url.startsWith("https:") && new URL(url).origin!==doc.location?.origin) return;
     prepared = new Image();
     prepared.decoding = "async";
     prepared.src = url;

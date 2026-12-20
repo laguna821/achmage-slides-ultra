@@ -205,6 +205,7 @@ export class LayoutCache {
       const {
         figureEdits,
         slideEdits,
+        shareLibrary,
         previousSettings,
         legacyLayout,
         olderUpgradeSnapshots,
@@ -226,6 +227,7 @@ export class LayoutCache {
       void tier3WashOpacity;
       void tier3BgOverrides;
       void slideEdits;
+      void shareLibrary;
       void previousSettings;
       void legacyLayout;
       void olderUpgradeSnapshots;

@@ -461,6 +461,7 @@ function installPlayer(
   let sectionButtons = makeButtons();
   let activeSection = -1;
   Object.defineProperties(window, {
+    achmageSlideNumber: { get: () => current + 1 },
     achmageGroupIndex: { get: () => Number(slides[current].dataset.section) },
     achmageFrameIndex: {
       get: () =>

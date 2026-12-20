@@ -33,9 +33,9 @@ export default defineConfig([
     },
   },
   {
-    files: ["src/tests/**/*.ts"],
+    files: ["src/tests/**/*.ts", "src/share/studio*.ts", "src/share/device.ts", "src/share/frame.ts", "src/share/web.ts", "src/share/document.ts"],
     rules: {
-      // Browser/CDP and Node harnesses intentionally use their own globals and
+      // Browser-only Studio and Browser/CDP and Node harnesses use their own globals and
       // console output; these are not Obsidian plugin runtime paths.
       "no-restricted-globals": "off",
       "obsidianmd/no-global-this": "off",

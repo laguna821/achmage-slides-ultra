@@ -51,6 +51,7 @@ export const TYPOGRAPHIC_SCALES: Record<
 // ---------------------------------------------------------------------------
 
 export interface AchmageSettings {
+  shareLibrary?: import("./share/library").Library;
   /** Settings schema version for migrations */
   settingsVersion: number;
   semanticSelection?: import("./v3/selection").SelectionMode;
@@ -262,6 +263,9 @@ export class AchmageSettingTab extends PluginSettingTab {
     };
     const row = (name: string, desc = "") =>
       new Setting(target).setName(tr(name)).setDesc(tr(desc));
+    row(kr ? "웹 공유" : "Web sharing", kr ? "내 GitHub Pages에 발표를 공개하고 같은 주소에서 관리합니다." : "Publish to your personal GitHub Pages site.")
+      .addButton(b=>b.setButtonText(kr?"GitHub 연결":"Connect GitHub").onClick(()=>this.plugin.openShare(undefined,true)))
+      .addButton(b=>b.setButtonText(kr?"공유한 슬라이드":"Shared slides").onClick(()=>this.plugin.openShare()));
     row(
       "Auto-hide presentation controls",
       "Move to either edge or focus a control to reveal the tools. The progress line stays visible.",
