@@ -129,6 +129,11 @@ export function coalesceGroups(groups: Group[], s: AchmageSettings): Group[] {
           kicker: g.kicker ?? next.kicker,
           blocks: [wrapped, ...next.blocks],
         };
+        // structure() recorded positions before the lead was prepended.
+        // Keep source spans untouched and remap only the merged group's units.
+        for (const [index, block] of merged.blocks.entries()) {
+          for (const unit of block.semantics?.graph?.units ?? []) unit.block = index;
+        }
         groups[i + 1] = merged;
         continue;
       }

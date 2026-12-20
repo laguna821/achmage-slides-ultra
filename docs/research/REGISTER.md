@@ -175,6 +175,7 @@
 | R-168 | `ultra54-smart-snap` | 그룹 안 개별 선택과 화면 거리 정렬 | complete | 2026-12-20 | 2027-03-20 | [open](reports/R-168.md) |
 | R-169 | `ultra54-rich-editor` | 박스별 범위 서식과 원문 연결 보존 | complete | 2026-12-20 | 2027-03-20 | [open](reports/R-169.md) |
 | R-170 | `ultra54-rc` | 5.4.0 후보판 통합과 공개 경계 | complete | 2026-12-20 | 2027-03-20 | [open](reports/R-170.md) |
+| R-171 | `ultra54-coalesced-passage-index` | 절 병합 뒤 문장과 원문 블록 소속 보존 | complete | 2026-12-20 | 2027-03-20 | [open](reports/R-171.md) |
 <!-- research-register:end -->
 
 자동 생성 구간은 직접 수정하지 않는다. 보고서 frontmatter를 수정한 뒤 `npm run research:sync`를 실행한다.

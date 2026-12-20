@@ -77,6 +77,22 @@ async function analyze(md) {
     }
   return facts;
 }
+// An inserted lead moves the following block. A code fence carries no
+// semantic graph, so a stale index would either throw or credit the wrong card.
+{
+  const text = "## 도입\n\n관찰 순서를 확인한다.\n\n## 기록\n\n사전 안내.\n\n~~~text\nx\n~~~\n\n2031년 설치, 2033년 분석, 2035년 발표.";
+  const groups = await parseNote(text, {}, { ...DEFAULT_SETTINGS, layoutEngine: "semantic", semanticSelection: "combined" });
+  const blocks = groups.find(g => g.blocks.some(b => b.html?.includes("asu-coalesced-lead")))?.blocks;
+  assert.equal(blocks?.length, 4);
+  assert.equal(blocks[2].kind, "code");
+  for (const [index, block] of blocks.entries()) {
+    for (const unit of block.semantics?.graph?.units ?? []) assert.equal(unit.block, index);
+  }
+  assert.ok(blocks[3].semantics?.relations.some(r => r.kind === "time" && r.status === "confirmed"));
+  assert.ok(!blocks[0].semantics?.relations.some(r => r.kind === "time"));
+  assert.deepEqual(blocks.map(b => text.slice(b.node.source.start,b.node.source.end).trim()),
+    ["관찰 순서를 확인한다.", "사전 안내.", "~~~text\nx\n~~~", "2031년 설치, 2033년 분석, 2035년 발표."]);
+}
 let positive = 0;
 const expect = async (md, kind, labels, values) => {
   const facts = await analyze(md);
