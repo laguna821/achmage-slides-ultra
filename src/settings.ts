@@ -313,7 +313,7 @@ export class AchmageSettingTab extends PluginSettingTab {
         .setValue(s.tier3WashMode)
         .onChange(async (v) => {
           s.tier3WashMode = v as AchmageSettings["tier3WashMode"];
-          await save();
+          await save(true);
         }),
     );
     target = containerEl;

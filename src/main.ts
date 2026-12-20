@@ -11,6 +11,7 @@ import {
   AchmageSettingTab,
 } from "./settings";
 import { loadVisuals, visuals } from "./assets/visuals";
+import { stockPlate } from "./assets/plate";
 import { migrate, type Preset } from "./settingsDefaults";
 import { NoteRenderer } from "./v2/render";
 import { SlidePreviewView, SLIDE_VIEW_TYPE } from "./view/slidePreviewView";
@@ -157,8 +158,10 @@ export default class AchmageSlides extends Plugin {
     return this.saving;
   }
   sceneThumbnail(key: Preset) {
-    // Default thumbnails use the installed CSS. Local overrides stay private.
-    return this.tier3ResolvedOverrides[key];
+    const mode = this.settings.tier3WashMode;
+    const dark = mode === "dark" || (mode === "auto" &&
+      (key === "signature" || key === "hallym" || key === "spectrum" || key === "oxide"));
+    return this.tier3ResolvedOverrides[key] || stockPlate(visuals().plates, key, dark);
   }
   pickSceneImage(after?: () => void): void {
     const theme = this.settings.defaultTheme;

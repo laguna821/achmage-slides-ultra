@@ -11,7 +11,11 @@ const end = "/* ASU visuals:end */";
 const read = (file) => readFileSync(file, "utf8").replaceAll("\r\n", "\n");
 // Plain data only. Keep both offline assets below 5,000,000 bytes, even
 // when the sync service interprets MB as decimal. Split at a byte boundary.
-const koreanPrefixLength = 699920;
+const koreanPrefixLength = 830992;
+const sceneKeys = [
+  "signature", "hallym", "spectrum", "bloom", "mono", "oxide", "monoDark", "oxideDark",
+  "signatureDark", "hallymDark", "spectrumLight", "bloomDark",
+];
 function koreanPrefix() {
   const text = read("src/v4/languageData.ts");
   const ko = text.match(/^  ko: "([A-Za-z0-9+/=]+)",$/m);
@@ -47,10 +51,9 @@ export function presentationStyles() {
     const url = asset("font/woff2", readFileSync(file));
     rules.push(`@font-face{font-family:"${name}";font-style:normal;font-weight:100 ${max};font-display:block;src:url("${url}") format("woff2")}`);
   }
-  for (const key of ["signature", "hallym", "spectrum", "bloom", "mono", "oxide", "mono-dark", "oxide-dark"]) {
-    const url = asset("image/webp", readFileSync(`src/assets/scenes/${key}.webp`));
-    const selector=key.endsWith("-dark") ? '.achmage-settings-tab .asu-preset[data-tone="dark"][data-theme="'+key.slice(0,-5)+'"]' : '.achmage-settings-tab .asu-preset[data-theme="'+key+'"]';
-    rules.push(`${selector} .asu-plate{background-image:url("${url}")}`);
+  for (const key of sceneKeys) {
+    const name = key.replace(/[A-Z]/g, letter => "-" + letter.toLowerCase());
+    asset("image/webp", readFileSync(`src/assets/scenes/${name}.webp`));
   }
   asset("ko-prefix", koreanPrefix());
   const block = rows.join("\n") + "\n";
@@ -156,6 +159,7 @@ export function desktopAssets({ sha256, template }) {
         ...build.initialOptions.define,
         ASU_VISUALS_SHA256: JSON.stringify(sha256),
         ASU_VISUALS_TEMPLATE: JSON.stringify(template),
+        ASU_SCENE_KEYS: JSON.stringify(sceneKeys),
       };
       build.onResolve({ filter: /\/assets\/(?:visuals|offline)$/ }, ({ path }) => ({
         path: resolve(path.endsWith("/visuals") ? "src/assets/runtime.ts" : "src/assets/desktop.ts"),
