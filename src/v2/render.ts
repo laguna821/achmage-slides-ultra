@@ -74,6 +74,8 @@ export async function compose(
     externalImages: externalImagePolicy(settings).allowed,
   };
   const d = design(s, assets, options.title);
+  if (options.captureVideoArtifact && d.tone.other && d.tone.mode === "auto")
+    d.css += d.tone.other();
   const path = options.sourcePath ?? "";
   const prefs = s.groupPreferences?.[path] ?? {};
   const slideEdits = s.slideEdits?.[path] ?? {};
@@ -98,6 +100,7 @@ export async function compose(
     !options.captureVideoArtifact
   );
   const display = {
+    tone: d.tone,
     faceLength: d.faceLength,
     background: d.background,
     css: d.css + (s.layoutEngine === "v2" ? "" : readingCss),

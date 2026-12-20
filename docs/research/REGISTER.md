@@ -171,6 +171,7 @@
 | R-164 | `standalone-browser-font-registration` | 브라우저 조판 검사에서 설치 글꼴 복원 | complete | 2026-12-18 | 2027-03-18 | [open](reports/R-164.md) |
 | R-165 | `ultra54-rendering` | 발표를 시작하는 첫 두 장과 후속 조판 | complete | 2026-12-20 | 2027-03-20 | [open](reports/R-165.md) |
 | R-166 | `ultra54-offline-assets` | 12개 배경의 오프라인 설치와 지연 복원 | complete | 2026-12-20 | 2027-03-20 | [open](reports/R-166.md) |
+| R-167 | `ultra54-theme-toggle` | 여섯 테마의 명암 전환과 장 이동 우선권 | complete | 2026-12-20 | 2027-03-20 | [open](reports/R-167.md) |
 <!-- research-register:end -->
 
 자동 생성 구간은 직접 수정하지 않는다. 보고서 frontmatter를 수정한 뒤 `npm run research:sync`를 실행한다.
