@@ -3,6 +3,8 @@ import {compositionCss} from "../v5/styles";
 import { typeCss } from "../v4/styles";
 import { fontFaceCss } from "../themes/fontFace";
 import { visuals } from "../assets/visuals";
+import { stockPlate } from "../assets/plate";
+import type { ToneSpec } from "./tone";
 import { type AchmageSettings, TYPOGRAPHIC_SCALES } from "../settings";
 import { presetFor, sceneArt } from "../settingsDefaults";
 import { escape } from "./source";
@@ -37,9 +39,15 @@ export function design(s: AchmageSettings, assets: Record<string, string>, docum
   const palette=themeColors(key);
   const {custom,artStyle}=sceneArt(s,assets);
   const contours=artStyle==="image"?"":plateLines(key);
-  const night=s.tier3WashMode==="dark" || s.tier3WashMode==="auto"&&key==="oxide";
-  const stock=night&&key==="mono"?plates.monoDark:night&&key==="oxide"?plates.oxideDark:plates[key];
-  const photo=s.tier3Backgrounds&&artStyle!=="lines"?custom||stock:"";
+  const night = s.tier3WashMode === "dark" ||
+    (s.tier3WashMode === "auto" && key !== "mono" && key !== "bloom");
+  const photo = s.tier3Backgrounds && artStyle !== "lines"
+    ? custom || stockPlate(plates, key, night) : "";
+  const tone: ToneSpec = { mode: s.tier3WashMode };
+  if (photo && !custom) {
+    tone.other = () => '.sheet.' + (night ? 'light' : 'dark') +
+      '[data-backdrop]{--plate:url("' + stockPlate(plates, key, !night) + '")}';
+  }
   const light = warm ? "#ffbf28" : "#51fff6",
     mid = warm ? "#ff3166" : "#206eff",
     end = warm ? "#9c21ff" : "#903cff";
@@ -212,16 +220,14 @@ export function design(s: AchmageSettings, assets: Record<string, string>, docum
   function frame(kind:FrameKind,section:number,body:string) {
     const hero = kind === "cover" || kind === "divider";
     const posterFocal = /class="[^"]*\bv4-poster\b/.test(body) && /data-focal="(?:question|conclusion|number)"/.test(body);
-    const dark =
-      s.tier3WashMode === "dark" ||
-      (s.tier3WashMode === "auto" &&
-        (h
+    const natural = h
           ? (hero && section % 2 === 0) || (posterFocal && section % 2 === 1)
           : key === "signature"
             ? hero || posterFocal
             : key === "bloom"
               ? posterFocal
-              : key === "spectrum" || key==="oxide"));
+              : key === "spectrum" || key==="oxide";
+    const dark = s.tier3WashMode === "dark" || (s.tier3WashMode === "auto" && natural);
     const art = s.tier3Backgrounds;
     const backdrop = hero
       ? "blend"
@@ -238,7 +244,7 @@ export function design(s: AchmageSettings, assets: Record<string, string>, docum
               /data-archetype="callout-split"/.test(body)
             ? "tone"
             : "wash";
-    return {hero,art,backdrop,classes:`sheet ${kind} ${key} ${dark ? "dark" : "light"} ${energy ? "energy" : ""}`};
+    return {hero,art,backdrop,natural,classes:`sheet ${kind} ${key} ${dark ? "dark" : "light"} ${energy ? "energy" : ""}`};
   }
   function sheet(
     kind: FrameKind,
@@ -248,11 +254,12 @@ export function design(s: AchmageSettings, assets: Record<string, string>, docum
     section: number,
     body: string,
   ) {
-    const {hero,art,backdrop,classes}=frame(kind,section,body);
+    const {hero,art,backdrop,classes,natural}=frame(kind,section,body);
+    const auto = s.tier3WashMode === "auto" ? "" : ' data-natural="' + (natural ? "dark" : "light") + '"';
     const emblem =
       h && assets.mark ? '<img alt="" src="' + escape(assets.mark) + '">' : "";
-    return `<section class="${classes}" data-section="${group}" data-kind="${kind}"${art ? ' data-backdrop="' + backdrop + '"' : ""}>${art ? '<div class="scene-clip"><div class="scene">'+contours+'</div></div><div class="veil"></div>' : ""}<div class="running"><span>${hero ? "" : escape(name)}</span>${emblem}</div><div class="area">${body}</div>${s.autoPaginate ? '<div class="folio">' + String(number).padStart(2, "0") + "</div>" : ""}</section>`;
+    return `<section class="${classes}"${auto} data-section="${group}" data-kind="${kind}"${art ? ' data-backdrop="' + backdrop + '"' : ""}>${art ? '<div class="scene-clip"><div class="scene">'+contours+'</div></div><div class="veil"></div>' : ""}<div class="running"><span>${hero ? "" : escape(name)}</span>${emblem}</div><div class="area">${body}</div>${s.autoPaginate ? '<div class="folio">' + String(number).padStart(2, "0") + "</div>" : ""}</section>`;
   }
-  return { types, width, height, css:css+fixedBody, background, faceLength:faces.length, font, frame, sheet, energy, h, base };
+  return { types, width, height, css:css+fixedBody, background, tone, faceLength:faces.length, font, frame, sheet, energy, h, base };
 }
 export type Design = ReturnType<typeof design>;
