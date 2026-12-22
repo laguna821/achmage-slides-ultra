@@ -309,3 +309,18 @@ test("the toggle and parser agree across layouts including explicit denial after
   await check("baseline", false);
   await check("combined", false);
 });
+
+
+test("sharing follows the current vault across layout swaps and restarts", () => {
+  const settings = migrate({ ...fixture(), shareLibrary: { active: 1, sites: { 1: { items: [{id:"A"}] } } } });
+  api.swapLayout(settings);
+  const restored = restart(settings);
+  const current = restored.shareLibrary;
+  // Older candidates stored a stale copy in the saved layout.
+  restored.legacyLayout.shareLibrary = structuredClone(current);
+  current.sites[1].items.push({ id:"B" });
+  api.swapLayout(restored);
+  assert.equal(restored.shareLibrary, current);
+  assert.equal("shareLibrary" in restored.legacyLayout, false);
+  assert.deepEqual(restart(restored).shareLibrary.sites[1].items.map(x=>x.id), ["A","B"]);
+});

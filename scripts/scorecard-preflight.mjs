@@ -303,6 +303,12 @@ for (const [input, detail] of Object.entries(output.inputs ?? {})) {
 // Audit the actual project inputs of this production build. A removed call
 // must never hide a new or repurposed decoder with the same aggregate count.
 const expectedConversions = [
+  "src/share/github.ts|atob(data.content)",
+  "src/share/github.ts|btoa(String.fromCharCode(...bytes.subarray(i, i + 24576)))",
+  "src/share/site.ts|atob(__ULTRA_STUDIO_ARCHIVE__)",
+  'src/share/site.ts|btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest("SHA-256",code))))',
+  "src/share/web.ts|atob(encoded)",
+  "src/share/web.ts|btoa(String.fromCharCode(...hash))",
   "src/main.ts|btoa(binary)",
   "src/assets/desktop.ts|btoa(binary)",
   "src/v4/media.ts|btoa(data)",
@@ -454,10 +460,11 @@ if (result.css.browserRangeSelectors > result.css.browserRangeMaximum) {
 if (result.bundleTokens.evalCalls !== 1) failures.push("expected exactly one eval call");
 // 2.0 removed Marp from production. Audit loop uses a single fixed expression.
 // Conversions cover local media, motion plans, embedded language data
-// and the independently pinned engine's dictionary reader.
+// and the independently pinned engine's dictionary reader. Six more sites
+// handle Git blob I/O, Studio package recovery, media and SRI fingerprints.
 if (result.bundleTokens.newFunction !== 0) failures.push("unexpected new Function");
 if (result.bundleTokens.requireFs !== 0) failures.push("direct filesystem imports must be absent from the release");
-if (result.bundleTokens.encodes !== 6 || result.bundleTokens.decodes !== 5 ||
+if (result.bundleTokens.encodes !== 9 || result.bundleTokens.decodes !== 8 ||
     JSON.stringify(conversions) !== JSON.stringify(expectedConversions)) {
   failures.push("Unexpected Base64 conversion. Check the call inventory and compiled counts.");
 }

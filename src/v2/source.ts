@@ -64,14 +64,8 @@ export interface Group {
   headingMedia?: Medium[];
   headingClips?: Clip[];
 }
-export function escape(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-}
+import { escape } from "./htmlEscape";
+export { escape };
 function readable(value: string): string {
   return value
     .replace(/<[^>]*>/g, "")

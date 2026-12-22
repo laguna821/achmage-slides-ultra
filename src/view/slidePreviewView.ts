@@ -54,6 +54,7 @@ export class SlidePreviewView extends ItemView {
   private iframe: HTMLIFrameElement | null = null;
   private currentFile: TFile | null = null;
   private statusEl: HTMLElement | null = null;
+  private shareButton: HTMLButtonElement | null = null;
   private exportHtmlButton: HTMLButtonElement | null = null;
   private exportMp4Button: HTMLButtonElement | null = null;
   private updateMedia?: (report?: MediaReport) => void;
@@ -479,6 +480,20 @@ export class SlidePreviewView extends ItemView {
         : mediaPermission(externalImagePolicy(this.plugin.settings).allowed, media.ownerDocument);
     };
     this.updateMedia();
+    const publishBtn = formats.createEl("button", { text: ko ? "웹에 공유" : "Share on the web" });
+    this.shareButton = publishBtn;
+    publishBtn.disabled = true;
+    publishBtn.addEventListener("click",()=>{
+      share.open = false;
+      const file = this.currentFile;
+      if (file && this.exportSource !== undefined && matchesNote(this.app, file, this.renderedPath, this.exportSource))
+        this.plugin.openShare(file);
+    });
+    const manageBtn = formats.createEl("button", { text: ko ? "공유한 슬라이드" : "Shared slides" });
+    manageBtn.addEventListener("click",()=>{
+      share.open = false;
+      this.plugin.openShare();
+    });
     const exportBtn = formats.createEl("button", {
       text: ko ? "HTML 문서" : "Export HTML",
     });
@@ -595,6 +610,7 @@ export class SlidePreviewView extends ItemView {
       this.hotkeyBridgeListener = null;
     }
     this.exportMp4Button = null;
+    this.shareButton = null;
     this.exportHtmlButton = null;
     this.updateMedia = undefined;
     this.mounted = undefined;
@@ -815,6 +831,7 @@ export class SlidePreviewView extends ItemView {
     this.editable = phase === "ready" || phase === "unsaved";
     if (phase === "pending" || phase === "failed") this.updateMedia?.();
     this.exportSource = phase === "ready" ? source : undefined;
+    if (this.shareButton) this.shareButton.disabled = this.exportSource === undefined;
     if (this.exportHtmlButton)
       this.exportHtmlButton.disabled = this.exportSource === undefined;
     if (this.exportMp4Button)
@@ -1051,16 +1068,18 @@ export class SlidePreviewView extends ItemView {
               : (state) => {
                   if (stale()) return;
                   this.setStatus("화면 갱신 중 · 내보내기 대기");
-                  // Avoid mounting and immediately discarding a second DOM
-                  // for short notes. A slow group can still unveil the immutable
-                  // prefix. Long notes get a head start on the first frame.
+                  // Two measured pages can already answer the first Next.
+                  // Defer a lone cover on a short note to avoid mounting
+                  // and immediately expanding a temporary player.
                   const show = () => {
                     if(stale())return;
                     opening = this.mount(state, path, 0, signal).then(() => {
-                      if (!stale()) this.setStatus("첫 섹션 준비 완료 · 나머지 갱신 중");
+                      if (!stale()) this.setStatus(state.pages.length === 2
+                        ? "첫 두 장 준비 완료 · 나머지 갱신 중"
+                        : "첫 섹션 준비 완료 · 나머지 갱신 중");
                     }, () => undefined);
                   };
-                  if (markdown.length >= 8192) show();
+                  if (state.pages.length >= 2 || markdown.length >= 8192) show();
                   else prefixTimer = window.setTimeout(show, 160);
                 },
         },

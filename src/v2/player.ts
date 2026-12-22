@@ -2,6 +2,7 @@
 import {evidenceLens,lensCss} from "../v5/lens";
 import {reactiveCss} from "../v5/reactive";
 import { makeElement } from "./dom";
+import { installTone, toneCss, type DeckTone, type ToneSpec } from "./tone";
 import { installAtlas, atlasSkin } from "../v3/explorer";
 import { motionEngine, stageMotion, hiddenRails } from "./motion";
 import { installRoutes, routeStyle } from "../v3/routes";
@@ -17,6 +18,7 @@ import type { Page } from "./layout";
 import { escape } from "./source";
 
 export interface PlayerState {
+  tone?: ToneSpec;
   pages: Page[];
   css: string;
   faceLength?: number;
@@ -136,6 +138,7 @@ export function patchPlayer(
 ) {
   if (
     !win.achmagePatch ||
+    old.tone?.mode !== next.tone?.mode ||
     old.css !== next.css ||
     old.energy !== next.energy ||
     old.reduce !== next.reduce ||
@@ -247,6 +250,8 @@ function installPlayer(
   routes: typeof installRoutes,
   atlas: typeof installAtlas,
   createNode: typeof makeElement,
+  setupTone: typeof installTone,
+  initialTone: DeckTone,
   choices?: ReturnType<typeof installChoices>,
 ) {
   const el = (id: string) => doc.getElementById(id)!;
@@ -328,15 +333,24 @@ function installPlayer(
   };
   // Keep the rail stationary. Revealing the controls must not resize the stage.
   dock.addEventListener("pointerenter", (e) => {
-    if (e.pointerType !== "touch") controls(true);
+    if (e.pointerType !== "touch" && !(e.pointerType === "mouse" &&
+      window.matchMedia("(pointer:coarse)").matches)) controls(true);
   });
   dock.addEventListener("pointerleave", fold);
-  dock.addEventListener("focusin", () => controls(true));
+  dock.addEventListener("focusin", (e) => {
+    if (!(e.target as Element).closest("#tone,#tone-auto")) controls(true);
+  });
   dock.addEventListener("focusout", fold);
   dock.addEventListener(
     "pointerdown",
     (e) => {
       if (e.pointerType !== "touch") return;
+      if ((e.target as Element).closest("#tone,#tone-auto")) {
+        // Keep the hit target stationary through compatibility mouse events.
+        e.preventDefault();
+        delete dock.dataset.openTap;
+        return;
+      }
       if (hideControls && !dock.classList.contains("open")) {
         e.preventDefault();
         dock.dataset.openTap = "true";
@@ -445,7 +459,9 @@ function installPlayer(
       return btn;
     });
   let sectionButtons = makeButtons();
+  let activeSection = -1;
   Object.defineProperties(window, {
+    achmageSlideNumber: { get: () => current + 1 },
     achmageGroupIndex: { get: () => Number(slides[current].dataset.section) },
     achmageFrameIndex: {
       get: () =>
@@ -481,6 +497,7 @@ function installPlayer(
       h = stage.clientHeight;
     const scale =
       reading || fullWidth ? w / 1920 : Math.min(w / 1920, h / 1080);
+    dock.classList.toggle("side-tone", !reading && w - 1920 * scale >= 196);
     stage.style.setProperty("--scale", String(scale));
     stage.style.setProperty("--w", 1920 * scale + "px");
     stage.style.setProperty("--h", 1080 * scale + "px");
@@ -517,9 +534,19 @@ function installPlayer(
     el("count").textContent = current + 1 + " / " + slides.length;
     (el("prev") as HTMLButtonElement).disabled = !current;
     (el("next") as HTMLButtonElement).disabled = current === slides.length - 1;
-    sectionButtons.forEach((b, i) => {
+    // Section boundaries stay fixed until a preview patch. Walk only the
+    // intervening sections, including both ends for reverse jumps.
+    const before = activeSection;
+    let next = Math.max(0, before);
+    while (next > 0 && sections[next].i > current) next--;
+    while (next + 1 < sections.length && sections[next + 1].i <= current) next++;
+    activeSection = next;
+    const first = before < 0 ? 0 : Math.min(before, next);
+    const last = before < 0 ? sections.length - 1 : Math.max(before, next);
+    for (let i = first; i <= last; i++) {
+      const b = sectionButtons[i];
       const length = (sections[i + 1]?.i ?? slides.length) - sections[i].i;
-      b.style.flexGrow = String(length);
+      if (before < 0) b.style.flexGrow = String(length);
       b.style.setProperty(
         "--done",
         Math.max(
@@ -528,16 +555,12 @@ function installPlayer(
         ) + "%",
       );
       b.classList.toggle("past", sections[i].i <= current);
-      b.setAttribute(
-        "aria-current",
-        String(
-          sections[i].i <= current &&
-            (sections[i + 1]?.i ?? slides.length) > current,
-        ),
-      );
-    });
+      b.setAttribute("aria-current", String(i === next));
+    }
   }
-  const canAnimate = () => !reduce && !prefersReduced && !doc.hidden;
+  let editing = false;
+  const canAnimate = () => !editing && !reduce && !prefersReduced && !doc.hidden;
+  const tone = setupTone(doc, initialTone, () => slides[current], () => slides, () => reading, canAnimate);
   const entrance = mount(doc, engine, () => canAnimate() && !reading, createNode);
   const stopEntry = entrance.stop;
   atlas(doc, stopEntry, entries, createNode);
@@ -551,37 +574,50 @@ function installPlayer(
     resetReactions();
     entrance.start(slides[current]);
   };
-  function go(to: number, play = true) {
+  function go(to: number, play = true, reset = false) {
+    if (editing) return;
     stopEntry();
     doc.dispatchEvent(new Event("pagechange"));
+    const previous = current;
     current = Math.max(0, Math.min(slides.length - 1, to));
-    cards.forEach((c, i) => {
-      c.hidden = !reading && i !== current;
-      c.inert = c.hidden;
-    });
-    size();
+    tone.sync();
+    if (reset) {
+      cards.forEach((c, i) => {
+        const hidden = !reading && i !== current;
+        if (c.hidden !== hidden) c.hidden = hidden;
+        if (c.inert !== hidden) c.inert = hidden;
+      });
+      size();
+    } else if (!reading && previous !== current) {
+      // A normal turn does not resize the stage. ResizeObserver handles
+      // viewport changes without a forced layout on every keystroke.
+      cards[previous].hidden = cards[previous].inert = true;
+      cards[current].hidden = cards[current].inert = false;
+    }
     status();
     if (reading) stage.scrollTop = cards[current].offsetTop;
-    else stage.scrollTop = 0;
+    else if (fullWidth || reset) stage.scrollTop = 0;
     (el("replay") as HTMLButtonElement).disabled =
-      reading || reduce || prefersReduced;
+      reading || editing || reduce || prefersReduced;
     if (play) entrance.start(slides[current]);
   }
   el("prev").onclick = () => go(current - 1);
   el("next").onclick = () => go(current + 1);
   el("read").onclick = () => {
+    if (editing) return;
     reading = !reading;
     stage.classList.toggle("reading", reading);
     el("read").textContent = reading ? "Present" : "Read";
-    go(current, false);
+    go(current, false, true);
   };
   el("fit").onclick = () => {
+    if (editing) return;
     fullWidth = !fullWidth;
     reading = false;
     stage.classList.remove("reading");
     el("fit").textContent = fullWidth ? "Fit" : "Width";
     el("read").textContent = "Read";
-    go(current, false);
+    go(current, false, true);
   };
   stage.onscroll = () => {
     if (reading) {
@@ -592,6 +628,7 @@ function installPlayer(
       if (n >= 0 && n !== current) {
         stopEntry();
         current = n;
+        tone.label();
         status();
       }
     }
@@ -1038,6 +1075,14 @@ function installPlayer(
       controls(false);
     }
     const mod = e.ctrlKey || e.metaKey || e.altKey;
+    if (!mod && !e.shiftKey && (e.code === "KeyD" || k === "d")) {
+      if (cinema || e.repeat || e.key === "Process" ||
+          t.closest?.("input,textarea,select,[contenteditable],#tweak,.typing") ||
+          doc.querySelector(".typing")) return;
+      e.preventDefault();
+      tone.flip();
+      return;
+    }
     if ((e.ctrlKey || e.metaKey) && k === "f") {
       e.preventDefault();
       el("find").click();
@@ -1089,14 +1134,16 @@ function installPlayer(
     e.preventDefault();
   };
   let downX = 0,
-    downY = 0;
+    downY = 0, swipeId = -1;
   stage.addEventListener("pointerdown", (e) => {
+    swipeId = editing || !e.isPrimary || (e.target as Element).closest("[contenteditable],.atlas-control,input,button,select,textarea")
+      ? -1 : e.pointerId;
     downX = e.clientX;
     downY = e.clientY;
   });
   stage.addEventListener("pointerup", (e) => {
     if (
-      !reading &&
+      !reading && !editing && swipeId === e.pointerId &&
       e.pointerType === "touch" &&
       stage.dataset.lensPointer !== String(e.pointerId) &&
       Math.abs(e.clientX - downX) > 64 &&
@@ -1107,6 +1154,7 @@ function installPlayer(
   const fx = el("fx");
   let timer = 0;
   function clear() {
+    tone.cancel();
     stopEntry();
     fx.style.removeProperty("opacity");
     resetReactions();
@@ -1116,9 +1164,13 @@ function installPlayer(
     doc.body.classList.toggle("active", canAnimate());
     doc.body.classList.toggle("reactive", canAnimate());
     (el("replay") as HTMLButtonElement).disabled =
-      reading || reduce || prefersReduced;
+      reading || editing || reduce || prefersReduced;
     if (!canAnimate()) clear();
   }
+  doc.addEventListener("asu-edit-state", (event) => {
+    editing = (event as CustomEvent<boolean>).detail === true;
+    setMotion();
+  });
   motion.addEventListener("change", (event) => {
     prefersReduced = event.matches;
     setMotion();
@@ -1129,7 +1181,8 @@ function installPlayer(
   });
   setMotion();
   function pulse(e: PointerEvent) {
-    if (!canAnimate() || reading || !(e.target as Element).closest?.(".sheet"))
+    if (!canAnimate() || reading || !(e.target as Element).closest?.(".sheet") ||
+        (e.target as Element).closest(".chosen,[contenteditable]"))
       return;
     fx.style.transform =
       "translate3d(" + (e.clientX - 190) + "px," + (e.clientY - 190) + "px,0)";
@@ -1186,8 +1239,6 @@ function installPlayer(
         const slot = patch.slots[i];
         let card = cards[slot];
         if (!card || slides[slot].hasAttribute("data-direct-dirty")) {
-          // Animated race controls bind to individual nodes at player boot.
-          if (p.html.includes('data-viz="ztd:barRace"')) return false;
           const body = new DOMParser().parseFromString(
             p.html,
             "text/html",
@@ -1239,6 +1290,7 @@ function installPlayer(
       el("jump-hint").textContent = "";
       el("sections").replaceChildren();
       sectionButtons = makeButtons();
+      activeSection = -1;
       entries.length = 0;
       for (const entry of updated) entries.push(entry);
       el("editor-data").textContent = patch.entries;
@@ -1248,13 +1300,13 @@ function installPlayer(
       if (index.open) results();
       else el("results").replaceChildren();
       doc.dispatchEvent(new Event("previewpatch"));
-      go(patch.current, before !== slides[patch.current]);
+      go(patch.current, before !== slides[patch.current], true);
       if (reading) stage.scrollTop += offset;
       return true;
     };
   }
   new ResizeObserver(size).observe(stage);
-  go(current);
+  go(current, true, true);
 }
 export function player(
   state: PlayerState,
@@ -1308,6 +1360,8 @@ export function player(
   const imgSrc = pages.some((p) => /<img\b[^>]*\bsrc="https?:\/\//i.test(p.html))
     ? "data: https:"
     : "data:";
+  // Recover editable DOM before Atlas attaches controls and the player measures
+  // its first frame. This also registers recovery first for later patches.
   return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src https://www.youtube-nocookie.com; img-src ${imgSrc}; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>${escape(pages[0]?.title || "Slides")}</title><style>${css}
@@ -1413,12 +1467,12 @@ html[data-preview] #proposal-count,body:has(dialog[open]) #proposal-count{displa
 #figure-choices small{display:block;margin-top:4px;color:#c3d1e5}
 #layout-panel:has(#figure-options:not([hidden]))>p:last-child{position:sticky;bottom:-20px;background:inherit;margin-bottom:0;padding-block:12px}
 #apply-layout{background:#075fd5}` : ""}
-${entries ? directStyle : ""}${lensCss}${reactiveCss}</style></head><body${live ? ' data-generation="' + generation + '"' : ""}>${entries ? directMarkup(actions, bases) : ""}
-<main id="stage" tabindex="-1">${pages.map((p, i) => `<div class="slide" data-title="${escape(p.title)}" ${i ? "hidden" : ""}>${p.html}</div>`).join("")}</main>
+${entries ? directStyle : ""}${lensCss}${reactiveCss}${toneCss}</style>${state.tone?.other ? '<style id="tone-plate">' + state.tone.other() + "</style>" : ""}</head><body${live ? ' data-generation="' + generation + '"' : ""}>${entries ? directMarkup(actions, bases) : ""}
+<main id="stage" tabindex="-1"${reduce ? ' data-reduce-motion="true"' : ""}>${pages.map((p, i) => `<div class="slide" data-title="${escape(p.title)}" ${i ? "hidden" : ""}>${p.html}</div>`).join("")}</main>
 ${offer ? '<button id="proposal-count" aria-haspopup="dialog" aria-controls="layout-panel" hidden></button>' : ""}
-<nav id="dock" aria-label="Presentation"><div id="sections" aria-label="Sections"></div><div id="jump-hint" aria-hidden="true"></div><div id="tray"><button id="prev" aria-label="Previous">←</button><span id="count" aria-live="polite"></span><button id="next" aria-label="Next">→</button><button id="find">Search</button><button id="evidence-links" aria-haspopup="dialog" hidden></button><button id="read" title="읽기 / 발표">Read</button>${composition ? '<button id="compose-layout" title="이렇게 배치한 이유">구성</button>' : ""}<button id="fit" title="너비 / 화면 맞춤">Width</button>${editor ? '<button id="edit">도식 편집</button>' : ""}<button id="fs" aria-label="Fullscreen">⛶</button><button id="replay" title="이 장의 동작 다시 재생" aria-label="동작 다시 재생">↻</button><button id="keys" aria-label="Keyboard shortcuts">?</button><button id="pin" aria-pressed="false">고정</button></div></nav>
+<nav id="dock" aria-label="Presentation"><div id="sections" aria-label="Sections"></div><div id="jump-hint" aria-hidden="true"></div><div id="tray"><button id="prev" aria-label="Previous">←</button><span id="count" aria-live="polite"></span><button id="next" aria-label="Next">→</button><button id="tone" aria-keyshortcuts="D" type="button">명암</button><button id="tone-auto" type="button" title="테마의 자동 명암으로 복원">자동</button><button id="find">Search</button><button id="evidence-links" aria-haspopup="dialog" hidden></button><button id="read" title="읽기 / 발표">Read</button>${composition ? '<button id="compose-layout" title="이렇게 배치한 이유">구성</button>' : ""}<button id="fit" title="너비 / 화면 맞춤">Width</button>${editor ? '<button id="edit">도식 편집</button>' : ""}<button id="fs" aria-label="Fullscreen">⛶</button><button id="replay" title="이 장의 동작 다시 재생" aria-label="동작 다시 재생">↻</button><button id="keys" aria-label="Keyboard shortcuts">?</button><button id="pin" aria-pressed="false">고정</button></div></nav>
 ${editor}${composition}<dialog id="evidence-dialog" aria-label="원문과 연결된 장"><button id="evidence-close" aria-label="닫기">×</button><h2>원문과 연결된 장</h2><div id="evidence-list"></div></dialog><dialog id="index" aria-label="Search"><button aria-label="Close">×</button><input id="query" aria-label="Search slides" autocomplete="off" placeholder="제목, 본문, 페이지 번호"><div id="results"></div></dialog>
 <dialog id="zoom" aria-label="Zoom"><button aria-label="Close">×</button><button id="minus">−</button> <button id="plus">+</button><div id="pan"><div id="picture"></div></div></dialog>
-<dialog id="help" aria-label="Keyboard shortcuts"><button aria-label="Close">×</button><h2>키보드</h2><p>원표·근거 확대 · 잠시 가리키거나 길게 누르기 · Tab 후 Enter · 방향키 이동 · Esc 닫기</p><p>흐름도에 초점을 두고 ↑ ↓ 노드 탐색 · Enter 확대 · 확대 후 노드를 누르면 고정</p><p>다음 장&emsp;→ ↓ N PageDown Space</p><p>이전 장&emsp;← ↑ P PageUp Shift + Space</p><p>처음과 끝&emsp;Home / End</p><p>검색&emsp;/&emsp;&emsp;전체 화면&emsp;F&emsp;&emsp;닫기&emsp;Esc</p></dialog><div aria-hidden="true" id="fx"></div>
-<script>${live ? 'window.frameElement?.dispatchEvent(new Event("achmage-prepare-stage"));' : ""}(${installPlayer.toString()})(document,${settings},(${motionEngine.toString()})(),(${stageMotion.toString()}),(${installInteractions.toString()}),(${installRoutes.toString()}),(${installAtlas.toString()}),(${makeElement.toString()})${offer ? ",(" + installChoices.toString() + ")(document," + makeElement.toString() + ")" : ""});${entries ? directScript() : ""};(${evidenceLens.toString()})(document,(${makeElement.toString()}));</script></body></html>`;
+<dialog id="help" aria-label="Keyboard shortcuts"><button aria-label="Close">×</button><h2>키보드</h2><p>라이트 / 다크 전환&emsp;D&emsp;·&emsp;자동 버튼으로 초기화</p><p>원표·근거 확대 · 잠시 가리키거나 길게 누르기 · Tab 후 Enter · 방향키 이동 · Esc 닫기</p><p>흐름도에 초점을 두고 ↑ ↓ 노드 탐색 · Enter 확대 · 확대 후 노드를 누르면 고정</p><p>다음 장&emsp;→ ↓ N PageDown Space</p><p>이전 장&emsp;← ↑ P PageUp Shift + Space</p><p>처음과 끝&emsp;Home / End</p><p>검색&emsp;/&emsp;&emsp;전체 화면&emsp;F&emsp;&emsp;닫기&emsp;Esc</p></dialog><div aria-hidden="true" id="fx"></div>
+<script>${live ? 'window.frameElement?.dispatchEvent(new Event("achmage-prepare-stage"));' : ""}${entries ? directScript() : ""}(${installPlayer.toString()})(document,${settings},(${motionEngine.toString()})(),(${stageMotion.toString()}),(${installInteractions.toString()}),(${installRoutes.toString()}),(${installAtlas.toString()}),(${makeElement.toString()}),(${installTone.toString()}),${JSON.stringify(state.tone?.mode ?? "auto")}${offer ? ",(" + installChoices.toString() + ")(document," + makeElement.toString() + ")" : ""});(${evidenceLens.toString()})(document,(${makeElement.toString()}));</script></body></html>`;
 }

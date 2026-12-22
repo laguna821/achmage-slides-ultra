@@ -169,6 +169,21 @@
 | R-162 | `antigravity-53-acceptance-contracts` | 5.3.0 모드별 동작과 기존 검증의 전제 | complete | 2026-12-18 | 2027-03-18 | [open](reports/R-162.md) |
 | R-163 | `community-checks-and-offline-budget-531` | 5.3.1 커뮤니티 검토 오류 수정과 오프라인 설치 파일 크기 관리 | complete | 2026-12-18 | 2027-03-18 | [open](reports/R-163.md) |
 | R-164 | `standalone-browser-font-registration` | 브라우저 조판 검사에서 설치 글꼴 복원 | complete | 2026-12-18 | 2027-03-18 | [open](reports/R-164.md) |
+| R-165 | `ultra54-rendering` | 발표를 시작하는 첫 두 장과 후속 조판 | complete | 2026-12-20 | 2027-03-20 | [open](reports/R-165.md) |
+| R-166 | `ultra54-offline-assets` | 12개 배경의 오프라인 설치와 지연 복원 | complete | 2026-12-20 | 2027-03-20 | [open](reports/R-166.md) |
+| R-167 | `ultra54-theme-toggle` | 여섯 테마의 명암 전환과 장 이동 우선권 | complete | 2026-12-20 | 2027-03-20 | [open](reports/R-167.md) |
+| R-168 | `ultra54-smart-snap` | 그룹 안 개별 선택과 화면 거리 정렬 | complete | 2026-12-20 | 2027-03-20 | [open](reports/R-168.md) |
+| R-169 | `ultra54-rich-editor` | 박스별 범위 서식과 원문 연결 보존 | complete | 2026-12-20 | 2027-03-20 | [open](reports/R-169.md) |
+| R-170 | `ultra54-rc` | 5.4.0 후보판 통합과 공개 경계 | complete | 2026-12-20 | 2027-03-20 | [open](reports/R-170.md) |
+| R-171 | `ultra54-coalesced-passage-index` | 절 병합 뒤 문장과 원문 블록 소속 보존 | complete | 2026-12-20 | 2027-03-20 | [open](reports/R-171.md) |
+| R-172 | `ultraslide-personal-pages-publication` | 개인 ultraslide 저장소와 같은 주소 재게시 | complete | 2026-12-20 | 2027-01-20 | [open](reports/R-172.md) |
+| R-173 | `ultraslide-kakao-themed-share-covers` | 카카오톡 링크용 테마 표지와 갱신 | complete | 2026-12-20 | 2027-01-20 | [open](reports/R-173.md) |
+| R-174 | `ultraslide-personal-password-editor` | 개인 웹 편집기 잠금과 GitHub 쓰기 권한 | complete | 2026-12-20 | 2027-01-20 | [open](reports/R-174.md) |
+| R-175 | `ultraslide-portable-editing-model` | 웹 편집용 데이터와 브라우저 초안의 경계 | complete | 2026-12-20 | 2027-01-20 | [open](reports/R-175.md) |
+| R-176 | `ultra60-post-edit-motion-fidelity` | 6.0 편집 전후에 구성요소 반응과 애니메이션이 보존되는가 | complete | 2026-12-20 | 2027-01-20 | [open](reports/R-176.md) |
+| R-177 | `ultra60-free-transform-and-inline-text` | 6.0 자유 이동과 직접 편집, 재생과 공유 보존 | complete | 2026-12-20 | 2027-01-20 | [open](reports/R-177.md) |
+| R-178 | `ultraslide-github-first-setup-scope` | GitHub 최초 연결의 저장소 범위와 권한 오류 구분 | complete | 2026-12-22 | 2027-01-21 | [open](reports/R-178.md) |
+| R-179 | `ultra600-community-release` | Slides Ultra 6.0 공식 배포와 업그레이드 검증 | complete | 2026-12-22 | 2027-03-22 | [open](reports/R-179.md) |
 <!-- research-register:end -->
 
 자동 생성 구간은 직접 수정하지 않는다. 보고서 frontmatter를 수정한 뒤 `npm run research:sync`를 실행한다.

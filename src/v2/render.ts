@@ -14,7 +14,7 @@ import {attachSections} from "../../studies/section/cues";
 import {style50} from "../../studies/document/presentation";
 import { attachDestinations } from "../v6/provenance";
 import { mediaReport, type MediaAsset } from "../v6/media";
-import { makeElement } from "./dom";
+import { makeElement, measurementDocument } from "./dom";
 import { atlasCss } from "../v3/panels";
 import { legacyArea } from "../v3/routes";
 import { semanticCss, readingCss } from "../v3/styles";
@@ -74,6 +74,8 @@ export async function compose(
     externalImages: externalImagePolicy(settings).allowed,
   };
   const d = design(s, assets, options.title);
+  if (options.captureVideoArtifact && d.tone.other && d.tone.mode === "auto")
+    d.css += d.tone.other();
   const path = options.sourcePath ?? "";
   const prefs = s.groupPreferences?.[path] ?? {};
   const slideEdits = s.slideEdits?.[path] ?? {};
@@ -98,6 +100,7 @@ export async function compose(
     !options.captureVideoArtifact
   );
   const display = {
+    tone: d.tone,
     faceLength: d.faceLength,
     background: d.background,
     css: d.css + (s.layoutEngine === "v2" ? "" : readingCss),
@@ -172,6 +175,12 @@ export async function compose(
     sectionCount = groups.length;
     if(!remaining)await cache.prepare(groups);
     options.signal?.throwIfAborted();
+    // On a cold open, make the first turn usable as soon as two pages are
+    // measured. Tiny notes keep their deferred mount, and the public HTML
+    // progress callback still reports a whole first section.
+    const paired = live && !!options.onFirstSection && !options.onPartial &&
+      (groups.length > 4 || markdown.length >= 8192);
+    let published = false;
     const pages = await paginate(
       groups,
       d,
@@ -185,18 +194,26 @@ export async function compose(
       live || options.onPartial
         ? (batch, count) => {
             if (
-              count !== 1 ||
+              published ||
               (!options.onFirstSection && !options.onPartial) ||
               options.signal?.aborted ||
               !batch.length ||
-              batch.some((p) => p.plan?.provisional)
+              (paired ? batch.length < 2 : count !== 1)
             )
+              return;
+            published = true;
+            const prefix = paired ? batch.slice(0, 2) : batch;
+            if (prefix.some((p) => p.plan?.provisional)) return;
+            // A saved box override needs the final identity map. A chart
+            // sequence can still change frame when the next group arrives.
+            if (live && !options.onPartial && (Object.keys(slideEdits).length ||
+                prefix.some((p) => (p.plan?.sequence?.alternatives.length ?? 0) > 1)))
               return;
             // Pagination appends to batch and key assignment mutates pages.
             // A partial view must own an immutable copy of that prefix.
             const first: PlayerState = {
               ...display,
-              pages: batch.map((p) => ({
+              pages: prefix.map((p) => ({
                 ...p,
                 plan: p.plan && structuredClone(p.plan),
               })),
@@ -210,7 +227,7 @@ export async function compose(
             };
             const opening = options.onFirstSection?.(first);
             options.onPartial?.(player(first, group, frame), count);
-            return opening;
+            return opening ?? (paired ? "interactive" : "published");
           }
         : undefined,
       remaining ? async()=>{await remaining;await cache.prepare(groups);} : undefined,
@@ -457,7 +474,7 @@ export async function compose(
     viewport.className = "achmage-measure-plane";
     host.body.appendChild(viewport);
     try {
-      const doc = viewport.contentDocument!;
+      const doc = measurementDocument(viewport);
       const style = makeElement(doc, "style");
       style.textContent = "body{margin:0}" + d.css;
       doc.head.appendChild(style);

@@ -11,10 +11,12 @@ import {
   AchmageSettingTab,
 } from "./settings";
 import { loadVisuals, visuals } from "./assets/visuals";
+import { stockPlate } from "./assets/plate";
 import { migrate, type Preset } from "./settingsDefaults";
 import { NoteRenderer } from "./v2/render";
 import { SlidePreviewView, SLIDE_VIEW_TYPE } from "./view/slidePreviewView";
 import { VideoExportService } from "./video/videoExportService";
+import { registerSharing, ShareDialog } from "./share/plugin";
 
 const MP4_FORMAT_NAME = "MP4";
 
@@ -32,6 +34,7 @@ export default class AchmageSlides extends Plugin {
     await this.injectBundledFonts();
     await this.loadSettings();
     this.renderer = new NoteRenderer(this.settings);
+    registerSharing(this);
     // v7.0 — 로컬 override 이미지를 미리 data URI로 읽어 렌더러에 주입(있을 때만).
     await this.resolveTier3Overrides();
     this.videoExportService = new VideoExportService({
@@ -148,6 +151,10 @@ export default class AchmageSlides extends Plugin {
     if ((loaded?.settingsVersion ?? 0) < this.settings.settingsVersion) await this.saveData(this.settings);
   }
 
+  openShare(file?:TFile,configure=false) {
+    new ShareDialog(this,file,configure).open();
+  }
+
   private saving: Promise<void> = Promise.resolve();
   /** A pointer release is a settings write, never a full preview refresh. */
   persistDisplay(): Promise<void> {
@@ -157,8 +164,10 @@ export default class AchmageSlides extends Plugin {
     return this.saving;
   }
   sceneThumbnail(key: Preset) {
-    // Default thumbnails use the installed CSS. Local overrides stay private.
-    return this.tier3ResolvedOverrides[key];
+    const mode = this.settings.tier3WashMode;
+    const dark = mode === "dark" || (mode === "auto" &&
+      (key === "signature" || key === "hallym" || key === "spectrum" || key === "oxide"));
+    return this.tier3ResolvedOverrides[key] || stockPlate(visuals().plates, key, dark);
   }
   pickSceneImage(after?: () => void): void {
     const theme = this.settings.defaultTheme;
