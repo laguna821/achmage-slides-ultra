@@ -41,6 +41,9 @@ export async function showEditor(options: Options) {
   let frame: ReturnType<typeof mountEditor> | undefined;
   let changes = 0;
   let saved = 0;
+  // The current field or preview still lives inside the isolated frame. It
+  // becomes part of the encrypted draft only after the editor accepts it.
+  let editing = false;
   let busy = false;
   let conflict = false;
   let disposed = false;
@@ -53,7 +56,7 @@ export async function showEditor(options: Options) {
   function active() {
     if (disposed || !current()) return false;
     if (Date.now() < deadline) return true;
-    lock("10분 동안 사용하지 않아 잠겼습니다." + (saved < changes ? " 저장되지 않은 변경이 있을 수 있습니다." : ""));
+    lock("10분 동안 사용하지 않아 잠겼습니다." + (editing || saved < changes ? " 저장되지 않은 변경이 있을 수 있습니다." : ""));
     return false;
   }
   function touch() {
@@ -136,7 +139,7 @@ export async function showEditor(options: Options) {
   if (old.length) notice(status, "이전 버전 초안은 적용하지 않고 보관했습니다.");
 
   function refresh() {
-    publish.disabled = !dirty || busy || conflict || !!unresolved;
+    publish.disabled = (!dirty && !editing) || busy || conflict || !!unresolved;
     container.inert = busy;
     check.hidden = !pending && !unresolved;
     check.textContent = unresolved ? "GitHub 저장 확인" : "웹 반영 확인";
@@ -144,6 +147,13 @@ export async function showEditor(options: Options) {
     backup.hidden = !dirty || (!conflict && !unsaved && !unresolved);
     discard.hidden = !dirty || conflict || !!unresolved;
     discard.disabled = busy;
+  }
+
+  function draftNotice() {
+    if (unsaved || conflict) return;
+    if (editing) notice(draftStatus, "편집 중 · 적용 후 임시 저장", "pending");
+    else if (saved === changes) notice(draftStatus, dirty ? "이 기기에 임시 저장됨" : "현재 게시본");
+    else notice(draftStatus, "임시 저장 중…", "pending");
   }
 
   function reportStorage(error: unknown) {
@@ -163,7 +173,7 @@ export async function showEditor(options: Options) {
         tag = await store.save(session, deck, revision, snapshot, tag);
         saved = version;
         unsaved = false;
-        if (saved === changes) notice(draftStatus, dirty ? "이 기기에 임시 저장됨" : "현재 게시본");
+        if (saved === changes) draftNotice();
       } catch (error) {
         reportStorage(error);
         if (version === changes || conflict) break;
@@ -181,15 +191,22 @@ export async function showEditor(options: Options) {
     dirty = !!value && typeof value === "object" && Object.keys(value).length > 0;
     snapshot = dirty ? value : undefined;
     changes++;
-    notice(draftStatus, "임시 저장 중…", "pending");
+    draftNotice();
     refresh();
     writing ??= drain();
   }
 
   function mount(page: number) {
     frame?.destroy();
+    editing = false;
     container.replaceChildren();
-    frame = mountEditor(container, html, page, snapshot, changed, touch, deckUrl(repo, deck));
+    frame = mountEditor(container, html, page, snapshot, changed, touch, deckUrl(repo, deck), pending => {
+      if (!active() || editing === pending) return;
+      editing = pending;
+      draftNotice();
+      refresh();
+    });
+    refresh();
   }
 
   async function live() {
@@ -223,7 +240,7 @@ export async function showEditor(options: Options) {
     // queued frame messages and writes that race another tab.
     await writing;
     if (!active()) return;
-    if (changes === update.sequence && tag !== null) {
+    if (!editing && changes === update.sequence && tag !== null) {
       try { tag = await store.save(session, deck, revision, undefined, tag); }
       catch (error) {
         if (failClosed(error)) return;
@@ -231,7 +248,7 @@ export async function showEditor(options: Options) {
       }
     }
     if (!active()) return;
-    if (changes === update.sequence) {
+    if (!editing && changes === update.sequence) {
       const page = frame?.page() ?? options.page;
       revision = next;
       html = update.html;
@@ -262,8 +279,12 @@ export async function showEditor(options: Options) {
     try {
       // Wait for the sandbox to commit any focused text and acknowledge
       // earlier edits before taking the immutable publish snapshot.
-      await frame.flush();
+      const accepted = await frame.flush().then(() => true, () => false);
       if (!active()) return;
+      if (!accepted || editing) {
+        notice(status, "게시를 보류했습니다. 마지막 편집을 적용하거나 취소하세요. 기존 초안은 유지됩니다.", "error");
+        return;
+      }
       const value: unknown = frame.snapshot();
       if (value !== undefined && JSON.stringify(value) !== JSON.stringify(snapshot)) changed(value);
       if (!dirty) {
@@ -325,7 +346,7 @@ export async function showEditor(options: Options) {
 
   leave.onclick = () => {
     const leaveNow = () => lock("편집기를 잠갔습니다.");
-    if (unsaved || saved < changes)
+    if (editing || unsaved || saved < changes)
       confirmAction("지금 잠글까요?", "저장되지 않은 변경을 잃을 수 있습니다.", "잠금", leaveNow);
     else leaveNow();
   };
@@ -355,10 +376,9 @@ export async function showEditor(options: Options) {
     });
   }, { signal: listeners.signal });
   window.addEventListener("beforeunload", event => {
-    if (busy || saved < changes) {
+    if (editing || busy || saved < changes) {
       event.preventDefault();
     }
   }, { signal: listeners.signal });
-  refresh();
   mount(options.page);
 }

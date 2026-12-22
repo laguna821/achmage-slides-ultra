@@ -1036,18 +1036,17 @@ try {
         Array.from(marks).every(el => !el.style.translate && !el.style.clipPath) &&
         JSON.stringify(before) === JSON.stringify(bounds());
       const stage = document.getElementById("stage");
-      for (const [type, clientX] of [
-        ["pointerdown", 730],
-        ["pointerup", 300],
-      ])
-        stage.dispatchEvent(
-          new PointerEvent(type, {
-            pointerType: "touch",
-            clientX,
-            clientY: 350,
-            bubbles: true,
-          }),
-        );
+      function swipe(isPrimary) {
+        for (const [type, clientX] of [["pointerdown", 730], ["pointerup", 300]]) {
+          stage.dispatchEvent(new PointerEvent(type, {
+            pointerType: "touch", pointerId: isPrimary ? 1 : 2, isPrimary,
+            clientX, clientY: 350, bubbles: true,
+          }));
+        }
+      }
+      swipe(false);
+      if (card.hidden) throw Error("A secondary touch changed the slide");
+      swipe(true);
       const bars = Array.from(
         document.querySelectorAll(".slide:not([hidden]) .track i"),
         (bar) => bar.dataset.motionPart === "bar" && !!bar.style.clipPath,

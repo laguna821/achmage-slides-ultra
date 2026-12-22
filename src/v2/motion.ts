@@ -88,9 +88,23 @@ export function motionEngine() {
       parts,
       duration: 0,
     };
-    const all = (q: string) =>
-      Array.from(sheet.querySelectorAll<HTMLElement>(q));
     const css = (e: Element, p?: string) => win.getComputedStyle(e, p);
+    // Hidden edit slots still occupy their full grid box. Check ancestors as
+    // well, since an invisible group can contain individually visible children.
+    const visibility = new WeakMap<Element, boolean>();
+    function visible(e: Element): boolean {
+      const known = visibility.get(e);
+      if (known !== undefined) return known;
+      const style = css(e);
+      const show = !e.matches("[hidden],[inert]") &&
+        style.display !== "none" && style.visibility === "visible" &&
+        Number(style.opacity) > 0 &&
+        (e === sheet || !e.parentElement || visible(e.parentElement));
+      visibility.set(e, show);
+      return show;
+    }
+    const all = (q: string) =>
+      Array.from(sheet.querySelectorAll<HTMLElement>(q)).filter(visible);
     const accent = css(sheet).getPropertyValue("--accent").trim();
     function add(
       e: HTMLElement,
@@ -100,7 +114,7 @@ export function motionEngine() {
       rect = box(e),
       extra: Partial<Part> = {},
     ) {
-      if (!rect.every(Number.isFinite) || rect[2] <= 0 || rect[3] <= 0) return;
+      if (!rect.every(Number.isFinite) || rect[2] <= 0 || rect[3] <= 0 || !visible(e)) return;
 
       if (role === "block" && (e.closest("[data-r6-line]") || e.matches("[data-r6-body]") ||
           e.querySelector(":scope > p[data-r6-body]") || e.matches("p[data-r6-whole]") || e.querySelector("p[data-r6-whole]"))) {
@@ -289,7 +303,7 @@ export function motionEngine() {
       add(poster, "poster", 55, 390);
     }
     all(
-      ".v5-dense>.v4-cell:not(.v4-tab),.v4-sub,.v4-story>div,.v4-copy>div,.v4-notes,.v4-values>div,.prose>div,.area>.prose.solo,.area>.prose.basic,.lead,.evidence,.area>p:not(.asu-coda),.preface>p,.long-item,.area>ul>li,.area>ol>li,.record",
+      ".v5-dense>.v4-cell:not(.v4-tab),.v4-sub,.v4-caption,.area>[data-section-label],.v4-story>div,.v4-copy>div,.v4-notes,.v4-values>div,.prose>div,.area>.prose.solo,.area>.prose.basic,.lead,.evidence,.area>p:not(.asu-coda),.preface>p,.long-item,.area>ul>li,.area>ol>li,.record",
     )
       .filter(
         (e) =>
@@ -377,7 +391,7 @@ export function motionEngine() {
         }
       });
     }
-    all(".track i").forEach((e, i, a) => {
+    all(".track i").filter((e) => e.style.opacity !== "0").forEach((e, i, a) => {
       const zero = e.parentElement?.querySelector<HTMLElement>("b");
       add(e, "bar", intro + gap(i, a.length, 210), 360, box(e), {
         sign:
@@ -386,6 +400,9 @@ export function motionEngine() {
             : 1,
       });
     });
+    all(".track > .asu-endpoint").forEach((e, i, a) =>
+      add(e, "block", intro + gap(i, a.length, 210), 235),
+    );
     all(".area pre,.area img")
       .filter((e) => !e.parentElement?.closest(atom) && !e.closest(".asu-code-frame"))
       .forEach((e) => add(e, e.matches("img") ? "photo" : "code", intro, 330));
@@ -1120,21 +1137,48 @@ export function stageMotion(
         catch{for(const a of owned.splice(before))a.cancel()}
         if(!animated.has(i))deferredPaths.get(targets[i])?.();
       }
+      // Snapshot only the properties the entrance may touch. The same reset
+      // runs for a settled part, a pointer interruption and a cancelled replay.
+      function capture(e: HTMLElement) {
+        const styled = e.hasAttribute("style");
+        const saved = ["opacity", "translate", "clip-path"].map((prop) =>
+          [prop, e.style.getPropertyValue(prop), e.style.getPropertyPriority(prop)] as const);
+        const style = win.getComputedStyle(e);
+        return {
+          opacity: Number(style.opacity),
+          movable: style.translate === "none",
+          clip: style.clipPath === "none",
+          restore() {
+            for (const [prop, value, priority] of saved)
+              e.style.setProperty(prop, value, priority);
+            if (!styled && !e.getAttribute("style")) e.removeAttribute("style");
+          },
+        };
+      }
+      const originals = new Map<HTMLElement, ReturnType<typeof capture>>();
+      for (const [i, part] of plan.parts.entries()) {
+        if (part.edge || part.role === "mark" || animated.has(i)) continue;
+        const target = targets[i];
+        originals.set(target, capture(target));
+        if (part.role === "row" && part.sign)
+          for (const cell of Array.from(target.children).slice(1) as HTMLElement[])
+            originals.set(cell, capture(cell));
+      }
+      function reveal(e: HTMLElement, opacity: number, dx: number, dy: number) {
+        const base = originals.get(e)!;
+        e.style.opacity = String(base.opacity * opacity);
+        if (base.movable && (dx || dy || e.style.translate))
+          e.style.translate = dx + "px " + dy + "px";
+      }
       const begin = win.performance.now();
       let raf = 0;
       sheet.parentElement!.appendChild(canvas);
       function reset(e: HTMLElement) {
         if (e.dataset.motionPart === "row")
-          for (const cell of Array.from(e.children) as HTMLElement[]) {
-            cell.style.removeProperty("opacity");
-            cell.style.removeProperty("translate");
-            if (!cell.getAttribute("style")) cell.removeAttribute("style");
-          }
+          for (const cell of Array.from(e.children) as HTMLElement[])
+            originals.get(cell)?.restore();
         e.removeAttribute("data-motion-part");
-        e.style.removeProperty("translate");
-        e.style.removeProperty("clip-path");
-        e.style.removeProperty("opacity");
-        if (!e.getAttribute("style")) e.removeAttribute("style");
+        originals.get(e)?.restore();
       }
       dispose = () => {
         win.cancelAnimationFrame(raf);
@@ -1174,7 +1218,8 @@ export function stageMotion(
             const [, , w, h] = part.box;
             const pct = (v: number, total: number) =>
               Math.max(0, (v * 100) / total) + "%";
-            if (part.role === "diagram") {
+            const clip = originals.get(e)!.clip;
+            if (clip && part.role === "diagram") {
               const factor = factors[i];
               const path = s.path.replace(/-?(?:\d+\.?\d*|\.\d+)/g, (n) =>
                 String(+n * factor),
@@ -1183,9 +1228,7 @@ export function stageMotion(
               e.style.clipPath = s.path
                 ? "path('" + (part.diagram?.circle ? s.path : path) + "')"
                 : "none";
-            } else if (part.together) {
-              e.style.removeProperty("clip-path");
-            } else if (part.role !== "cover" && part.role !== "poster") {
+            } else if (clip && !part.together && part.role !== "cover" && part.role !== "poster") {
               const radius = s.radius ? " round " + s.radius + "px" : "";
               const sticky = part.role === "row" && part.sign;
               const left = sticky ? 0 : pct(s.x, w);
@@ -1205,13 +1248,9 @@ export function stageMotion(
             if (part.role === "row" && part.sign) {
               const first = e.firstElementChild as HTMLElement;
               for (const td of Array.from(e.children) as HTMLElement[])
-                if (td !== first) {
-                  td.style.opacity = String(s.opacity);
-                  td.style.translate = "0 " + s.dy + "px";
-                }
+                if (td !== first) reveal(td, s.opacity, 0, s.dy);
             } else {
-              e.style.opacity = String(s.opacity);
-              if (s.dx || s.dy) e.style.translate = s.dx + "px " + s.dy + "px";
+              reveal(e, s.opacity, s.dx, s.dy);
             }
           }
           engine.paint(c, plan, part, s);

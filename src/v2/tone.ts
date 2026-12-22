@@ -87,14 +87,18 @@ export function installTone(
     sync();
     if (wasDark === sheet.classList.contains("dark") || !motion()) return;
     const parts = sheet.querySelectorAll<HTMLElement>(
-      ".scene-clip,.headline,.hero,.asu-bento-card,.tiles>.item,.pair>*,.chart,.diagram,.asu-callout,.lead,table,pre",
+      ".scene-clip,.headline,.hero,.v4-sub,.v4-shot img,.v4-caption,.asu-bento-card,.tiles>.item,.pair>*,.chart,.diagram,.asu-callout,.lead,table,pre",
     );
     for (const part of Array.from(parts)) {
       // Never replace an in-flight entrance or move the editor's hit targets.
-      if (part.getAnimations().some((a) => a.playState === "running")) continue;
+      if (part.closest("[data-motion-part],[hidden],[inert],.chosen,[contenteditable]") ||
+          part.getAnimations().some((a) => a.playState === "running")) continue;
+      const style = doc.defaultView!.getComputedStyle(part);
+      const opacity = Number(style.opacity);
+      if (!opacity || style.display === "none" || style.visibility !== "visible") continue;
       const scene = part.classList.contains("scene-clip");
       effects.push(part.animate(
-        [{ opacity: scene ? 0.32 : 0.87 }, { opacity: 1 }],
+        [{ opacity: opacity * (scene ? 0.32 : 0.87) }, { opacity }],
         { duration: 180, delay: Math.min(effects.length, 4) * 14, easing: "ease-out" },
       ));
       if (effects.length === 12) break;

@@ -6,6 +6,8 @@ import {mockGitHub} from "./mock-github6.mjs";
 import {studioPackage} from "./build-studio.mjs";
 
 const {service,setupKey,dailyKey,root,repo}=mockGitHub();
+const {service:installer}=mockGitHub();
+const revokedSetup="github_pat_UnknownFixture",rawError="RAW_GITHUB_FIXTURE_MESSAGE";
 const {packed}=await studioPackage();
 const local="https://plugin.example.org/";
 const runtime=(await build({
@@ -29,13 +31,16 @@ const runtime=(await build({
       'export const normalizePath=x=>x;export class PluginSettingTab{};export class Setting{};export class Notice{};export class TFile{};export function createHash(){throw Error("node-only hash")};export async function requestUrl({url}){const r=await fetch(url);return {status:r.status,text:await r.text()}};export class Modal{constructor(app){this.app=app;this.contentEl=document.createElement("section");}setTitle(s){document.title=s}open(){document.body.replaceChildren(this.contentEl);this.onOpen()}}'}));
   }}]
 })).outputFiles[0].text;
-const browser=await chromium.launch({executablePath:[process.env.ACHMAGE_BROWSER,process.env.CHROME_PATH,"/usr/bin/chromium"].find(p=>p&&existsSync(p)),headless:true});
+// This mock serves every URL through Playwright. Chrome 159 can send
+// srcdoc subrequests outside that route in a separate renderer process.
+// The frame must still have an opaque origin and deny parent access below.
+const browser=await chromium.launch({args:["--disable-features=IsolateSandboxedIframes","--host-resolver-rules=MAP * ~NOTFOUND"],executablePath:[process.env.ACHMAGE_BROWSER,process.env.CHROME_PATH,"/usr/bin/chromium","/usr/bin/google-chrome","C:/Program Files/Google/Chrome/Application/chrome.exe","/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"].find(p=>p&&existsSync(p)),headless:true});
 const dest="build/share6";
 mkdirSync(dest,{recursive:true});
 const context=await browser.newContext({viewport:{width:1280,height:800},hasTouch:true,reducedMotion:"reduce"});
 const errors=[],resources=[];
 const password="test-only-password-6.0";
-await context.route("**/*",async route=>{
+const localRoute=fixture=>async route=>{
   const r=route.request(),url=r.url();
   resources.push(url);
   if (url===local)return route.fulfill({body:'<!doctype html><html lang="ko"><body></body></html>',contentType:"text/html"});
@@ -45,9 +50,13 @@ await context.route("**/*",async route=>{
   if(!url.startsWith(root)&&!url.startsWith("https://api.github.com/")){errors.push("unexpected network origin "+new URL(url).origin);return route.abort();}
   const headers=r.headers(),body=r.postData();
   assert.ok(![url,JSON.stringify(headers),body??""].some(t=>t.includes(password)));
-  const response=await service.response({url,method:r.method(),headers,body});
+  assert.ok(!url.includes(revokedSetup)&&!body?.includes(revokedSetup));
+  if(fixture===installer&&r.method()==="GET"&&url==="https://api.github.com/user"&&headers.authorization==="Bearer "+revokedSetup)
+    return route.fulfill({status:401,headers:{"access-control-allow-origin":"*"},json:{message:rawError+" "+revokedSetup}});
+  const response=await fixture.response({url,method:r.method(),headers,body});
   return route.fulfill(response);
-});
+};
+await context.route("**/*",localRoute(service));
 context.on("page",p=>{
   p.setDefaultTimeout(7500);
   p.on("pageerror",e=>{errors.push(e.message);console.error(e.message.slice(0,360));});
@@ -68,7 +77,7 @@ try {
     window.makeOffline=text=>player({live:false,actions:{},bases:{},energy:false,reduce:true,hideControls:false,
       css:".sheet{width:1920px;height:1080px;position:relative;background:#fff;color:#101525;font:38px/1.3 sans-serif;--paper:white;--ink:black;box-sizing:border-box}.area{position:absolute;inset:90px}.asu-bento{position:absolute;inset:80px 60px;display:flex;gap:100px;align-items:start}.asu-bento-card{background:#eee;width:420px;height:240px;padding:12px;box-sizing:border-box}.asu-bento-copy{display:block}.asu-bento-idx{font-size:20px}",
       pages:[1,2].map((n,i)=>({key:"private_"+n,group:i,title:"REDACTED_OLD_HEADING",html:'<section class="sheet" data-section="'+i+'" data-key="secret_key_'+n+'" data-topic="REDACTED_OLD_HEADING"><div class="area"><div class="asu-bento">'+
-      [i?text:"시작", "이웃 카드","끝 카드"].map((t,j)=>'<article class="asu-bento-card" data-index="'+j+'"><span class="asu-bento-idx">0'+(j+1)+'</span><div class="asu-bento-copy">'+t+'</div></article>').join("")+'</div></div><aside hidden>HIDDEN_DATA</aside></section>'}))});
+      [i?text:"시작", "이웃 카드","끝 카드"].map((t,j)=>'<article class="asu-bento-card" data-index="'+j+'"><span class="asu-bento-idx">0'+(j+1)+'</span><div class="asu-bento-copy">'+t+'</div></article>').join("")+'</div></div><span class="missing">PRIVATE_MISSING/none.png</span><span aria-label="PRIVATE_AVIF/file.avif"></span><aside hidden>HIDDEN_DATA</aside></section>'}))});
     window.save=async()=>{window.saved=JSON.stringify(store);};
     window.publish=()=>library.publishNote(store,gh,item,item.title,makeOffline(note.text),save,async()=>true);
     const result=await publish();
@@ -80,7 +89,7 @@ try {
   const brand=service.bytes("assets/brand/titanium-gold.png");
   assert.equal(brand.readUInt32BE(16),1200);assert.equal(brand.readUInt32BE(20),600);
   writeFileSync(dest+"/brand.png",brand);
-  for(const marker of ["private_","secret_key","REDACTED_OLD_HEADING","HIDDEN_DATA","비공개 폴더","개인원고.md",dailyKey,setupKey,password,"id=\"adjustments\"","id=\"original-runs\"","id=\"editor-data\""])
+  for(const marker of ["private_","secret_key","REDACTED_OLD_HEADING","HIDDEN_DATA","PRIVATE_MISSING","PRIVATE_AVIF","비공개 폴더","개인원고.md",dailyKey,setupKey,password,"id=\"adjustments\"","id=\"original-runs\"","id=\"editor-data\""])
     assert.ok(!web.includes(marker),"private field in web: "+marker.slice(0,10));
   assert.ok(!first.stored.includes(dailyKey));
   const viewer=await context.newPage();
@@ -140,9 +149,24 @@ try {
   await frame.locator("#web-count").waitFor();
   assert.equal(await box.textContent(),"웹 B");
   const commits=service.accepted;
+  // A valid earlier draft must not be published on its own when the
+  // final in-place edit overflows and the user presses Publish directly.
+  const other=slide.locator(".asu-bento-copy").nth(1);
+  await other.tap();
+  if (!await frame.locator(".typing").count()) await frame.locator('[data-op="text"]').tap();
+  const rejected="LongRejectedEdit"+"긴 글로 배치 한도를 넘겨 봅니다. ".repeat(35);
+  await frame.locator(".typing").fill(rejected);
+  await studio.locator("#studio-publish").click();
+  await studio.waitForFunction(()=>document.querySelector("#studio-status")?.textContent.includes("게시를 보류"));
+  assert.equal(await frame.locator(".typing").textContent(),rejected);
+  assert.equal(service.accepted,commits);
+  assert.equal(service.read(index),web);
+  await frame.locator(".typing").fill("수정 완료");
   await studio.locator("#studio-publish").click();
   await studio.waitForFunction(()=>document.querySelector("#studio-status")?.textContent.includes("웹 반영 완료"));
   assert.equal(service.accepted,commits+1);
+  assert.ok(service.read(index).includes("수정 완료"));
+  assert.ok(!service.read(index).includes("LongRejectedEdit"));
   assert.equal(await plugin.evaluate(()=>note.text),"볼트 A");
   await viewer.reload();
   assert.ok((await viewer.locator("#stage").textContent()).includes("웹 B"));
@@ -191,14 +215,20 @@ try {
   console.log("Rendered Markdown passed, slides "+measured.count+", offline "+measured.size+" chars, web index "+real.length+" chars");
   // Invoke the production Obsidian command and dialogs. Only the host API is
   // simulated. There is deliberately no vault write or frontmatter method.
+  await plugin.route("**/*",localRoute(installer));
+  await plugin.setViewportSize({width:390,height:844});
+  await plugin.addStyleTag({content:"*{box-sizing:border-box}body{font:15px system-ui;margin:16px}input,button{font:inherit}"});
+  await plugin.addStyleTag({path:"styles.css"});
   await plugin.evaluate(()=>{
     Object.defineProperty(HTMLElement.prototype,"win",{get(){return window}});
     Object.assign(HTMLElement.prototype,{
       empty(){this.replaceChildren()}, addClass(name){this.classList.add(name)},
       createDiv(cls){return this.createEl("div",{cls})},
+      createSpan(opts){return this.createEl("span",opts)},
       createEl(tag,opts={}){
         const n=document.createElement(tag);
         if(opts.cls)n.className=opts.cls;
+        if(opts.href)n.setAttribute("href",opts.href);
         if(opts.type)n.type=opts.type;
         if(opts.text)n.textContent=opts.text;
         for(const [k,v] of Object.entries(opts.attr??{}))n.setAttribute(k,v);
@@ -209,22 +239,155 @@ try {
     const vault={read:async()=>"테스트 원고",getAbstractFileByPath:path=>note.path===path?note:null,on:()=>({})};
     const secrets=new Map();
     const commands=new Map();
-    const secretStorage={getSecret:id=>secrets.get(id),setSecret:(id,val)=>secrets.set(id,val)};
-    const app={vault,secretStorage,workspace:{getActiveFile:()=>note,getLeavesOfType:()=>[]}};
+    const secretWrites=[];
+    window.onlySecretSaved=key=>secretWrites.length===1&&secretWrites[0]===key;
+    const secretStorage={getSecret:id=>secrets.get(id),setSecret:(id,val)=>{secretWrites.push(val);secrets.set(id,val)}};
+    const store=new Map();
+    window.setupMarkers=store;
+    const app={vault,secretStorage,loadLocalStorage:k=>store.get(k),saveLocalStorage:(k,v)=>store.set(k,v),workspace:{getActiveFile:()=>note,getLeavesOfType:()=>[]}};
     window.host={app,settings:{},persistDisplay:async()=>{},registerEvent(){},addCommand(c){commands.set(c.id,c)},
       renderer:{renderMeasured:async()=>({html:makeOffline("테스트 원고")})}};
     registerSharing(host);
     if(!commands.get("ultra-web-share").checkCallback(true))throw Error("Missing command");
-    commands.get("ultra-web-share").checkCallback(false);
+    window.startWizard=()=>commands.get("ultra-web-share").checkCallback(false);
+    delete app.secretStorage;
+    startWizard();
+    if(!document.querySelector("[role=status]")?.textContent.includes("비밀 저장소")||document.querySelector("[data-link=setup]"))throw Error("missing SecretStorage preflight");
+    app.secretStorage=secretStorage;
+    startWizard();
   });
   const button=name=>plugin.getByRole("button",{name,exact:true});
-  assert.equal(await plugin.locator("input").first().inputValue(),"ultraslide");
-  await plugin.locator("input[type=password]").fill(setupKey);
+  const dialog=plugin.locator(".asu-sharing"),choose=plugin.locator('[data-wizard="choose"]');
+  const fields=choose.locator("input"),owner=fields.nth(1),token=dialog.locator("input[type=password]");
+  const checkNarrow=async()=>{
+    const size=await dialog.evaluate(el=>({viewport:innerWidth,page:document.documentElement.scrollWidth,width:el.clientWidth,content:el.scrollWidth}));
+    assert.ok(size.viewport===390&&size.page<=size.viewport&&size.content<=size.width+1,"Wizard overflow "+JSON.stringify(size));
+  };
+  const checkSafe=async()=>{
+    const state=await plugin.evaluate(()=>document.querySelector(".asu-sharing").outerHTML+JSON.stringify(host.settings));
+    assert.ok(![rawError,revokedSetup,setupKey,dailyKey].some(value=>state.includes(value)),"Raw GitHub response or token in dialog or settings");
+  };
+  const githubLink=async(kind,path)=>{
+    const link=dialog.locator('a[data-link="'+kind+'"]');
+    await link.waitFor();
+    const url=new URL(await link.getAttribute("href"));
+    assert.equal(url.origin+url.pathname,"https://github.com"+path);
+    return url.searchParams;
+  };
+  const checkPermissions=async(kind,target)=>{
+    const params=await githubLink(kind,"/settings/personal-access-tokens/new");
+    assert.equal(params.get("target_name"),target);
+    if(kind==="setup")assert.equal(params.get("expires_in"),"1");
+    const grants=[...params].filter(([key])=>!["name","description","expires_in","target_name"].includes(key));
+    assert.deepEqual(grants.sort(),kind==="setup"?[["administration","write"],["contents","write"],["pages","write"]]:[["contents","write"]]);
+  };
+  await choose.waitFor();
+  assert.equal(await fields.first().inputValue(),"ultraslide");
+  assert.equal(await owner.inputValue(),"");
+  assert.ok((await choose.innerText()).includes("빈 저장소는 자동"));
+  assert.ok(!(await choose.innerText()).includes("Add README"));
+  const create=await githubLink("repository","/new");
+  assert.equal(create.get("name"),"ultraslide");
+  assert.equal(create.get("visibility"),"public");
+  assert.equal(create.get("description"),"Achmage Slides Ultra 6 · Personal slides");
+  await checkPermissions("setup",null);
+  await checkNarrow();
+  await plugin.screenshot({path:dest+"/wizard-390.png",fullPage:true});
+  await owner.fill(repo.owner);
+  assert.equal((await githubLink("repository","/new")).get("owner"),repo.owner);
+  await checkPermissions("setup",repo.owner);
+  await button("자동 생성").click();
+  await dialog.locator('[data-link="repository"]').waitFor({state:"hidden"});
+  await checkPermissions("setup",repo.owner);
+  assert.equal(installer.writes,0);
+  const rejectedAccount=async(key,status,reason)=>{
+    await token.fill(key);
+    const [response]=await Promise.all([
+      plugin.waitForResponse(r=>r.url()==="https://api.github.com/user"&&r.request().method()==="GET"),
+      button("계정과 주소 확인").click()
+    ]);
+    assert.equal(response.status(),status);
+    const notice=plugin.locator('.asu-sharing:not([aria-busy="true"]) [role=status]').filter({hasText:reason});
+    await notice.waitFor();
+    assert.ok(await choose.isVisible());
+    assert.ok(!await button("공개 저장소와 편집기 준비").isVisible());
+    assert.equal(installer.writes,0);
+    await checkSafe();
+    return notice.innerText();
+  };
+  const revokedNotice=await rejectedAccount(revokedSetup,401,/401|만료|폐기|인증|토큰/);
+  await owner.fill("wrong-owner");
+  const mismatchNotice=await rejectedAccount(setupKey,200,/소유자|계정/);
+  assert.notEqual(mismatchNotice,revokedNotice);
+  await owner.fill(repo.owner);
+  await token.fill(setupKey);
+  await button("계정과 주소 확인").click();
+  await plugin.locator('[data-wizard="review"]').waitFor();
+  const target=await dialog.innerText();
+  assert.ok(target.includes(repo.owner)&&target.includes(repo.name));
+  assert.equal(installer.writes,0);
+  await checkNarrow();
+  await checkSafe();
+  const pagesUrl="https://api.github.com/repos/"+repo.owner+"/"+repo.name+"/pages";
+  await plugin.route(pagesUrl,route=>route.request().method()==="POST"?
+    route.fulfill({status:403,headers:{"access-control-allow-origin":"*"},json:{message:rawError}}):route.fallback());
+  await button("공개 저장소와 편집기 준비").click();
+  await dialog.locator('[role=status]').filter({hasText:/Pages.*403.*Administration/}).waitFor();
+  assert.equal(await dialog.locator('[data-state=error]').count(),1);
+  await checkSafe();
+  await plugin.unroute(pagesUrl);
+  // Reproduce a first attempt that stopped before Pages, then a manually
+  // authored README in the same repository. Do not force the owner to edit it.
+  installer.put("README.md","Achmage's Ultraslide repository\n");
+  const originalReadme=installer.entries()["README.md"];
+  await button("다시 입력").click();
+  assert.equal(await owner.inputValue(),repo.owner);
+  assert.equal(await fields.first().inputValue(),repo.name);
+  assert.ok(!await token.inputValue());
+  await button("전용 저장소만").click();
+  await token.fill(setupKey);
   await button("계정과 주소 확인").click();
   await button("공개 저장소와 편집기 준비").click();
-  await button("확인하고 저장").waitFor();
-  await plugin.locator("input[type=password]").fill(dailyKey);
+  await plugin.locator('[data-wizard="publish"]').waitFor();
+  assert.equal(installer.requests.filter(r=>r.method==="POST"&&r.path==="/user/repos").length,1);
+  assert.equal(installer.entries()["README.md"],originalReadme);
+  assert.equal(installer.requests.filter(r=>r.method==="PUT").length,0);
+  await checkPermissions("publish",repo.owner);
+  await checkNarrow();
+  await checkSafe();
+  assert.ok(!await token.inputValue(),"Setup token carried into publishing credentials");
+  assert.equal(await plugin.evaluate(k=>setupMarkers.size>0&&!JSON.stringify([...setupMarkers]).includes(k),setupKey),true);
+  await plugin.evaluate(()=>startWizard());
+  await plugin.locator('[data-wizard="publish"]').waitFor();
+  const n=installer.requests.length;
+  await token.fill(setupKey);
   await button("확인하고 저장").click();
+  await dialog.locator('[role=status]').filter({hasText:/설치 토큰과 다른/}).waitFor();
+  assert.equal(installer.requests.length,n);
+  installer.denyWrite=true;
+  await token.fill(dailyKey);
+  await button("확인하고 저장").click();
+  await dialog.locator('[role=status]').filter({hasText:/403.*Contents/}).waitFor();
+  assert.equal(await plugin.evaluate(()=>!!host.app.secretStorage.getSecret("achmage-ultra-56789")),false);
+  await checkSafe();
+  installer.denyWrite=false;
+  const head=installer.head,checkpoint=installer.requests.length;
+  const blobPath="/repos/"+repo.owner+"/"+repo.name+"/git/blobs";
+  await token.fill(dailyKey);
+  const [probe]=await Promise.all([
+    plugin.waitForRequest(r=>r.method()==="POST"&&r.url()==="https://api.github.com"+blobPath),
+    button("확인하고 저장").click()
+  ]);
+  await button("공개 링크 만들기").waitFor();
+  const writes=installer.requests.slice(checkpoint).filter(r=>r.method!=="GET");
+  assert.deepEqual(writes.map(r=>[r.method,r.path,r.setup]),[["POST",blobPath,false]]);
+  const payload=probe.postDataJSON();
+  assert.equal(payload.encoding,"base64");
+  assert.ok(installer.bytes(".ultraslide.json").equals(Buffer.from(payload.content,"base64")));
+  assert.equal(installer.head,head);
+  assert.ok(await plugin.evaluate(key=>onlySecretSaved(key),dailyKey));
+  await checkSafe();
+  console.log("390px GitHub wizard, scoped links, revoked token and wrong owner recovery, consent and credential checks passed");
   await button("공개 링크 만들기").click();
   await button("QR 코드").click();
   await plugin.locator(".asu-share-card img").evaluate(img=>img.decode());
@@ -237,6 +400,7 @@ try {
   assert.ok((await plugin.locator("body").textContent()).includes(shareUrl));
   console.log("Plugin commands, safe setup, token separation, QR and existing URL passed");
   assert.deepEqual(service.problems,[]);
+  assert.deepEqual(installer.problems,[]);
   assert.deepEqual(errors,[]);
   console.log("Rename, clone, stop and restore passed with zero outbound requests");
 } catch(error) {

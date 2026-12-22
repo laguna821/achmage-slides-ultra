@@ -8,6 +8,13 @@ export interface Repo {
 }
 
 export type Files = Record<string, Uint8Array>;
+export type SetupStage = "account" | "repository" | "pages" | "studio";
+interface SetupOptions {
+  owner: string;
+  create: boolean;
+  onStage: (stage: SetupStage) => void;
+}
+
 export interface Publication {
   revision: string | null;
   commit: string;
@@ -16,15 +23,21 @@ export interface Publication {
 
 interface Request {
   url: string;
-  method: "GET" | "POST" | "PATCH";
+  method: "GET" | "POST" | "PATCH" | "PUT";
   headers: Record<string, string>;
   body?: string;
 }
 
-export type Transport = (request: Request) => Promise<{ status: number; text: string }>;
+interface Reply {
+  status: number;
+  text: string;
+  limited?: boolean;
+}
+
+export type Transport = (request: Request) => Promise<Reply>;
 
 const messages = {
-  auth: "GitHub 계정과 이 저장소의 쓰기 권한을 다시 확인하세요.",
+  auth: "GitHub 계정과 토큰, 대상 저장소의 Contents 쓰기 권한을 확인하세요.",
   conflict: "게시본이 변경되었습니다. 최신본을 확인한 뒤 다시 진행하세요.",
   unsafe: "Ultra 등록 정보, 공개 저장소 또는 Pages 경로가 맞지 않아 중단했습니다.",
   network: "GitHub에 연결하지 못했습니다. 연결 상태를 확인하세요.",
@@ -37,8 +50,8 @@ export class GitHubError extends Error {
   readonly code: keyof typeof messages;
   readonly status?: number;
 
-  constructor(code: keyof typeof messages, status?: number) {
-    super(messages[code]);
+  constructor(code: keyof typeof messages, status?: number, message = messages[code]) {
+    super(message);
     this.name = "GitHubError";
     this.code = code;
     this.status = status;
@@ -84,20 +97,43 @@ interface History {
   commit: { message: string };
 }
 
-interface Edit {
-  path: string;
-  sha: string | null;
-  bytes?: Uint8Array;
-}
+type Edit = { path: string } & ({ sha: string; bytes?: Uint8Array } | { sha: null; bytes?: never });
 
 const marker = ".ultraslide.json";
 const description = "Achmage Slides Ultra 6 · Personal slides";
+const wrongOwner = "토큰의 GitHub 계정이 저장소 소유자와 다릅니다. 소유자 계정에서 발급한 토큰을 사용하세요.";
+const missingRepo = "저장소 이름과 토큰의 Only select repositories 선택 목록을 확인하세요.";
+const pagesGrant = "Administration과 Pages를 Read and write로 설정하세요.";
 const brand = "assets/brand/titanium-gold.png";
 const studio = ["studio/index.html", "studio/studio-6.js"];
 const player = /^assets\/player\/v6-[a-zA-Z0-9_-]{1,128}\.(?:js|css|woff2?|png|webp|jpe?g|gif|avif)$/;
 const identifier = /^[0-9a-f]{16}$/;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true });
+
+function requestError(path: string, method: Request["method"], result?: Reply): GitHubError {
+  const account = path === "/user", create = path === "/user/repos";
+  const pages = /^\/repos\/[^/]+\/[^/]+\/pages$/.test(path);
+  const step = account ? "계정 확인" : create ? "저장소 생성" : pages ? "Pages 설정" :
+    method === "PUT" ? "저장소 초기화" : method === "GET" ? "저장소 확인" : "파일 쓰기";
+  if (!result) return new GitHubError("network", undefined, step + " 중 연결이 끊겼습니다. 네트워크를 확인하세요.");
+  const { status, text, limited } = result;
+  let detail = messages.api;
+  if (status === 401) detail = "토큰 값과 만료·폐기 여부를 확인하세요.";
+  else if (status === 429 || status === 403 && (limited || /rate limit/i.test(text))) {
+    detail = "GitHub 요청 제한에 걸렸습니다. 잠시 후 다시 시도하세요.";
+  } else if (status === 422 && create) detail = "저장소 이름 중복과 사용 가능 여부를 확인하세요.";
+  else if (status === 422 && pages) detail = "기본 브랜치와 기존 Pages 설정을 확인하세요.";
+  else if ((status === 404 || status === 409) && path.includes("/git/ref/heads/")) {
+    detail = "기본 브랜치에 접근하지 못했습니다. 대상 저장소와 Contents 권한을 확인하세요.";
+  } else if (status === 403 || status === 404) {
+    if (account) detail = "GitHub 계정과 토큰의 사용 제한을 확인하세요.";
+    else if (create) detail = "All repositories와 Administration 쓰기를 선택하거나 단일 저장소로 진행하세요.";
+    else if (pages) detail = pagesGrant;
+    else detail = (status === 404 ? missingRepo + " " : "") + "대상 저장소의 Contents를 Read and write로 설정하세요.";
+  }
+  return new GitHubError(status === 401 || status === 403 ? "auth" : "api", status, step + " (" + status + ") " + detail);
+}
 
 // Both Studio and Obsidian need Fetch's redirect refusal for authenticated calls.
 export const browser: Transport = async ({ url, ...init }) => {
@@ -112,11 +148,13 @@ export const browser: Transport = async ({ url, ...init }) => {
     referrerPolicy: "no-referrer",
     signal: AbortSignal.timeout(60000),
   });
-  return { status: result.status, text: await result.text() };
+  const limited = result.status === 403 &&
+    (result.headers?.get("x-ratelimit-remaining") === "0" || !!result.headers?.get("retry-after"));
+  return { status: result.status, text: await result.text(), limited };
 };
 
-function check(condition: unknown, code: keyof typeof messages = "unsafe"): asserts condition {
-  if (!condition) throw new GitHubError(code);
+function check(condition: unknown, code: keyof typeof messages = "unsafe", detail?: string): asserts condition {
+  if (!condition) throw new GitHubError(code, undefined, detail);
 }
 
 function parse<T>(text: string, code: keyof typeof messages = "api"): T {
@@ -219,7 +257,7 @@ function validateRepo(meta: Metadata, owner: string, name: string, expected?: Re
   check(meta.owner?.login === owner && meta.name?.toLowerCase() === name.toLowerCase());
   check(Number.isSafeInteger(meta.id) && meta.id > 0 && !meta.archived && !meta.disabled);
   check(meta.private === false && !meta.fork);
-  check(meta.permissions?.push === true, "auth");
+  check(meta.permissions?.push === true, "auth", "저장소에 쓸 수 없습니다. Public repositories는 읽기 전용입니다. 대상 저장소와 Contents 쓰기 권한을 확인하세요.");
   repository(owner, meta.name);
   branchPath(meta.default_branch);
   if (expected) {
@@ -242,11 +280,13 @@ const tokens = new WeakMap<GitHub, string>();
 export class GitHub {
   private readonly apiTransport: Transport;
   private readonly publicTransport: Transport;
+  private readonly beforeWrite?: () => void;
 
-  constructor(token: string, transport: Transport = browser, publicTransport: Transport = transport) {
+  constructor(token: string, transport: Transport = browser, publicTransport: Transport = transport, beforeWrite?: () => void) {
     tokens.set(this, token.trim());
     this.apiTransport = transport;
     this.publicTransport = publicTransport;
+    this.beforeWrite = beforeWrite;
   }
 
   private async api<T>(path: string, method: Request["method"] = "GET", data?: unknown): Promise<T> {
@@ -260,15 +300,15 @@ export class GitHub {
       "X-GitHub-Api-Version": "2026-03-10",
     };
     if (data !== undefined) headers["Content-Type"] = "application/json";
+    if (method !== "GET") this.beforeWrite?.();
     let result;
     try {
       result = await this.apiTransport({ method, url, headers, body: JSON.stringify(data) });
     } catch {
-      throw new GitHubError("network");
+      throw requestError(path, method);
     }
     const { status, text } = result;
-    if (status === 401 || status === 403) throw new GitHubError("auth", status);
-    if (status < 200 || status >= 300) throw new GitHubError("api", status);
+    if (status < 200 || status >= 300) throw requestError(path, method, result);
     return parse<T>(text);
   }
 
@@ -315,21 +355,32 @@ export class GitHub {
 
   // Read-only preflight. GitHub enforces the PAT's actual Contents grant on write.
   // A daily token needs no permissions for creating repositories or configuring Pages.
-  private async current(repo: Repo): Promise<Snapshot> {
+  private async current(repo: Repo) {
     const owner = await this.user();
-    check(repo.owner === owner, "auth");
+    check(repo.owner === owner, "auth", wrongOwner);
     const meta = await this.api<Metadata>(repository(owner, repo.name));
     validateRepo(meta, owner, repo.name, repo);
     check(meta.has_pages !== false);
     const at = await this.snapshot(repo);
     const sha = file(at, marker);
     check(sha);
-    registered(repo, await this.blob(repo, sha));
-    return at;
+    const markerText = await this.blob(repo, sha);
+    registered(repo, markerText);
+    return { ...at, markerText };
   }
 
   async verify(repo: Repo): Promise<void> {
     await this.current(repo);
+  }
+
+  // Registration only. Reuse the exact installed blob without creating a tree, commit or ref.
+  async verifyPublishing(repo: Repo): Promise<void> {
+    repo = { ...repo };
+    const at = await this.current(repo);
+    const bytes = encoder.encode(at.markerText);
+    const sha = await blobId(bytes);
+    check(sha === file(at, marker));
+    await this.putBlob(repository(repo.owner, repo.name), bytes, sha);
   }
 
   private async content(repo: Repo, at: Snapshot, id: string) {
@@ -348,30 +399,61 @@ export class GitHub {
     try {
       await this.api(create, "POST", data);
     } catch (error) {
-      if (!(error instanceof GitHubError) || error.code === "auth") throw error;
+      if (!(error instanceof GitHubError) || error.code === "auth" || error.status === 429) throw error;
       // On a race or lost response, observe the resource. Never replay its creation.
       const found = await this.maybe<T>(observe);
       if (found) return found;
-      throw error.status && error.status < 500 ? error : new GitHubError("unknown");
+      if (error.status && error.status < 500) throw error;
+      const step = create === "/user/repos" ? "저장소 생성" : "Pages 설정";
+      throw new GitHubError("unknown", undefined, step + " 결과가 불확실합니다. 연결 복구 후 GitHub에서 상태를 확인하세요.");
     }
     return this.api<T>(observe);
   }
 
-  async setup(name: string, files: Files | ((repo: Repo) => Promise<Files>), expected?: Repo): Promise<Repo> {
+  private async initialSnapshot(repo: Repo, eligible: boolean): Promise<Snapshot> {
+    try { return await this.snapshot(repo); }
+    catch (error) {
+      if (!eligible || !(error instanceof GitHubError) || (error.status !== 409 && error.status !== 404)) throw error;
+      // Missing refs can also mean the token cannot see the default branch.
+      const path = repository(repo.owner, repo.name);
+      const branches = await this.api<unknown[]>(path + "/branches?per_page=1");
+      if (!Array.isArray(branches) || branches.length) throw error;
+      // Only a create, never an update. No sha, no branch override, no replay.
+      try {
+        await this.api(path + "/contents/README.md", "PUT", {
+          message: "Initialize Ultra slides", content: base64(encoder.encode("# " + repo.name + "\n")),
+        });
+      } catch (failure) {
+        if (!(failure instanceof GitHubError) || failure.code === "auth" || failure.status === 429) throw failure;
+        const found = await this.snapshot(repo).catch(() => null);
+        if (found) return found;
+        if (failure.status && failure.status < 500) throw failure;
+        throw new GitHubError("unknown", undefined, "초기화 결과를 확인하지 못했습니다. 연결 후 같은 저장소로 다시 확인하세요.");
+      }
+      return this.snapshot(repo);
+    }
+  }
+
+  async setup(name: string, files: Files | ((repo: Repo) => Promise<Files>), expected?: Repo, options?: SetupOptions): Promise<Repo> {
+    const { onStage, create, owner: target } = options ?? { create: true };
+    onStage?.("account");
     const owner = await this.user();
+    check(!options || owner.toLowerCase() === target?.toLowerCase(), "auth", wrongOwner);
+    onStage?.("repository");
     name = name.trim() || "ultraslide";
     const path = repository(owner, name);
     if (expected) check(owner === expected.owner && name === expected.name);
     let meta = await this.maybe<Metadata>(path);
     if (!meta) {
-      check(!expected);
+      if (expected || !create) throw new GitHubError(expected ? "unsafe" : "api", 404, "저장소 확인 (404) " + missingRepo);
       meta = await this.initialize<Metadata>("/user/repos", {
         name, description, private: false, auto_init: true,
       }, path);
     }
     validateRepo(meta, owner, name, expected);
     const repo = { owner, name: meta.name, id: meta.id, branch: meta.default_branch, root: "" };
-    const at = await this.snapshot(repo);
+    const dedicated = !expected && (meta.description === description || !meta.description?.trim());
+    const at = await this.initialSnapshot(repo, dedicated && !meta.has_pages);
     const sha = file(at, marker);
     if (sha) {
       const text = await this.blob(repo, sha);
@@ -379,27 +461,29 @@ export class GitHub {
       registered(repo, text);
       if (expected) check(repo.root === expected.root);
     } else {
-      // The only recoverable gap between auto_init and installing the marker.
-      const readme = file(at, "README.md");
-      check(!expected && meta.description === description && at.entries.size === 1 && readme);
-      const lines = (await this.blob(repo, readme)).trim().split(/\r?\n/).filter(Boolean);
-      check(lines.length === 2 && lines[0] === "# " + repo.name && lines[1] === description);
+      // The owner's README is opaque. Never download, compare or replace it.
+      const [entry] = at.entries.values();
+      check(dedicated && (at.entries.size === 0 || (at.entries.size === 1 && entry &&
+        /^readme(?:\.md)?$/i.test(entry.path) && file(at, entry.path))),
+        "unsafe", "다른 프로젝트의 파일이나 설명이 있어 설치를 멈췄습니다. 별도 공개 저장소를 선택하세요.");
     }
+    onStage?.("pages");
     const pagesPath = path + "/pages";
     let pages = await this.maybe<Pages>(pagesPath);
     if (!pages) {
-      check(meta.has_pages !== true);
+      if (meta.has_pages === true) throw new GitHubError("unsafe", 404, "Pages 조회 (404) " + pagesGrant);
       pages = await this.initialize<Pages>(pagesPath, {
         build_type: "legacy", source: { branch: repo.branch, path: "/" },
       }, pagesPath);
     }
     // GitHub's legacy site response can omit build_type, but source is required.
     check((pages.build_type === undefined || pages.build_type === "legacy") &&
-      pages.source?.branch === repo.branch && pages.source.path === "/");
-    check(pages.public !== false);
+      pages.source?.branch === repo.branch && pages.source.path === "/" && pages.public !== false,
+      "unsafe", "Pages가 기본 브랜치의 루트(/)에서 공개되도록 설정했는지 확인하세요.");
     const root = rootUrl(pages.html_url);
     check(!repo.root || repo.root === root);
     repo.root = root;
+    onStage?.("studio");
     const shared = typeof files === "function" ? await files({ ...repo }) : files;
     check([...studio, brand].every((key) => shared[key]?.length));
     check(Object.keys(shared).every((key) => studio.includes(key) || key === brand || player.test(key)));
@@ -433,15 +517,19 @@ export class GitHub {
     return edits;
   }
 
+  private async putBlob(path: string, bytes: Uint8Array, sha: string): Promise<void> {
+    const blob = await this.api<{ sha: string }>(path + "/git/blobs", "POST", {
+      encoding: "base64", content: base64(bytes),
+    });
+    check(blob.sha === sha, "api");
+  }
+
   private async commit(repo: Repo, at: Snapshot, edits: Edit[], message: string): Promise<string> {
     if (!edits.length) return at.head;
     const path = repository(repo.owner, repo.name);
     for (const edit of edits) {
       if (!edit.bytes) continue;
-      const blob = await this.api<{ sha: string }>(path + "/git/blobs", "POST", {
-        encoding: "base64", content: base64(edit.bytes),
-      });
-      check(blob.sha === edit.sha, "api");
+      await this.putBlob(path, edit.bytes, edit.sha);
     }
     const tree = edits.map(({ path, sha }) => ({ path, type: "blob", mode: "100644", sha }));
     // At most one rebase, only after an explicit non-fast-forward rejection.

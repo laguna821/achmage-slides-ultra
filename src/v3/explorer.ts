@@ -489,16 +489,26 @@ export function installAtlas(
   function pause() {
     win.clearInterval(timer);
     if (playing) {
-      const b = playing.querySelector("button");
+      const b = playing.querySelector(".atlas-control button");
       if (b) b.textContent = "▶";
     }
     playing = undefined;
   }
-  for (const graph of all(doc, '[data-viz="ztd:barRace"]')) {
+  // Direct editing restores the original sheet before the first mount and
+  // before previewpatch. Reused graphs keep their slider and current frame.
+  const mounted = new WeakSet<Element>();
+  function mountRace(graph: Hit) {
+    const caption = graph.querySelector("figcaption");
+    if (!caption) return;
+    const prior = caption.querySelector(".atlas-control");
+    if (prior && mounted.has(prior)) return;
+    prior?.remove();
     const frames = all(graph, "[data-frame]"),
       controls = createNode(doc, "span");
-    let current = 0;
+    if (!frames.length) return;
+    let current = Math.max(0, frames.findIndex((e) => e.getAttribute("display") !== "none"));
     const move = (by: number) => {
+      stop();
       clear();
       frames[current].setAttribute("display", "none");
       current = (current + by + frames.length) % frames.length;
@@ -526,28 +536,32 @@ export function installAtlas(
     slide.type = "range";
     slide.min = "0";
     slide.max = String(frames.length - 1);
-    slide.value = "0";
+    slide.value = String(current);
     slide.setAttribute("aria-label", "시점 이동");
     slide.oninput = () => {
       pause();
       move(Number(slide.value) - current);
     };
     controls.append(play, slide);
-    graph.querySelector("figcaption")?.append(controls);
+    caption.append(controls);
+    mounted.add(controls);
   }
-  doc.addEventListener("pagechange", () => {
+  function mountRaces() {
+    if (playing && !playing.isConnected) pause();
+    for (const graph of all(doc.getElementById("stage") ?? doc, '[data-viz="ztd:barRace"]'))
+      mountRace(graph);
+  }
+  mountRaces();
+  doc.addEventListener("previewpatch", mountRaces);
+  function reset() {
     pause();
     clear();
-  });
+  }
+  doc.addEventListener("pagechange", reset);
+  doc.addEventListener("asu-edit-state", reset);
   doc.getElementById("zoom")?.addEventListener("close", clear);
-  win.addEventListener("beforeprint", () => {
-    pause();
-    clear();
-  });
-  win.addEventListener("blur", () => {
-    pause();
-    clear();
-  });
+  win.addEventListener("beforeprint", reset);
+  win.addEventListener("blur", reset);
 }
 export const atlasSkin = `
 #viz-inspector{position:fixed;z-index:25;bottom:min(12vh,max(78px,6%));left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;width:max-content;max-width:96vw;pointer-events:none}

@@ -1,5 +1,5 @@
 import { editedReview } from "../../studies/reading/review";
-import { makeElement } from "./dom";
+import { makeElement, measurementDocument } from "./dom";
 import { measureOccupancy } from "../v4/measurement";
 import type { Page } from "./layout";
 import { safeAdjustment, surface, type Adjustment, type Adjustments } from "./directRuntime";
@@ -71,7 +71,7 @@ export async function adjusted(
   frame.className = "achmage-measure-plane";
   host.body.appendChild(frame);
   try {
-    const doc = frame.contentDocument!;
+    const doc = measurementDocument(frame);
     const css = makeElement(doc, "style");
     css.textContent = "body{margin:0}" + style;
     doc.head.appendChild(css);

@@ -54,6 +54,7 @@ export class SlidePreviewView extends ItemView {
   private iframe: HTMLIFrameElement | null = null;
   private currentFile: TFile | null = null;
   private statusEl: HTMLElement | null = null;
+  private shareButton: HTMLButtonElement | null = null;
   private exportHtmlButton: HTMLButtonElement | null = null;
   private exportMp4Button: HTMLButtonElement | null = null;
   private updateMedia?: (report?: MediaReport) => void;
@@ -480,9 +481,13 @@ export class SlidePreviewView extends ItemView {
     };
     this.updateMedia();
     const publishBtn = formats.createEl("button", { text: ko ? "웹에 공유" : "Share on the web" });
+    this.shareButton = publishBtn;
+    publishBtn.disabled = true;
     publishBtn.addEventListener("click",()=>{
       share.open = false;
-      if(this.currentFile)this.plugin.openShare(this.currentFile);
+      const file = this.currentFile;
+      if (file && this.exportSource !== undefined && matchesNote(this.app, file, this.renderedPath, this.exportSource))
+        this.plugin.openShare(file);
     });
     const manageBtn = formats.createEl("button", { text: ko ? "공유한 슬라이드" : "Shared slides" });
     manageBtn.addEventListener("click",()=>{
@@ -605,6 +610,7 @@ export class SlidePreviewView extends ItemView {
       this.hotkeyBridgeListener = null;
     }
     this.exportMp4Button = null;
+    this.shareButton = null;
     this.exportHtmlButton = null;
     this.updateMedia = undefined;
     this.mounted = undefined;
@@ -825,6 +831,7 @@ export class SlidePreviewView extends ItemView {
     this.editable = phase === "ready" || phase === "unsaved";
     if (phase === "pending" || phase === "failed") this.updateMedia?.();
     this.exportSource = phase === "ready" ? source : undefined;
+    if (this.shareButton) this.shareButton.disabled = this.exportSource === undefined;
     if (this.exportHtmlButton)
       this.exportHtmlButton.disabled = this.exportSource === undefined;
     if (this.exportMp4Button)

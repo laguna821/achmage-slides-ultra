@@ -8,7 +8,9 @@ export function installInteractions(
   const stage = doc.getElementById("stage")!;
   const win = doc.defaultView!;
   const query =
-    "[data-role],.gd-chip,.v4-poster,.v5-anchor,.v4-cell,.v4-story>div,.v4-notes,.v4-copy,.v4-plot,.hero,.headline,.asu-topic,.item,.cluster,.branch-list>div,.asu-callout,.running,.folio,.bar,th,td,tr,blockquote:not(.asu-case-body blockquote,.asu-cluster-note blockquote),.table-note,.prose>div,.prose.solo,pre:not(.asu-code-card-pre,.asu-case-code),.area img,mark,.area a,.area>h3,.preface>h3,.diagram,.area>p,li:not(.cluster li,.asu-case-body li,.asu-versus-body li),.lead,.evidence,.asu-voice-layout .asu-introduction>p,.asu-voice-layout .asu-utterance,.asu-coda .asu-example-intro,.asu-coda .asu-expression,.asu-coda .asu-insight,.asu-prose-view [data-prose-part],.asu-linked-list>p,.asu-measure>div>p,.asu-measure aside,.asu-passages>p,.asu-sequence>div,.asu-passage:not(.asu-sequence)>p,.asu-lead>p,.asu-editorial>p,.schema-map>[role=listitem]";
+    "[data-role],.gd-chip,.v4-poster,.v5-anchor,.v4-cell,.v4-story>div,.v4-notes,.v4-copy,.v4-plot,.hero,.v4-sub,.v4-caption,.headline,.asu-topic,.item,.cluster,.branch-list>div,.asu-callout,.running,.folio,.bar,th,td,tr,blockquote:not(.asu-case-body blockquote,.asu-cluster-note blockquote),.table-note,.prose>div,.prose.solo,pre:not(.asu-code-card-pre,.asu-case-code),.area img,mark,.area a,.area>h3,.preface>h3,.diagram,.area>.viz,.area>[data-section-label],.area>p,li:not(.cluster li,.asu-case-body li,.asu-versus-body li),.lead,.evidence,.asu-voice-layout .asu-introduction>p,.asu-voice-layout .asu-utterance,.asu-coda .asu-example-intro,.asu-coda .asu-expression,.asu-coda .asu-insight,.asu-prose-view [data-prose-part],.asu-linked-list>p,.asu-measure>div>p,.asu-measure aside,.asu-passages>p,.asu-sequence>div,.asu-passage:not(.asu-sequence)>p,.asu-lead>p,.asu-editorial>p,.schema-map>[role=listitem]";
+  const editing = "[contenteditable],.chosen,.dragging,[hidden],[inert]";
+  const lift = ".asu-bento-card,.asu-case-card,.asu-code-card,.asu-step,.cluster";
   let last: HTMLElement | undefined,
     timer = 0,
     tick = 0,
@@ -17,25 +19,31 @@ export function installInteractions(
   let pending: PointerEvent | undefined,
     pressed = false;
   const touched = new Set<Element>();
+  const local = new Map<HTMLElement, Map<string, [string, string]>>();
+  function set(e: HTMLElement, prop: string, value: string) {
+    let saved = local.get(e);
+    if (!saved) local.set(e, saved = new Map<string, [string, string]>());
+    if (!saved.has(prop))
+      saved.set(prop, [e.style.getPropertyValue(prop), e.style.getPropertyPriority(prop)]);
+    e.style.setProperty(prop, value);
+  }
   function mark(e: Element | undefined | null) {
     if (!e) return;
     touched.add(e);
     e.classList.add("motion-peer");
   }
   function reset() {
-    if (last) {
-      for (const prop of ["--mx", "--my", "--row-y", "--zoom-x", "--zoom-y"])
-        last.style.removeProperty(prop);
-      last.removeAttribute("data-point");
-      if (!last.getAttribute("style")) last.removeAttribute("style");
+    for (const [e, saved] of local) {
+      for (const [prop, [value, priority]] of saved)
+        e.style.setProperty(prop, value, priority);
+      if (!e.getAttribute("style")) e.removeAttribute("style");
     }
+    local.clear();
+    last?.removeAttribute("data-point");
+    last?.classList.remove("motion-fixed-pose", "motion-fixed-shadow");
     last = undefined;
     for (const e of touched) {
       e.classList.remove("motion-peer", "contrast-peer");
-      if (e.matches(".scene")) {
-        (e as HTMLElement).style.removeProperty("--zoom-x");
-        (e as HTMLElement).style.removeProperty("--zoom-y");
-      }
     }
     touched.clear();
   }
@@ -44,6 +52,7 @@ export function installInteractions(
     tick = 0;
     pending = undefined;
     win.clearTimeout(timer);
+    timer = 0;
     reset();
     pressed = false;
     for (const e of Array.from(doc.querySelectorAll(".linked")))
@@ -141,7 +150,7 @@ export function installInteractions(
   }
   function at(node: Element, x?: number, y?: number) {
     const e = node.closest<HTMLElement>(query);
-    if (!e || !stage.contains(e) || node.closest("[contenteditable],.chosen")) {
+    if (!e || !canMove() || !stage.contains(e) || node.closest(editing)) {
       clear();
       return;
     }
@@ -158,23 +167,34 @@ export function installInteractions(
         .querySelectorAll(".linked")
         .forEach((item) => item.classList.remove("linked"));
       last = e;
+      // A published placement can already contain several transforms. Keep
+      // the authored properties intact so selection always reads the real pose.
+      if (e.matches(lift) && e.style.transform && e.style.transform !== "none") {
+        set(e, "--asu-rest-pose", e.style.transform);
+        if (e.style.getPropertyPriority("transform")) e.classList.add("motion-fixed-pose");
+      }
+      if (e.style.boxShadow && e.style.boxShadow !== "none") {
+        set(e, "--asu-rest-shadow", ", " + e.style.boxShadow);
+        if (e.style.getPropertyPriority("box-shadow")) e.classList.add("motion-fixed-shadow");
+      }
       illuminate(node, e);
     }
-    if (!canMove()) return;
     const b = e.getBoundingClientRect(),
       xf =
         x === undefined ? 0.5 : Math.max(0, Math.min(1, (x - b.x) / b.width)),
       yf =
         y === undefined ? 0.5 : Math.max(0, Math.min(1, (y - b.y) / b.height));
     e.dataset.point = pressed ? "press" : "over";
-    e.style.setProperty("--mx", xf * 100 + "%");
-    e.style.setProperty("--my", yf * 100 + "%");
+    set(e, "--mx", xf * 100 + "%");
+    set(e, "--my", yf * 100 + "%");
     if (e.matches(".area img,.hero")) {
       const scene = e.matches(".hero")
         ? e.closest(".sheet")?.querySelector<HTMLElement>(".scene")
         : e;
-      scene?.style.setProperty("--zoom-x", (0.5 - xf) * 2 + "%");
-      scene?.style.setProperty("--zoom-y", (0.5 - yf) * 2 + "%");
+      if (scene) {
+        set(scene, "--zoom-x", (0.5 - xf) * 2 + "%");
+        set(scene, "--zoom-y", (0.5 - yf) * 2 + "%");
+      }
     }
     if (e.matches("pre")) {
       const style = win.getComputedStyle(e);
@@ -183,7 +203,7 @@ export function installInteractions(
       const pad = parseFloat(style.paddingTop);
       const offset =
         pad + Math.max(0, Math.floor((yf * e.offsetHeight - pad) / gap)) * gap;
-      e.style.setProperty("--row-y", offset + "px");
+      set(e, "--row-y", offset + "px");
     }
     if (e.matches(".folio"))
       mark(doc.querySelector("#sections [aria-current=true]"));
@@ -208,23 +228,31 @@ export function installInteractions(
   });
   stage.addEventListener(
     "pointerdown",
-    (ev) => {
+    () => {
       stop();
       clear();
-      pressed = true;
-      untilX = ev.clientX;
-      untilY = ev.clientY;
-      at(ev.target as Element, untilX, untilY);
     },
     true,
   );
+  // Let direct editing capture a clean baseline and select the element before
+  // adding transient feedback. A selected item must not move under its handle.
+  stage.addEventListener("pointerdown", (ev) => {
+    pressed = true;
+    untilX = ev.clientX;
+    untilY = ev.clientY;
+    at(ev.target as Element, untilX, untilY);
+  });
   stage.addEventListener("pointerup", (ev) => {
     pressed = false;
     if (last && canMove()) last.dataset.point = "over";
     if (ev.pointerType === "touch") timer = win.setTimeout(clear, 540);
   });
   stage.addEventListener("pointercancel", clear);
-  stage.addEventListener("pointerleave", clear);
+  stage.addEventListener("pointerleave", (ev) => {
+    // A tap synthesizes leave immediately after up. Keep the timed feedback
+    // long enough to paint. A drag leaving the stage still cancels promptly.
+    if (ev.pointerType !== "touch" || pressed) clear();
+  });
   stage.addEventListener("focusin", (e) => {
     if (
       (e.target as Element).matches(":focus-visible") &&
@@ -234,7 +262,11 @@ export function installInteractions(
       at(e.target as Element);
     }
   });
-  stage.addEventListener("focusout", clear);
+  stage.addEventListener("focusout", (ev) => {
+    // A tap may move focus after pointerup. The previous card must not
+    // clear feedback that already belongs to its neighbour.
+    if (!timer || last?.contains(ev.target as Node)) clear();
+  });
   doc.addEventListener("pagechange", clear);
   win.addEventListener("blur", clear);
   win.addEventListener("beforeprint", () => {
@@ -259,13 +291,13 @@ body.reactive .sheet.energy.dark{--pulse:var(--shine)}
 .reactive .sheet .hero[data-point]{text-shadow:0 4px 34px var(--lit)}
 .reactive .sheet .scene{transition:transform 250ms cubic-bezier(.18,.82,.21,1),filter 180ms}
 .reactive .slide .sheet:is(.cover,.divider) .scene.motion-peer{transform:translate(var(--zoom-x,0%),var(--zoom-y,0%)) scale(1.045);filter:saturate(1.15)}
-.reactive .sheet :is(.item,.prose.facts>div,.prose.resolve>div:last-child,.prose.ask>div:first-child)[data-point]{box-shadow:inset 0 0 0 3px var(--pulse),0 12px 35px var(--soft);background-image:radial-gradient(ellipse 56% 83% at var(--mx) var(--my),var(--soft),transparent)}
+.reactive .sheet :is(.item,.prose.facts>div,.prose.resolve>div:last-child,.prose.ask>div:first-child)[data-point]{box-shadow:inset 0 0 0 3px var(--pulse),0 12px 35px var(--soft) var(--asu-rest-shadow,)!important;background-image:radial-gradient(ellipse 56% 83% at var(--mx) var(--my),var(--soft),transparent)}
 .reactive .sheet.energy .item[data-point]{border-radius:18px 54px 18px 54px}
 .reactive .sheet.bloom .item[data-point]{border-radius:64px 32px 72px 32px}
-.reactive .sheet.hallym .item[data-point]{box-shadow:inset 0 7px 0 var(--pulse),inset 0 -3px 0 #0066b3}
+.reactive .sheet.hallym .item[data-point]{box-shadow:inset 0 7px 0 var(--pulse),inset 0 -3px 0 #0066b3 var(--asu-rest-shadow,)!important}
 .reactive .sheet .item[data-point]:not(.chosen)::before{width:max-content;max-width:86%;transform:scale(1.14);filter:drop-shadow(0 0 10px var(--lit))}
 .reactive .sheet :is(blockquote,.table-note,.prose.solo,.prose.thesis>div+div,.prose.afterword>div+div,.prose.contrast>div+div)[data-point]{background-image:radial-gradient(ellipse 175px 92px at left var(--my),var(--lit),transparent),linear-gradient(to bottom,transparent calc(var(--my) - 52px),var(--pulse) var(--my),transparent calc(var(--my) + 52px));background-size:100% 100%,6px 100%;background-repeat:no-repeat}
-.reactive .sheet :is(.lead,.evidence,.prose>div,.area>p,.area>h3,.preface>h3,li)[data-point]{text-decoration-color:var(--pulse);box-shadow:inset 0 -4px var(--lit)}
+.reactive .sheet :is(.lead,.evidence,.v4-sub,.v4-caption,[data-section-label],.prose>div,.area>p,.area>h3,.preface>h3,li)[data-point]{text-decoration-color:var(--pulse);box-shadow:inset 0 -4px var(--lit)}
 .reactive .sheet :is(.tiles,.prose,table).motion-peer{filter:drop-shadow(0 6px 10px var(--soft))}
 .reactive .sheet tbody tr:is(.motion-peer,.linked)>td{box-shadow:inset 0 -3px var(--pulse);background-color:var(--soft)}
 .reactive .sheet td.motion-peer{background-color:var(--soft)}
@@ -275,6 +307,7 @@ body.reactive .sheet.energy.dark{--pulse:var(--shine)}
 .reactive .sheet :is(.asu-emphasis,.asu-utterance,[data-prose-part],.asu-measure p,.asu-linked-list>p).motion-peer{color:var(--accent);text-decoration:underline;text-underline-offset:.12em}
 .reactive .sheet .bar:is(.linked,[data-point]) i{filter:drop-shadow(0 0 11px var(--pulse))}
 .reactive .sheet .bar:is(.linked,[data-point]) strong{color:var(--accent);text-decoration:underline}
+.reactive .sheet .area>.viz[data-point="over"]{filter:drop-shadow(0 4px 10px var(--soft))}
 .reactive .sheet .diagram .motion-peer{filter:drop-shadow(0 0 7px var(--pulse))}
 .reactive .sheet .diagram .motion-peer :is(path,rect),.reactive .sheet .diagram .motion-peer.pele-slice{stroke:var(--pulse);stroke-width:3}
 .reactive .sheet pre[data-point]{background-image:linear-gradient(var(--soft),var(--soft));background-size:100% 1lh;background-repeat:no-repeat;background-position:0 var(--row-y)}

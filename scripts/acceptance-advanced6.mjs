@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { withEditor } from "./acceptance-smart-snap.mjs";
+import { withEditor } from "./acceptance-free-transform.mjs";
 
 // The same minified, serialized directScript runs inside both hosts. These
 // fixtures contain no raw notes, source AST, remote assets or editor entries.
@@ -240,5 +240,14 @@ await withEditor(async (page, open) => {
   const toolbar=await page.locator("#tweak").boundingBox();
   assert.ok(toolbar.y+toolbar.height<=740 && toolbar.x+toolbar.width<=390);
   await device.detach();
-  console.log("Ultra 6 editor passed multi-selection, snap-compatible movement, touch tools, shape and chart guards, hidden exports, multi-run Korean text and recovery.");
+  await open();
+  await card(0).click({button:"right"});
+  await click("variants");
+  await option("rounded").click();
+  await page.keyboard.press("F2");
+  await page.locator(".typing").fill("최근 문구");
+  await page.keyboard.press("Enter");
+  assert.ok((await card(0).textContent()).includes("최근 문구"));
+  assert.ok(!await op("commit").isVisible(),"a stale preview could overwrite the new text");
+  console.log("Ultra 6 editor passed multi-selection, free movement, touch tools, shape and chart guards, hidden exports, multi-run Korean text and recovery.");
 });

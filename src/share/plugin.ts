@@ -2,9 +2,12 @@ import { Modal, Notice, requestUrl, TFile } from "obsidian";
 import qr from "qrcode-generator";
 import type AchmageSlides from "../main";
 import { incompleteMarkdown, matchesNote } from "../v4/exportSource";
-import { browser, deckUrl, GitHub, GitHubError, type Repo } from "./github";
+import { browser, deckUrl, GitHub, GitHubError, type Repo, type SetupStage } from "./github";
 import { type Library, type Item, site, register, identify, moveNote, publishNote, changePublication, refreshStatus } from "./library";
 import { siteFiles } from "./site";
+
+import { checkOwner, wizardLinks } from "./setupLinks";
+import { githubLink, keyId, progressList, wizardPanel } from "./wizard";
 
 const names={reserved:"준비 중",unknown:"저장 결과 확인 필요",pending:"GitHub 저장 완료 · 웹 반영 대기",live:"웹 반영 완료",stopped:"공유 중지됨"};
 const secret=(repo:Repo)=>"achmage-ultra-"+String(repo.id);
@@ -14,11 +17,11 @@ function library(plugin:AchmageSlides):Library {
 }
 
 // Only public, credential-free requests need the desktop host's CORS bridge.
-function connection(key:string) {
+function connection(key:string, beforeWrite?:()=>void) {
   return new GitHub(key,browser,async({url})=>{
     const reply=await requestUrl({url,method:"GET",throw:false});
     return {status:reply.status,text:reply.text};
-  });
+  },beforeWrite);
 }
 
 export function registerSharing(plugin:AchmageSlides) {
@@ -45,11 +48,22 @@ export class ShareDialog extends Modal {
   constructor(private plugin:AchmageSlides,private note?:TFile,private setup=false){super(plugin.app);}
   onOpen(){
     this.contentEl.addClass("asu-sharing");
-    if(this.setup||!site(library(this.plugin)))this.configure();
+    if(!this.app.secretStorage){
+      this.heading("웹 공유 · GitHub 연결");
+      this.state.textContent="비밀 저장소를 지원하는 Obsidian으로 업데이트한 후 설치하세요.";
+      return;
+    }
+    const repo=site(library(this.plugin))?.repo;
+    if(!repo)this.configure();
+    else if(!this.app.secretStorage?.getSecret(secret(repo)))this.credentials(repo);
+    else if(this.setup)this.configure();
     else if(this.note)this.confirmNote(this.note);
     else this.manage();
   }
   onClose(){this.closed=true;this.generation++;this.contentEl.empty();}
+  private beforeWrite=()=>{
+    if(this.closed)throw Error("창을 닫아 후속 요청을 멈췄습니다. 앞서 요청한 작업은 GitHub에서 확인하세요.");
+  };
   private save=()=>this.plugin.persistDisplay();
   private heading(title:string) {
     this.generation++;
@@ -61,17 +75,18 @@ export class ShareDialog extends Modal {
     if(this.working || this.closed)return;
     this.working=true;
     this.contentEl.setAttribute("aria-busy","true");
-    this.contentEl.querySelectorAll("button").forEach(b=>b.disabled=true);
+    delete this.state.dataset.error;
+    this.contentEl.querySelectorAll<HTMLButtonElement|HTMLInputElement>("button,input").forEach(b=>b.disabled=true);
     try {await action();}
     catch(error) {
       const msg=error instanceof GitHubError?error.message:error instanceof Error && /^[가-힣]/.test(error.message) &&
         !/https?:|github_pat_|gh[pousr]_/.test(error.message) ? error.message.slice(0,160) : "작업을 완료하지 못했습니다. 연결과 권한을 확인하세요.";
-      if(!this.closed)this.state.textContent=msg;
+      if(!this.closed){this.state.textContent=msg;this.state.dataset.error="true";this.state.scrollIntoView({block:"nearest"});}
       else new Notice(msg);
     } finally {
       this.working=false;
       this.contentEl.removeAttribute("aria-busy");
-      this.contentEl.querySelectorAll("button").forEach(b=>b.disabled=false);
+      this.contentEl.querySelectorAll<HTMLButtonElement|HTMLInputElement>("button,input").forEach(b=>b.disabled=false);
     }
   }
   private button(parent:HTMLElement,label:string,action:()=>Promise<void>|void,primary=false){
@@ -80,10 +95,10 @@ export class ShareDialog extends Modal {
     b.onclick=()=>{void this.run(action)};
     return b;
   }
-  private field(label:string,value="",password=false){
-    const row=this.contentEl.createEl("label",{text:label});
+  private field(label:string,value="",password=false,parent=this.contentEl){
+    const row=parent.createEl("label",{text:label});
     const input=row.createEl("input",{type:password?"password":"text"});
-    input.autocomplete="off";
+    input.autocomplete=password?"new-password":"off";
     input.spellcheck=false;
     input.value=value;
     return input;
@@ -93,63 +108,120 @@ export class ShareDialog extends Modal {
     if(!key)throw Error("웹 공유 설정에서 이 저장소의 게시 토큰을 등록하세요.");
     return connection(key);
   }
-  private configure(){
+  private configure(auto=false, name?:string, owner?:string){
     this.heading("웹 공유 · GitHub 연결");
-    const lib=library(this.plugin);
-    const current=site(lib)?.repo;
-    this.contentEl.createEl("p",{text:"개인 GitHub에 공개 저장소와 Pages, 편집기, 공통 표지를 준비합니다. 원고와 편집 비밀번호는 업로드하지 않습니다."});
-    const name=this.field("저장소 이름",current?.name??"ultraslide");
-    const key=this.field("최초 설치용 GitHub 토큰 · 저장하지 않음","",true);
-    key.autocomplete="new-password";
-    this.contentEl.createEl("small",{text:"저장소 생성과 Pages 설정에는 관리, Pages, 콘텐츠 쓰기 권한이 필요합니다. 설치 후에는 이 저장소의 콘텐츠 쓰기 토큰만 사용합니다."});
-    this.contentEl.createEl("a",{text:"GitHub에서 세분화 토큰 만들기",href:"https://github.com/settings/personal-access-tokens/new",attr:{target:"_blank",rel:"noopener noreferrer"}});
-    const buttons=this.contentEl.createDiv("asu-share-actions");
-    this.button(buttons,"계정과 주소 확인",async()=>{
-      const token=key.value.trim(),target=name.value.trim()||"ultraslide";
-      if(!/^[\w.-]{1,100}$/.test(target)||/^\.+$/.test(target))throw Error("저장소 이름을 확인하세요.");
-      const login=await connection(token).user();
+    const lib=library(this.plugin), current=site(lib)?.repo;
+    const pane=wizardPanel(this.contentEl,"choose");
+    const mode=pane.createDiv("asu-wiz-mode");
+    const fields=pane.createDiv("asu-wiz-fields");
+    const target=this.field("저장소 이름",name??current?.name??"ultraslide",false,fields);
+    const account=this.field("GitHub 계정 · 선택",owner??current?.owner??"",false,fields);
+    account.placeholder="토큰에서 확인";
+    ["전용 저장소만","자동 생성"].forEach((label,i)=>{
+      this.button(mode,label,()=>{if(auto!==!!i)this.configure(!!i,target.value,account.value);})
+        .setAttribute("aria-pressed",String(auto===!!i));
+    });
+    const guide=pane.createDiv("asu-wiz-guide");
+    const create=auto?null:githubLink(guide,"repository","새 공개 저장소가 필요할 때만 만들기 ↗");
+    if(create)guide.createEl("p",{text:"이미 만든 저장소라면 바로 아래 토큰 단계로 가세요. 빈 저장소는 자동으로 준비하며 기존 README는 그대로 둡니다."});
+    const setup=githubLink(guide,"setup","설치 토큰 만들기 ↗");
+    const scope=guide.createEl("p");
+    guide.createEl("small",{text:"Public repositories는 읽기 전용입니다. Repositories에서 Administration, Pages, Contents 모두 Read and write인지 확인하고 Generate token을 누르세요."});
+    const refresh=()=>{
+      try {
+        const links=wizardLinks(target.value,account.value);
+        if(create)create.href=links.repository;
+        setup.href=links.setup;
+        scope.textContent=auto?"저장소가 없을 때만 자동 생성합니다. All repositories를 선택하면 하루 동안 모든 저장소에 관리 권한을 줍니다. 설치 후 바로 삭제하세요.":"Only select repositories에서 "+links.name+" 하나만 선택하세요.";
+        this.state.textContent="";
+      }catch(e){
+        create?.removeAttribute("href");setup.removeAttribute("href");
+        this.state.textContent=(e as Error).message;
+      }
+    };
+    target.oninput=account.oninput=refresh;
+    refresh();
+    const key=this.field("설치 토큰 · 원문은 저장하지 않음","",true,pane);
+    const actions=pane.createDiv("asu-share-actions");
+    this.button(actions,"계정과 주소 확인",async()=>{
+      const {name,owner}=wizardLinks(target.value,account.value);
+      const token=key.value.trim();
+      if(!/^github_pat_[A-Za-z0-9_]+$/.test(token))throw Error("설치용 세분화 토큰을 입력하세요.");
+      const client=connection(token,this.beforeWrite);
+      this.state.textContent="GitHub 계정을 확인하고 있습니다.";
+      const login=await client.user();
+      checkOwner(owner,login);
+      const id=await keyId(token);
       if(this.closed)return;
-      this.state.textContent="공개 대상 "+login+"/"+target+" · 예상 주소 https://"+login+".github.io/"+target+"/";
-      buttons.empty();
-      this.button(buttons,"공개 저장소와 편집기 준비",async()=>{
-        if(key.value.trim()!==token||(name.value.trim()||"ultraslide")!==target){this.configure();return;}
-        this.state.textContent="저장소와 Pages를 확인하는 중입니다.";
-        const expected=Object.values(lib.sites).find(s=>s.repo.owner===login && s.repo.name===target)?.repo;
-        const repo=await connection(token).setup(target,r=>siteFiles(r,this.contentEl.ownerDocument),expected);
-        key.value="";
-        register(lib,repo);
-        await this.save();
-        if(!this.closed)this.credentials(repo);
-      },true);
-      this.button(buttons,"다시 입력",()=>this.configure());
+      key.value="";
+      this.review(client,id,login,name,auto);
     },true);
     if(current){
-      this.button(buttons,"게시 토큰 등록·교체",()=>this.credentials(current));
-      this.button(buttons,"공유한 슬라이드",()=>this.manage());
+      this.button(actions,"게시 토큰 등록·교체",()=>this.credentials(current));
+      this.button(actions,"공유한 슬라이드",()=>this.manage());
     }
     for(const {repo} of Object.values(lib.sites)){
-      if(repo.id!==lib.active)this.button(buttons,repo.owner+"/"+repo.name,async()=>{
+      if(repo.id!==lib.active)this.button(actions,repo.owner+"/"+repo.name,async()=>{
         lib.active=repo.id;await this.save();this.manage();
       });
     }
   }
+  private review(client:GitHub,id:string,owner:string,name:string,create:boolean){
+    this.heading("설치 대상 확인");
+    const pane=wizardPanel(this.contentEl,"review");
+    pane.createEl("strong",{text:owner+"/"+name});
+    pane.createEl("small",{text:"예상 주소 https://"+owner+".github.io/"+name+"/"});
+    pane.createEl("p",{text:(create?"저장소가 없으면 공개로 생성합니다. ":"")+"빈 저장소는 자동으로 준비하고 기존 README는 보존합니다. GitHub Pages에 편집기와 표지를 설치합니다. 노트는 별도로 공유할 때만 공개됩니다."});
+    const update=progressList(pane);
+    const actions=pane.createDiv("asu-share-actions");
+    this.button(actions,"공개 저장소와 편집기 준비",async()=>{
+      this.state.textContent="";
+      const lib=library(this.plugin);
+      const known=Object.values(lib.sites).find(s=>s.repo.owner===owner&&s.repo.name.toLowerCase()===name.toLowerCase())?.repo;
+      // Only retain a local fingerprint to reject installer reuse after restart.
+      this.app.saveLocalStorage(id,true);
+      let stage:SetupStage="account", repo:Repo;
+      try {
+        repo=await client.setup(known?.name??name,r=>siteFiles(r,this.contentEl.ownerDocument),known,{
+          owner,create,onStage:s=>{
+            this.beforeWrite();
+            update(stage=s);
+          }
+        });
+      }catch(e){update(stage,true);throw e;}
+      register(lib,repo);
+      try{await this.save();}catch{throw Error("설치 후 볼트에 연결 정보를 저장하지 못했습니다. 쓰기 권한을 확인하고 같은 이름으로 다시 연결하세요.");}
+      if(!this.closed)this.credentials(repo);
+    },true);
+    this.button(actions,"다시 입력",()=>this.configure(create,name,owner));
+  }
   private credentials(repo:Repo){
     this.heading("게시 권한 등록");
-    this.contentEl.createEl("p",{text:repo.root});
-    this.contentEl.createEl("p",{text:"이 저장소 하나만 선택한 세분화 토큰을 만드세요. Contents 읽기·쓰기만 부여합니다. Obsidian 비밀 저장소에 보관하며 웹 기기 등록은 별도로 진행합니다."});
-    this.contentEl.createEl("a",{text:"GitHub에서 토큰 만들기",href:"https://github.com/settings/personal-access-tokens/new",attr:{target:"_blank",rel:"noopener noreferrer"}});
-    const input=this.field("게시 전용 토큰","",true);
-    input.autocomplete="new-password";
-    this.button(this.contentEl,"확인하고 저장",async()=>{
+    const pane=wizardPanel(this.contentEl,"publish");
+    pane.createEl("strong",{text:repo.owner+"/"+repo.name});
+    pane.createEl("small",{text:repo.root});
+    const guide=pane.createDiv("asu-wiz-guide");
+    githubLink(guide,"revoke","사용한 설치 토큰 삭제하기 ↗","https://github.com/settings/personal-access-tokens");
+    githubLink(guide,"publish","게시 전용 토큰 만들기 ↗",wizardLinks(repo.name,repo.owner).publish);
+    guide.createEl("p",{text:"Only select repositories에서 "+repo.name+" 하나만 선택하고 Contents만 Read and write로 설정하세요."});
+    const input=this.field("게시 전용 토큰","",true,pane);
+    pane.createEl("small",{text:"기존 등록 파일과 같은 데이터로 쓰기를 확인합니다. 새 커밋 없이 검사한 뒤 Obsidian 비밀 저장소에 보관합니다. 웹 기기는 별도 등록합니다."});
+    const actions=pane.createDiv("asu-share-actions");
+    this.button(actions,"확인하고 저장",async()=>{
       const key=input.value.trim();
       if(!/^github_pat_[A-Za-z0-9_]+$/.test(key))throw Error("세분화된 게시 전용 토큰을 입력하세요.");
-      await connection(key).verify(repo);
       if(!this.app.secretStorage)throw Error("비밀 저장소를 지원하는 Obsidian으로 업데이트하세요.");
+      if(this.app.loadLocalStorage(await keyId(key)))throw Error("설치 토큰과 다른 게시 전용 토큰을 만드세요.");
+      this.state.textContent="저장소와 Contents 쓰기 권한을 확인하고 있습니다.";
+      await connection(key,this.beforeWrite).verifyPublishing(repo);
+      if(this.closed)return;
       this.app.secretStorage.setSecret(secret(repo),key);
       input.value="";
       if(this.note)this.confirmNote(this.note);
       else this.manage();
+      this.state.textContent="게시 권한 확인 완료 · Pages 반영에는 시간이 걸릴 수 있습니다.";
     },true);
+    this.button(actions,"저장소 변경",()=>this.configure());
   }
   private confirmNote(file:TFile) {
     const lib=library(this.plugin);

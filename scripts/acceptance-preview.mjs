@@ -216,6 +216,7 @@ try {
       persistDisplay: async () => {
         if (state.failSave) throw new Error("injected save failure");
       },
+      openShare(file) { state.shared = file === state.file; },
       openVideoExport() {
         state.video = (state.video ?? 0) + 1;
       },
@@ -338,6 +339,7 @@ try {
       sheets().length,
       view.exportMp4Button.disabled,
       view.exportHtmlButton.disabled,
+      view.shareButton.disabled,
       statusText(),
     ];
     state.resume();
@@ -345,8 +347,8 @@ try {
     state.resume = null;
     return pending;
   });
-  assert.deepEqual(firstVisible.slice(0, 3), [1, true, true]);
-  assert.match(firstVisible[3], /첫 섹션/);
+  assert.deepEqual(firstVisible.slice(0, 4), [1, true, true, true]);
+  assert.match(firstVisible[4], /첫 섹션/);
   await wait(() => ready());
   assert.equal(
     await page.evaluate(() => {
@@ -383,6 +385,7 @@ try {
   );
   await page.evaluate(() => save(state.editor));
   await wait(() => !view.exportHtmlButton.disabled);
+  assert.equal(await page.evaluate(() => { view.shareButton.click(); return state.shared; }), true);
   assert.deepEqual(
     start.loads,
     [1],
@@ -711,7 +714,7 @@ try {
   await page.evaluate(() => {
     state.failSave = true;
   });
-  await finalText.click({ timeout: 3000 });
+  await finalText.click({ timeout: 3000,modifiers:["Alt"] });
   await slide.locator('[data-op="accent"]').click({ timeout: 3000 });
   await wait(
     () =>
@@ -731,7 +734,8 @@ try {
     state.failSave = false;
   });
   await finalText.click({ timeout: 3000 });
-  await slide.locator('[data-op="text"]').click({ timeout: 3000 });
+  if (!await slide.locator(".typing").count())
+    await slide.locator('[data-op="text"]').click({ timeout: 3000 });
   await slide.locator(".typing").fill("직접 편집한 문장.", { timeout: 3000 });
   await page.evaluate(() => save("## 새 머리\n\n추가 정보.\n\n" + state.prose));
   await page.waitForTimeout(180);
@@ -758,7 +762,7 @@ try {
   await slide
     .locator("#stage .slide:not([hidden]) .area")
     .getByText("직접 편집한 문장.", { exact: true })
-    .click({ timeout: 3000 });
+    .click({ timeout: 3000,modifiers:["Alt"] });
   await slide.locator('[data-op="reset"]').click({ timeout: 3000 });
   await wait(() => !plugin.settings.slideEdits[state.file.path]);
   assert.match(await page.evaluate(() => current().textContent), /확정 문장/);

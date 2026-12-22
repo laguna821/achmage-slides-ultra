@@ -14,7 +14,7 @@ import {attachSections} from "../../studies/section/cues";
 import {style50} from "../../studies/document/presentation";
 import { attachDestinations } from "../v6/provenance";
 import { mediaReport, type MediaAsset } from "../v6/media";
-import { makeElement } from "./dom";
+import { makeElement, measurementDocument } from "./dom";
 import { atlasCss } from "../v3/panels";
 import { legacyArea } from "../v3/routes";
 import { semanticCss, readingCss } from "../v3/styles";
@@ -474,7 +474,7 @@ export async function compose(
     viewport.className = "achmage-measure-plane";
     host.body.appendChild(viewport);
     try {
-      const doc = viewport.contentDocument!;
+      const doc = measurementDocument(viewport);
       const style = makeElement(doc, "style");
       style.textContent = "body{margin:0}" + d.css;
       doc.head.appendChild(style);

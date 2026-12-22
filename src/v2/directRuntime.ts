@@ -12,6 +12,8 @@ export interface Change {
   x?: number;
   y?: number;
   scale?: number;
+  /** Omitted for proportional transforms, including all earlier edits. */
+  scaleY?: number;
   accent?: boolean;
   text?: Record<string, string>;
   formats?: Record<string, Mark[]>;
@@ -41,9 +43,9 @@ export function safeAdjustment(raw: unknown): Adjustment {
   for (const [i, c] of Object.entries(raw as Adjustment)) {
     if (!/^(0|[1-9]\d{0,4})$/.test(i) || typeof c !== "object" || !c || Array.isArray(c))
       throw Error("대상을 찾지 못했습니다.");
-    const { x = 0, y = 0, scale = 1, accent = false, text = {}, runMap, card,
+    const { x = 0, y = 0, scale = 1, scaleY = scale, accent = false, text = {}, runMap, card,
       shape, layout, chart, locked, hide, copy } = c;
-    const field = ["x","y","scale","accent","text","runMap","card","align","formats",
+    const field = ["x","y","scale","scaleY","accent","text","runMap","card","align","formats",
       "shape","layout","chart","locked","hide","copy"];
     if (Object.keys(c).some(k => !field.includes(k)) ||
         (shape !== undefined && !["rectangle","rounded","stripe","numbered"].includes(shape)) ||
@@ -59,11 +61,11 @@ export function safeAdjustment(raw: unknown): Adjustment {
           copy.width<1 || copy.width>1920 || copy.height<1 || copy.height>1080)))
       throw Error("지원하지 않는 편집 명령입니다.");
     if (
-      ![x, y, scale].every(Number.isFinite) ||
+      ![x, y, scale, scaleY].every(Number.isFinite) ||
       Math.abs(x) > 1920 ||
       Math.abs(y) > 1080 ||
       scale < 0.5 ||
-      scale > 2 ||
+      scale > 2 || scaleY < 0.5 || scaleY > 2 ||
       (runMap !== undefined && typeof runMap !== "string") ||
       (card !== undefined && typeof card !== "string") ||
       !text || typeof text !== "object" || Array.isArray(text) ||
@@ -98,7 +100,7 @@ export function safeAdjustment(raw: unknown): Adjustment {
         });
       }
     }
-    out[i] = { x, y, scale, accent, text, runMap, card,
+    out[i] = { x, y, scale, ...(scaleY !== scale ? {scaleY} : {}), accent, text, runMap, card,
       ...(shape ? {shape} : {}), ...(layout ? {layout} : {}), ...(chart ? {chart} : {}),
       ...(locked ? {locked} : {}), ...(hide ? {hide} : {}), ...(copy ? {copy} : {}),
       ...(align ? {align} : {}), ...(formats ? {formats:clean} : {}) };
@@ -137,6 +139,17 @@ export function surface(sheet: HTMLElement) {
       offset += length;
     }
   }
+  // Append media parts after the legacy card addresses. Keep the old
+  // group available for saved edits and the explicit group command.
+  for (let i=0;i<roots;i++) {
+    const group=blocks[i];
+    if (!group.matches(".v4-screen,.v4-media-text")) continue;
+    for (const child of Array.from(group.querySelectorAll<HTMLElement>(":scope > .v4-shot,:scope > .v4-caption"))) {
+      blocks.push(child);
+      parents.push(i);
+      keys.push(JSON.stringify([i,child.matches(".v4-shot")?"shot":"caption",child.textContent?.length??0]));
+    }
+  }
   const doc = sheet.ownerDocument;
   type Run = {node:Text; view:Text|HTMLElement; start:number; value:string; locked:boolean; marks:Mark[]};
   const runs: Run[][] = [];
@@ -155,7 +168,7 @@ export function surface(sheet: HTMLElement) {
       const start = offset;
       if (!n.parentElement?.closest("[data-evidence]"))
         offset += n.nodeValue?.length ?? 0;
-      if (!n.nodeValue?.trim() || n.parentElement?.closest("svg,math,.chart,.diagram"))
+      if (!n.nodeValue?.trim() || n.parentElement?.closest("svg,math,.chart:not(.sheet),.diagram:not(.sheet)"))
         continue;
       const node=n as Text;
       texts.push({node,view:node,value:node.data,start,locked:!!node.parentElement?.closest(locked),marks:[]});
@@ -330,7 +343,7 @@ export function surface(sheet: HTMLElement) {
       if (!el || !n.nodeValue?.trim() || !el.getClientRects().length) continue;
       if (scale >= 1 && !shrunk.has(el)) continue;
       const small = el.closest(
-        "table,.chart,figcaption,.table-note,.time-ref,small,svg,math,code,pre,[data-evidence]",
+        "table,.chart:not(.sheet),figcaption,.table-note,.time-ref,small,svg,math,code,pre,[data-evidence]",
       );
       const minimum = small ? 16 : floor;
       let factor = scale;
@@ -441,13 +454,18 @@ export function surface(sheet: HTMLElement) {
       for (const row of chart.rows) {
         const track = row.querySelector<HTMLElement>(".track")!;
         const mark = track.querySelector("i")!;
-        const dot = track.querySelector<HTMLElement>(".asu-endpoint");
+        // A published slide can itself be the next editing base. Remove
+        // all previous endpoints, including duplicates from older players.
+        for (const point of Array.from(track.querySelectorAll<HTMLElement>(":scope > .asu-endpoint"))) {
+          const sibling = point.nextSibling;
+          point.remove();
+          revert.push(()=>track.insertBefore(point,sibling));
+        }
         const table = p.chart==="table";
         style(row,{"grid-template-columns":table ? "minmax(0,1fr) auto" : "1fr 2fr 1fr",
           "border-bottom":table ? "1px solid var(--border)" : "none"});
         style(track,{display:table ? "none" : "block"});
         style(mark,{opacity:p.chart==="dots" ? "0" : "1"});
-        if (dot) style(dot,{display:"none"});
         if (p.chart!=="dots") continue;
         const left = parseFloat(mark.style.left), zero = parseFloat(track.querySelector("b")!.style.left);
         const end = left < zero ? left : left+parseFloat(mark.style.width);
@@ -482,9 +500,23 @@ export function surface(sheet: HTMLElement) {
     const align = p?.align ?? alignment[i];
     if (b.style.textAlign !== align) b.style.setProperty("text-align",align);
     if (p) {
-      b.style.transform = "translate(" + (p.x ?? 0) + "px," + (p.y ?? 0) +
-        "px) " + (base.transform && base.transform!=="none" ? base.transform+" " : "") +
-        "scale(" + (p.scale ?? 1) + ")";
+      const sx=p.scale??1, sy=p.scaleY??sx;
+      if (!p.x && !p.y && sx===1 && sy===1) b.style.transform=base.transform;
+      else {
+        // Fold only the editor's translate(...) ... scale(...) wrapper.
+        // Custom author transforms remain inside it, in their original order.
+        let x=p.x??0, y=p.y??0, w=sx, h=sy;
+        let body=base.transform==="none" ? "" : base.transform;
+        while (body) {
+          const wrapped=/^translate\((-?[\d.]+)px,\s*(-?[\d.]+)px\)\s*(.*?)scale\(([\d.]+)(?:,\s*([\d.]+))?\)$/.exec(body);
+          if (!wrapped) break;
+          x+=Number(wrapped[1]);y+=Number(wrapped[2]);
+          w*=Number(wrapped[4]);h*=Number(wrapped[5]??wrapped[4]);
+          body=wrapped[3].trim();
+        }
+        b.style.transform="translate("+x+"px,"+y+"px) "+(body ? body+" " : "")+
+          "scale("+w+(w===h ? "" : ","+h)+")";
+      }
       b.classList.toggle("accented", base.accent !== !!p.accent);
     } else {
       b.style.transform=base.transform;
@@ -520,27 +552,55 @@ export function surface(sheet: HTMLElement) {
       });
     });
   }
+  // A heading may occupy a full grid row with just a few visible words.
+  // Only transparent text blocks can use their text runs as the x boundary.
+  function stroke(i:number) {
+    const b=blocks[i];
+    if (!b.matches(".hero,.headline,.v4-sub,h1,h2,h3,.v4-poster > p") ||
+      b.querySelector("img,svg,video,canvas,table,figure") || !b.textContent?.trim()) return;
+    const css=win.getComputedStyle(b);
+    if (css.backgroundImage!=="none" || !["rgba(0, 0, 0, 0)","transparent"].includes(css.backgroundColor) ||
+        css.boxShadow!=="none" || parseFloat(css.borderLeftWidth) || parseFloat(css.borderRightWidth)) return;
+    // A Range around the outer .hero would include the full-width h1.
+    // Union the rendered text fragments, including wrapped and styled runs.
+    const range=doc.createRange(), walker=doc.createTreeWalker(b,NodeFilter.SHOW_TEXT);
+    let left=Infinity,right=-Infinity,node:Node|null;
+    while ((node=walker.nextNode())) {
+      if (!node.nodeValue?.trim()) continue;
+      range.selectNodeContents(node);
+      for (const rect of Array.from(range.getClientRects())) {
+        if (!rect.width) continue;
+        left=Math.min(left,rect.left);
+        right=Math.max(right,rect.right);
+      }
+    }
+    return right>left ? {left,right,width:right-left} : undefined;
+  }
   function valid() {
     const box = area.getBoundingClientRect();
+    const sheetBox=sheet.getBoundingClientRect();
+    const ink=blocks.map((_,i)=>drawn[i] ? stroke(i) : undefined);
     const children = parents.map((parent,i) => parent >= 0 && !!drawn[i]);
     const active = new Set(parents.filter((_,i) => children[i]));
     blocks.forEach((_,i)=>{ if (traits[i]?.children.length && (drawn[i]?.layout || drawn[i]?.shape)) active.add(i); });
     const rects = blocks.map((b,i) => {
       if (drawn[i]?.hide || drawn[parents[i]]?.hide ||
         (parents[i] >= 0 && !active.has(parents[i]))) return undefined;
-      const rect = b.getBoundingClientRect();
+      const full = b.getBoundingClientRect(), words=ink[i];
+      const rect = words ? {left:words.left,right:words.right,width:words.width,
+        top:full.top,bottom:full.bottom} : full;
       if (b.scrollHeight <= b.clientHeight + 1 || (active.has(i) && win.getComputedStyle(b).overflowY === "visible")) return rect;
-      // Large display faces can extend below the CSS line box. Their visible
-      // ink must fit inside the padded poster, the safe area and every gap.
+      // Font ascenders and descenders can extend beyond a CSS line box.
+      // Count their real height against the next block and the safe area.
       if (
-        !b.matches(".v4-poster > p") ||
+        !(words || b.matches(".v4-poster > p") || (!drawn[i] && stroke(i))) ||
         win.getComputedStyle(b).overflowY !== "visible"
       )
         return undefined;
       const bottom =
         rect.bottom +
         (b.scrollHeight - b.clientHeight) *
-          (rect.width / Math.max(1, b.offsetWidth));
+          (full.height / Math.max(1, b.offsetHeight));
       if (bottom > b.parentElement!.getBoundingClientRect().bottom)
         return undefined;
       return {
@@ -558,9 +618,9 @@ export function surface(sheet: HTMLElement) {
         (parents[i] >= 0 && !active.has(parents[i]))) continue;
       if (
         !r?.width ||
-        !readable(blocks[i], (drawn[i]?.scale ?? 1) * (drawn[parents[i]]?.scale ?? 1)) ||
-        r.left < box.left - 0.75 ||
-        r.right > box.right + 0.75 ||
+        !readable(blocks[i], (drawn[i]?.scaleY ?? drawn[i]?.scale ?? 1) * (drawn[parents[i]]?.scaleY ?? drawn[parents[i]]?.scale ?? 1)) ||
+        r.left < (ink[i] ? sheetBox : box).left - 0.75 ||
+        r.right > (ink[i] ? sheetBox : box).right + 0.75 ||
         r.top < box.top - 0.75 ||
         r.bottom > box.bottom + 0.75 ||
         (blocks[i].scrollWidth > blocks[i].clientWidth + 1 &&
@@ -579,14 +639,15 @@ export function surface(sheet: HTMLElement) {
     }
     return true;
   }
-  return { area, blocks, roots, parents, keys, runs, runMap, draw, valid, pose, render,
+  return { area, blocks, roots, parents, keys, runs, runMap, draw, valid, pose, render, stroke,
     accepts, finalize, variants, originals };
 }
 
 function attach(doc: Document, create: typeof surface, createNode: typeof makeElement, sanitize: typeof safeAdjustment) {
   const stage = doc.getElementById("stage")!;
   const tool = doc.getElementById("tweak")!;
-  const grip = doc.getElementById("grip")!;
+  const grips=Array.from(doc.querySelectorAll<HTMLButtonElement>(".direct-grip[data-resize]"));
+  function hideGrips() {for (const g of grips) g.hidden=true}
   const toast = doc.getElementById("toast")!;
   let saved = JSON.parse(
     doc.getElementById("adjustments")!.textContent || "{}",
@@ -595,6 +656,7 @@ function attach(doc: Document, create: typeof surface, createNode: typeof makeEl
   const xInput = doc.getElementById("direct-x") as HTMLInputElement;
   const yInput = doc.getElementById("direct-y") as HTMLInputElement;
   const grouping = doc.getElementById("direct-group")!;
+  const textList = doc.getElementById("direct-text-list")!;
   const more = doc.getElementById("direct-more")!;
   const choices = doc.getElementById("direct-choices")!;
   const review = doc.getElementById("direct-review")!;
@@ -606,7 +668,6 @@ function attach(doc: Document, create: typeof surface, createNode: typeof makeEl
   let preview: Adjustment | undefined;
   let anchor: {x:number;y:number} | undefined;
   const histories = new WeakMap<HTMLElement,{undo:Adjustment[];redo:Adjustment[]}>();
-  const guides = [doc.getElementById("direct-x-guide")!,doc.getElementById("direct-y-guide")!];
   let cancelDrag: (() => void) | undefined;
   let toastTimer = 0;
   function status(text: string) {
@@ -627,14 +688,25 @@ function attach(doc: Document, create: typeof surface, createNode: typeof makeEl
     redo: Adjustment[] = [];
   let typing: HTMLElement | null = null;
   let lastTarget:Element|null=null;
-  let closeEditor: ((cancel:boolean)=>void) | undefined;
+  let closeEditor: ((cancel:boolean)=>boolean) | undefined;
   const clone = (a: Adjustment) => JSON.parse(JSON.stringify(a)) as Adjustment;
+  function editState() {doc.dispatchEvent(new CustomEvent("asu-edit-state",{detail:pending()}))}
+  function pending() {return !!(typing || preview || stage.classList.contains("dragging"))}
+  function flush() {
+    if (preview || stage.classList.contains("dragging")) return false;
+    return closeEditor ? closeEditor(false) : !typing;
+  }
   function dismiss() {
+    const wasPending=!!preview;
+    textList.hidden=true;
+    tool.classList.remove("picking");
+    op("text").setAttribute("aria-expanded","false");
     if (preview) state.draw(items);
     preview = undefined;
     anchor = undefined;
     choices.hidden = review.hidden = more.hidden = true;
     op("more").setAttribute("aria-expanded","false");
+    if (wasPending) editState();
   }
   function locked(i:number) {
     return !!(items[i]?.locked || items[state.parents[i]]?.locked ||
@@ -654,14 +726,15 @@ function attach(doc: Document, create: typeof surface, createNode: typeof makeEl
     selected = state?.blocks[item] ?? null;
   }
   function clear() {
-    closeEditor?.(true);
+    if (closeEditor && !closeEditor(false)) return;
     lastTarget=null;
     cancelDrag?.();
     position.hidden = true;
     dismiss();
     highlight([]);
     multi=false;
-    tool.hidden = grip.hidden = true;
+    tool.hidden=true;
+    hideGrips();
   }
   function bounds(ids = Array.from(picked)) {
     const rects = ids.map(i=>state.blocks[i].getBoundingClientRect());
@@ -677,6 +750,7 @@ function attach(doc: Document, create: typeof surface, createNode: typeof makeEl
   }
   function place() {
     if (!selected || !selected.getBoundingClientRect().width) {
+      if (typing) {hideGrips();return}
       clear();
       return;
     }
@@ -699,9 +773,10 @@ function attach(doc: Document, create: typeof surface, createNode: typeof makeEl
       button.disabled=picked.size<3;
     grouping.hidden = state.parents[item] < 0;
     tool.hidden = false;
-    grip.hidden = !!typing || many || fixed || !!preview;
+    const hideHandles = !!typing || many || fixed || !!preview;
     const mobile=window.matchMedia("(max-width: 720px), (pointer: coarse)").matches;
     tool.classList.toggle("bottom",mobile);
+    tool.style.setProperty("--direct-view",Math.max(1,(window.visualViewport?.height ?? window.innerHeight)-12)+"px");
     const left = Math.max(
       4,
       Math.min(mobile ? (window.innerWidth-tool.offsetWidth)/2 : anchor?.x ?? r.left, window.innerWidth - tool.offsetWidth - 4),
@@ -709,12 +784,21 @@ function attach(doc: Document, create: typeof surface, createNode: typeof makeEl
     const viewport=window.visualViewport;
     const top = mobile ? (viewport?.height ?? window.innerHeight)+(viewport?.offsetTop ?? 0)-tool.offsetHeight-6 :
       anchor ? Math.min(anchor.y,window.innerHeight-tool.offsetHeight-4) :
-      r.top > tool.offsetHeight + 6
-        ? r.top - tool.offsetHeight - 4
-        : Math.min(window.innerHeight - tool.offsetHeight - 4, r.bottom + 4);
+      r.top > tool.offsetHeight + 30
+        ? r.top - tool.offsetHeight - 26
+        : Math.min(window.innerHeight - tool.offsetHeight - 4, r.bottom + 26);
     tool.style.transform = "translate(" + left + "px," + Math.max(4,top) + "px)";
-    grip.style.transform =
-      "translate(" + (r.right - 10) + "px," + (r.bottom - 10) + "px)";
+    for (const g of grips) {
+      g.hidden=hideHandles;
+      if (g.hidden) continue;
+      const edge=g.dataset.resize!;
+      // Keep the entire hit area outside the text. A newly shown handle
+      // must not take the pointerup intended for the first or last glyph.
+      const pad=mobile ? 14 : 11;
+      const x=edge.includes("w") ? r.left-pad : edge.includes("e") ? r.right+pad : (r.left+r.right)/2;
+      const y=edge.includes("n") ? r.top-pad : edge.includes("s") ? r.bottom+pad : (r.top+r.bottom)/2;
+      g.style.transform="translate("+x+"px,"+y+"px) translate(-50%,-50%)";
+    }
   }
   function choose(target: Element, extend=false, exact=false) {
     const found = target.closest<HTMLElement>(".sheet");
@@ -740,7 +824,7 @@ function attach(doc: Document, create: typeof surface, createNode: typeof makeEl
       ({undo,redo}=history);
     }
     let index = state.blocks.findIndex((b) => b.contains(target));
-    if (index >= 0 && (exact || extend || (selected && (item === index || state.parents[item] === index)))) {
+    if (index >= 0 && (exact || extend || target.closest(".v4-shot,.v4-caption") || (selected && (item === index || state.parents[item] === index)))) {
       const child = state.blocks.findIndex((b,j) => state.parents[j] === index && b.contains(target));
       if (child >= 0) index = child;
     }
@@ -829,10 +913,13 @@ function attach(doc: Document, create: typeof surface, createNode: typeof makeEl
     if (apply(prior, false)) {stack.pop();other.push(old);place()}
   }
   let suppress = false;
-  function pixelRatio() {
+  function pixelRatio(vertical=false) {
     const parent=state.blocks[state.parents[item]];
-    return parent?.offsetWidth ? parent.getBoundingClientRect().width/parent.offsetWidth :
-      sheet!.getBoundingClientRect().width / 1920;
+    if (parent?.offsetWidth && parent.offsetHeight) {
+      const r=parent.getBoundingClientRect();
+      return vertical ? r.height/parent.offsetHeight : r.width/parent.offsetWidth;
+    }
+    return sheet!.getBoundingClientRect().width / 1920;
   }
   function down(e: PointerEvent) {
     if (
@@ -844,7 +931,7 @@ function attach(doc: Document, create: typeof surface, createNode: typeof makeEl
       return;
     const target = e.target as Element;
     if(e.pointerType==="touch"&&stage.dataset.lensPointer===String(e.pointerId))return;
-    const resize = target === grip;
+    const resize=target.closest<HTMLElement>(".direct-grip")?.dataset.resize;
     if (!resize) {
       if (target.closest("a,button,dialog,.atlas-control")) return;
       if (!e.altKey && target.closest(
@@ -859,89 +946,47 @@ function attach(doc: Document, create: typeof surface, createNode: typeof makeEl
     }
     if (!selected || !sheet || cancelDrag || frozen()) return;
     const obj = selected;
-    const factor = pixelRatio();
-    if (!factor) return;
+    const fx=pixelRatio(), fy=pixelRatio(true);
+    if (!fx || !fy) return;
     const r = bounds();
-    const moving=Array.from(picked,i=>({i,rect:state.blocks[i].getBoundingClientRect(),start:items[i]??{}}));
-    const start = items[item] ?? {}, scale = start.scale ?? 1;
-    const area = state.area.getBoundingClientRect();
-    const scope = state.parents[item];
-    const peers = state.blocks.flatMap((b,i) =>
-      !picked.has(i) && state.parents[i] === scope && !hidden(i) ? [b.getBoundingClientRect()] : []);
-    function axis(vertical: boolean) {
-      const lo = vertical ? "top" : "left", hi = vertical ? "bottom" : "right";
-      const first = r[lo], last = r[hi], center = (first + last)/2, width = last - first;
-      const targets: Array<{ delta: number; line: number }> = [];
-      const add = (from: number, line: number) => targets.push({delta:line-from, line});
-      for (const p of [...peers,area]) {
-        add(first,p[lo]);
-        add(last,p[hi]);
-        add(center,(p[lo]+p[hi])/2);
-      }
-      add(first,first-(vertical ? start.y ?? 0 : start.x ?? 0)*factor);
-      const ordered = [...peers].sort((a,b) => a[lo]-b[lo]);
-      for (const [index,p] of ordered.entries()) {
-        const q = ordered[index+1];
-        if (!q || q[lo] <= p[hi]) continue;
-        const gap = q[lo]-p[hi];
-        if (gap >= width) add(center,(p[hi]+q[lo])/2);
-        add(last,p[lo]-gap);
-        add(first,q[hi]+gap);
-      }
-      let locked: typeof targets[number] | undefined;
-      const guide = guides[Number(vertical)];
-      return (distance: number, fast: boolean, free: boolean) => {
-        guide.hidden = true;
-        if (free || fast || (locked && Math.abs(locked.delta-distance) >= 8)) locked=undefined;
-        if (free) return distance;
-        let nearest = locked;
-        if (!nearest) {
-          for (const candidate of targets) {
-            const d = Math.abs(candidate.delta-distance);
-            if (d <= 8 && (!nearest || d < Math.abs(nearest.delta-distance))) nearest=candidate;
-          }
-        }
-        if (!nearest) return distance;
-        if (!fast && Math.abs(nearest.delta-distance) <= 4) locked = nearest;
-        guide.hidden = false;
-        guide.classList.toggle("attached", !!locked);
-        guide.style.transform = (vertical ? "translateY(" : "translateX(")+nearest.line+"px)";
-        return locked?.delta ?? distance;
-      };
-    }
-    const horizontal = axis(false), vertical = axis(true);
-    const allowed = (x:number,y:number) =>
-      r.left+x>=area.left-0.75 && r.right+x<=area.right+0.75 &&
-      r.top+y>=area.top-0.75 && r.bottom+y<=area.bottom+0.75 &&
-      moving.every(({rect:r})=>!peers.some(p=>Math.min(p.right,r.right+x)-Math.max(p.left,r.left+x)>1 &&
-                      Math.min(p.bottom,r.bottom+y)-Math.max(p.top,r.top+y)>1));
-    let next: Adjustment | undefined, frame = 0, latest = e, fast = false, moved = false;
+    const moving=Array.from(picked,i=>({i,start:items[i]??{},rect:state.blocks[i].getBoundingClientRect(),ink:state.stroke(i)}));
+    const start=items[item]??{}, sx=start.scale??1, sy=start.scaleY??sx;
+    const area=state.area.getBoundingClientRect(), poster=sheet.getBoundingClientRect();
+    // Measure once at pickup. Only clamp against the page edges, never
+    // quantize the pointer position to a grid, neighbours or the origin.
+    const left=Math.min(...moving.map(({rect,ink})=>(ink??rect).left-(ink?poster:area).left));
+    const right=Math.min(...moving.map(({rect,ink})=>(ink?poster:area).right-(ink??rect).right));
+    const clamp=(n:number,min:number,max:number)=>Math.max(min,Math.min(n,max));
+    const ox=resize ? parseFloat(getComputedStyle(obj).transformOrigin)/Math.max(1,obj.offsetWidth) : 0;
+    const oy=resize ? parseFloat(getComputedStyle(obj).transformOrigin.split(" ")[1])/Math.max(1,obj.offsetHeight) : 0;
+    let next: Adjustment | undefined, frame=0, latest=e, moved=false;
     function paint() {
-      frame = 0;
-      const dx = latest.clientX - e.clientX, dy = latest.clientY - e.clientY;
-      next = {...items};
-      let conflict = false;
+      frame=0;
+      const dx=latest.clientX-e.clientX, dy=latest.clientY-e.clientY;
+      next={...items};
       if (resize) {
-        const ratio = 1 + (2 * (dx * r.width + dy * r.height)) /
-            (r.width * r.width + r.height * r.height);
-        update(next,item,{scale:Math.round(100 * Math.max(0.5, Math.min(2, scale*ratio)))/100});
+        const hx=resize.includes("w") ? -1 : resize.includes("e") ? 1 : 0;
+        const hy=resize.includes("n") ? -1 : resize.includes("s") ? 1 : 0;
+        let w=sx, h=sy;
+        if (hx && hy) {
+          const ratio=clamp(1+(hx*dx*r.width+hy*dy*r.height)/(r.width*r.width+r.height*r.height),
+            .5/Math.min(sx,sy),2/Math.max(sx,sy));
+          w*=ratio; h*=ratio;
+        } else if (hx) w=clamp(sx*(1+hx*dx/r.width),.5,2);
+        else h=clamp(sy*(1+hy*dy/r.height),.5,2);
+        // Translate the scaled box about the edge opposite the active handle.
+        const x=(start.x??0)+(w/sx-1)*r.width*(ox-(hx<0?1:0))/fx;
+        const y=(start.y??0)+(h/sy-1)*r.height*(oy-(hy<0?1:0))/fy;
+        update(next,item,{scale:w,scaleY:w===h?undefined:h,x,y});
       } else {
-        const free = latest.ctrlKey || latest.metaKey;
-        let x = horizontal(dx,fast,free), y = vertical(dy,fast,free);
-        if (!allowed(x,y) && (x !== dx || y !== dy)) {
-          x=dx;
-          y=dy;
-          for (const g of guides) g.hidden=true;
-        }
-        conflict = !allowed(x,y);
+        const x=clamp(dx,Math.min(0,-left),Math.max(0,right))/fx;
+        const y=clamp(dy,Math.min(0,area.top-r.top),Math.max(0,area.bottom-r.bottom))/fy;
         for (const {i,start} of moving)
-          update(next,i,{x:Math.round((start.x ?? 0)+x/factor),y:Math.round((start.y ?? 0)+y/factor)});
+          update(next,i,{x:(start.x??0)+x,y:(start.y??0)+y});
       }
-      for (const {i} of moving) {
-        state.pose(i,next[i]);
-        state.blocks[i].classList.toggle("conflict",conflict);
-      }
-      tool.hidden = grip.hidden = true;
+      for (const {i} of moving) state.pose(i,next[i]);
+      tool.hidden=true;
+      hideGrips();
     }
     function move(m: PointerEvent) {
       if (m.pointerId !== e.pointerId || selected !== obj) return;
@@ -950,11 +995,10 @@ function attach(doc: Document, create: typeof surface, createNode: typeof makeEl
         moved = true;
         if (obj.hasPointerCapture(e.pointerId) || m.buttons) obj.setPointerCapture(e.pointerId);
         stage.classList.add("dragging");
+        editState();
         doc.getSelection()?.removeAllRanges();
       }
       m.preventDefault();
-      const delta = Math.hypot(m.clientX-latest.clientX,m.clientY-latest.clientY);
-      fast = delta>6 && delta/Math.max(1,m.timeStamp-latest.timeStamp)>1.25;
       latest=m;
       if (!frame) frame=window.requestAnimationFrame(paint);
     }
@@ -971,15 +1015,14 @@ function attach(doc: Document, create: typeof surface, createNode: typeof makeEl
         if (latest.clientX!==m.clientX || latest.clientY!==m.clientY) latest=m;
         paint();
       }
-      for (const g of guides) g.hidden=true;
       stage.classList.remove("dragging");
-      for (const {i} of moving) state.blocks[i].classList.remove("conflict");
       if (!moved) return;
       m?.stopPropagation();
       if (m?.type !== "pointerup" || !next) {
         state.draw(items);
         place();
       } else apply(next);
+      editState();
       suppress = true;
       window.setTimeout(() => { suppress=false; },0);
     }
@@ -991,10 +1034,71 @@ function attach(doc: Document, create: typeof surface, createNode: typeof makeEl
     window.addEventListener("blur",cancel);
     window.addEventListener("resize",cancel);
   }
-  function type(index=-1) {
+  let pointerKind="";
+  stage.addEventListener("pointerdown",e=>{if (e.isPrimary) pointerKind=e.pointerType},true);
+  function pickText() {
+    dismiss();
+    if (!selected || picked.size!==1 || frozen()) return;
+    if (pointerKind!=="touch" && !tool.classList.contains("bottom")) {type();return}
+    // A first tap can address a card through its group. Offer only that card's
+    // visible, editable runs. Never expose a locked number as a text choice.
+    const card=state.blocks.find((b,i)=>state.parents[i]===item && b.contains(lastTarget));
+    const candidates=state.runs[item].flatMap((r,i)=>{
+      if (r.locked || (card && !card.contains(r.view))) return [];
+      const label=r.view.textContent?.replace(/\s+/g," ").trim();
+      const host=r.view.nodeType===Node.TEXT_NODE ? r.view.parentElement : r.view as HTMLElement;
+      if (!label || !host || host.closest("[hidden],[aria-hidden=true]") ||
+          window.getComputedStyle(host).visibility!=="visible") return [];
+      const range=doc.createRange();
+      range.selectNodeContents(r.view);
+      return Array.from(range.getClientRects()).some(rect=>rect.width && rect.height) ? [{i,label}] : [];
+    });
+    if (!candidates.length) {status("이 개체에는 편집할 문구가 없습니다.");return}
+    if (candidates.length===1) {type(candidates[0].i);return}
+    const list=textList.querySelector("div")!;
+    list.replaceChildren();
+    candidates.forEach(({i,label},order)=>{
+      const button=createNode(doc,"button");
+      button.dataset.run=String(i);
+      button.textContent=(order+1)+". "+label;
+      list.appendChild(button);
+    });
+    position.hidden=true;
+    textList.hidden=false;
+    tool.classList.add("picking");
+    op("text").setAttribute("aria-expanded","true");
+    place();
+    tool.scrollTop=0;
+    list.querySelector("button")?.focus({preventScroll:true});
+  }
+  function closeTextList() {
+    dismiss();
+    place();
+    op("text").focus({preventScroll:true});
+  }
+  textList.onclick=e=>{
+    const button=(e.target as Element).closest("button");
+    if (!button || textList.hidden) return;
+    e.stopPropagation();
+    if (button.dataset.run===undefined) {closeTextList();return}
+    const index=Number(button.dataset.run);
+    dismiss();
+    type(index);
+  };
+  textList.onkeydown=e=>{
+    e.stopPropagation();
+    if (e.key==="Escape") {e.preventDefault();closeTextList();return}
+    if (!["ArrowDown","ArrowUp","Home","End"].includes(e.key)) return;
+    e.preventDefault();
+    const buttons=Array.from(textList.querySelectorAll<HTMLButtonElement>("[data-run]"));
+    const current=buttons.indexOf(e.target as HTMLButtonElement);
+    const next=e.key==="Home" ? 0 : e.key==="End" ? buttons.length-1 : current+(e.key==="ArrowUp" ? -1 : 1);
+    buttons[Math.max(0,Math.min(next,buttons.length-1))]?.focus();
+  };
+  function type(index=-1,caret?:number) {
     if (typing || !selected || picked.size!==1 || frozen()) return;
-    // Double-click targets the exact original run. F2 and the toolbar
-    // intentionally open the full editable paragraph for cross-run styling.
+    // Direct clicks and the touch list address one original run. F2 can join
+    // adjacent runs for cross-run formatting without changing their addresses.
     const exactRun=index>=0;
     if (index<0) {
       const card=state.blocks.find((b,i)=>state.parents[i]===item && b.contains(lastTarget));
@@ -1027,7 +1131,7 @@ function attach(doc: Document, create: typeof surface, createNode: typeof makeEl
       Array.from(within.querySelectorAll("*")).every(el=>el.matches("strong,b,em,i,span,s,u,mark,del,small")) &&
       adjacent.map(i=>rows[i].view.textContent).join("")===within.textContent ? within : null;
     const region=joined ? adjacent : [index];
-    const originalNodes=joined ? Array.from(joined.childNodes) : [];
+    let originalNodes:ChildNode[]=[];
     const segments = region.map(i=>({i,value:rows[i].view.textContent ?? rows[i].value}));
     const text=segments.map(s=>s.value).join("");
     if (text.length>60000) {status("편집할 문구를 더 작은 단위로 나눠주세요.");return}
@@ -1041,6 +1145,11 @@ function attach(doc: Document, create: typeof surface, createNode: typeof makeEl
     index=region[0];
     const panel=doc.getElementById("direct-format")!;
     const size=doc.getElementById("format-size") as HTMLSelectElement;
+    const customSize=doc.getElementById("format-custom") as HTMLOptionElement;
+    const pixels=doc.getElementById("format-px") as HTMLInputElement;
+    // Compute in native slide pixels, independent of viewport zoom. The saved
+    // representation stays an integer percentage of each original run.
+    const bases=rows.map(r=>parseFloat(window.getComputedStyle(r.view.parentElement ?? box).fontSize) || 16);
     const url=doc.getElementById("format-url") as HTMLInputElement;
     const baseAlign=box.style.textAlign;
     const empty: InlineStyle={flags:0,size:100,shade:0,href:""};
@@ -1048,7 +1157,7 @@ function attach(doc: Document, create: typeof surface, createNode: typeof makeEl
     let draft:Draft={text,owners,formats:{[index]:combined},align:items[item]?.align};
     const history: Draft[]=[], future: Draft[]=[];
     const mirrors = new Map<number,HTMLElement>();
-    let from=0, to=text.length, whole=false, composing=false;
+    let from=caret ?? 0, to=caret ?? text.length, whole=false, composing=false;
     const cells = (value:string,marks:Mark[]) => {
       const chars=Array<InlineStyle>(value.length).fill(empty);
       for (const m of marks) chars.fill(m,m.from,m.to);
@@ -1100,9 +1209,25 @@ function attach(doc: Document, create: typeof surface, createNode: typeof makeEl
       sel?.removeAllRanges();
       sel?.addRange(range);
     }
-    function controls() {
-      const mark=draft.formats[index].find(m=>m.from<=from && m.to>from) ?? empty;
+    function currentStyle() {
+      const at=Math.max(0,Math.min(from,draft.text.length-1)),owner=draft.owners[at] ?? index;
+      const mark=draft.formats[index].find(m=>m.from<=at && m.to>at) ?? empty;
+      return {mark,owner,px:Math.round(bases[owner]*mark.size/100)};
+    }
+    function controls(keepNumber=false) {
+      const {mark,owner,px}=currentStyle();
       size.value=String(mark.size);
+      if (!size.value) {
+        customSize.value=String(mark.size);
+        customSize.textContent=mark.size+"%";
+        size.value=customSize.value;
+      }
+      pixels.min=String(Math.max(1,Math.round(bases[owner]*.6)));
+      pixels.max=String(Math.round(bases[owner]*2));
+      if (!keepNumber) pixels.value=String(px);
+      pixels.setAttribute("aria-invalid",String(!pixels.validity.valid));
+      panel.querySelector<HTMLButtonElement>('[data-format="size-down"]')!.disabled=mark.size<=60;
+      panel.querySelector<HTMLButtonElement>('[data-format="size-up"]')!.disabled=mark.size>=200;
       if (doc.activeElement!==url) url.value=mark.href;
       for (const button of Array.from(panel.querySelectorAll("button"))) {
         const op=button.dataset.format!;
@@ -1112,7 +1237,7 @@ function attach(doc: Document, create: typeof surface, createNode: typeof makeEl
             op==="whole" ? whole : op==="shade" ? !!mark.shade : draft.align===op));
       }
     }
-    function paint() {
+    function paint(keepNumber=false) {
       from=Math.min(from,draft.text.length);
       to=Math.min(to,draft.text.length);
       state.render(input,draft.text,draft.formats[index],true);
@@ -1133,17 +1258,17 @@ function attach(doc: Document, create: typeof surface, createNode: typeof makeEl
           mirrors.delete(i);
         }
       });
-      controls();
+      controls(keepNumber);
       place();
-      select();
+      if (!keepNumber) select();
     }
     // Browser composition owns the DOM until compositionend. Preserve marks
     // on the untouched prefix and suffix while normalizing plain-text input.
     function sync() {
       const next=input.textContent ?? "";
       const old=draft.text;
-      if (next===old) return;
-      if (next.length>60000) {status("표시 문구가 너무 깁니다.");paint();return}
+      if (next===old) return true;
+      if (next.length>60000) {status("표시 문구가 너무 깁니다.");return false}
       const chars=cells(old,draft.formats[index]);
       let a=0,b=0;
       while (a<old.length && a<next.length && old[a]===next[a]) a++;
@@ -1152,8 +1277,10 @@ function attach(doc: Document, create: typeof surface, createNode: typeof makeEl
       const spans=pack(chars.slice(0,a).concat(Array<InlineStyle>(next.length-a-b).fill(fill),chars.slice(old.length-b)));
       push({...draft,text:next,owners:rewrite(a,old.length-b,next.length-a-b),formats:{...draft.formats,[index]:spans}});
       remember();
+      return true;
     }
     function insert(value:string) {
+      if (!sync()) return;
       remember();
       if (draft.text.length+value.length-(to-from)>60000) {status("표시 문구가 너무 깁니다.");return}
       const chars=cells(draft.text,draft.formats[index]);
@@ -1186,21 +1313,44 @@ function attach(doc: Document, create: typeof surface, createNode: typeof makeEl
       draft={...draft,text:result+draft.text.slice(last),owners:original.concat(draft.owners.slice(last)),
         formats:{...draft.formats,[index]:pack(out.concat(chars.slice(last)))}};
     }
-    function finish(cancel=false) {
-      if (typing!==input) return;
-      if (!cancel) {sync();markdown()}
-      closeEditor=undefined;
-      typing=null;
-      doc.removeEventListener("pointerdown",outside,true);
-      doc.removeEventListener("selectionchange",track);
-      panel.onclick=panel.onkeydown=size.onchange=null;
+    function mount() {
+      // draw() may have replaced formatted spans during a rejected attempt.
+      // Capture the newly restored nodes before putting the same editor back.
+      if (joined) {
+        originalNodes=Array.from(joined.childNodes);
+        joined.replaceChildren(input);
+      } else run.view.replaceWith(input);
+    }
+    function validSize() {
+      if (pixels.validity.valid) return true;
+      status("글자 크기는 "+pixels.min+"~"+pixels.max+"px 사이의 정수로 입력하세요.");
+      pixels.focus({preventScroll:true});
+      return false;
+    }
+    let validating=false;
+    function finish(cancel=false):boolean {
+      if (typing!==input || validating) return false;
+      if (!cancel) {
+        if (composing) {status("한글 조합을 마친 뒤 다시 적용하세요.");return false}
+        if (!sync() || !validSize()) return false;
+        if (doc.activeElement===input) remember();
+        if (!draft.text.trim()) {
+          status("표시 문구를 입력하거나 취소하세요.");
+          select();
+          return false;
+        }
+      }
+      const raw=draft;
+      if (!cancel) markdown();
+      // Validation must see the real slide, without editable or preview DOM.
+      // Keep ownership, listeners and history until apply() has succeeded.
+      validating=true;
       if (joined) joined.replaceChildren(...originalNodes);
       else input.replaceWith(run.view);
       for (const [i,preview] of mirrors) preview.replaceWith(rows[i].view);
+      mirrors.clear();
       box.style.setProperty("text-align",baseAlign);
-      tool.classList.remove("formatting");
-      panel.hidden=true;
-      if (!cancel && draft.text.trim()) {
+      if (!cancel) {
         const formats={...draft.formats}, values={...items[item]?.text};
         const styled=cells(draft.text,formats[index]);
         let at=0;
@@ -1211,15 +1361,31 @@ function attach(doc: Document, create: typeof surface, createNode: typeof makeEl
           if (after!==value) values[i]=after;
           formats[i]=pack(styled.slice(start,at));
         }
-        if (draft.text!==text || draft.align!==items[item]?.align ||
-            Object.entries(formats).some(([k,m])=>JSON.stringify(rows[Number(k)].marks)!==JSON.stringify(m)))
-          change({formats:{...items[item]?.formats,...formats},align:draft.align,text:values});
+        const changed=draft.text!==text || draft.align!==items[item]?.align ||
+          Object.entries(formats).some(([k,m])=>JSON.stringify(rows[Number(k)].marks)!==JSON.stringify(m));
+        if (changed && !change({formats:{...items[item]?.formats,...formats},align:draft.align,text:values})) {
+          draft=raw;
+          mount();
+          validating=false;
+          paint();
+          return false;
+        }
       }
+      closeEditor=undefined;
+      typing=null;
+      doc.removeEventListener("pointerdown",outside,true);
+      doc.removeEventListener("click",guardClick,true);
+      doc.removeEventListener("selectionchange",track);
+      panel.onclick=panel.onkeydown=size.onchange=pixels.oninput=null;
+      tool.classList.remove("formatting");
+      panel.hidden=true;
+      editState();
       place();
+      return true;
     }
     function action(op:string) {
-      if (composing) return;
       if (op==="cancel" || op==="save") {finish(op==="cancel");return}
+      if (composing || validating || !sync()) return;
       if (op==="undo" || op==="redo") {
         const previous=(op==="undo" ? history : future).pop();
         if (previous) {
@@ -1242,15 +1408,24 @@ function attach(doc: Document, create: typeof surface, createNode: typeof makeEl
         return;
       }
       const flag=Number(op), formats={...draft.formats};
-      const mark=formats[index].find(m=>m.from<=from && m.to>from) ?? empty;
+      const {mark,owner,px}=currentStyle();
+      const step=op==="size-down" ? -1 : op==="size-up" ? 1 : 0;
+      const target=step ? px+step : op==="pixels" ? pixels.valueAsNumber : undefined;
       rows.forEach((r,i)=>{
         if (r.locked || (i!==index && (!whole || region.includes(i)))) return;
         const chars=cells(i===index ? draft.text : r.view.textContent ?? r.value, formats[i] ?? r.marks);
         const [start,end]=whole || from===to ? [0,chars.length] : [from,to];
         for(let n=start;n<end;n++) {
           const m=chars[n];
+          const source=i===index ? draft.owners[n] : i;
+          if (!whole && from===to && (target!==undefined || op==="size") && source!==owner) continue;
           if (flag) chars[n]={...m,flags:(mark.flags&flag)?m.flags&~flag:m.flags|flag};
           else if (op==="size") chars[n]={...m,size:Number(size.value)};
+          else if (target!==undefined) {
+            let percent=Math.round(target*100/bases[source]);
+            if (step && source===owner && percent===mark.size) percent+=step;
+            chars[n]={...m,size:Math.max(60,Math.min(200,percent))};
+          }
           else if (op==="shade") chars[n]={...m,shade:(mark.shade+1)%4};
           else if (op==="link") chars[n]={...m,href};
           else if (op==="clear") chars[n]=empty;
@@ -1258,30 +1433,50 @@ function attach(doc: Document, create: typeof surface, createNode: typeof makeEl
         formats[i]=pack(chars);
       });
       push({...draft,formats,align:op==="clear" && whole ? undefined : draft.align});
-      paint();
+      paint(op==="pixels");
     }
     function track() {
       if (doc.activeElement===input && !composing) {remember();controls()}
     }
     function outside(e:PointerEvent) {
       const node=e.target as Node;
-      if (!composing && !panel.contains(node) && !input.contains(node)) finish(false);
+      if (!panel.contains(node) && !input.contains(node) && !finish(false)) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+    }
+    function guardClick(e:MouseEvent) {
+      // Canceling pointerdown alone does not prevent the subsequent click.
+      const node=e.target as Node;
+      if (!panel.contains(node) && !input.contains(node)) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
     }
     panel.onclick=e=>{
       const op=(e.target as Element).closest("button")?.dataset.format;
       if (op) action(op);
     };
     size.onchange=()=>action("size");
+    pixels.oninput=()=>{
+      pixels.setAttribute("aria-invalid",String(!pixels.validity.valid));
+      if (pixels.validity.valid) action("pixels");
+    };
     panel.onkeydown=e=>{
       e.stopPropagation();
-      if (e.isComposing) return;
+      if (composing || e.isComposing) return;
       if (e.key==="Escape") {e.preventDefault();finish(true)}
       else if (e.key==="Enter" && e.target===url) {e.preventDefault();action("link")}
+      else if (e.key==="Enter" && e.target===pixels) {
+        e.preventDefault();
+        if (validSize()) {controls();select()}
+      }
     };
     input.contentEditable="plaintext-only";
     input.className="typing";
     input.setAttribute("role","textbox");
     input.setAttribute("aria-label","표시 문구 편집");
+    input.setAttribute("aria-multiline","true");
     input.addEventListener("compositionstart",()=>{composing=true});
     input.addEventListener("compositionend",()=>{composing=false;sync()});
     input.oninput=e=>{if (!composing && !(e as InputEvent).isComposing) sync()};
@@ -1306,14 +1501,16 @@ function attach(doc: Document, create: typeof surface, createNode: typeof makeEl
       }
     };
     doc.addEventListener("pointerdown",outside,true);
+    doc.addEventListener("click",guardClick,true);
     doc.addEventListener("selectionchange",track);
-    if (joined) joined.replaceChildren(input);
-    else run.view.replaceWith(input);
+    mount();
     typing=input;
     closeEditor=finish;
     tool.classList.add("formatting");
     position.hidden=true;
     panel.hidden=false;
+    tool.scrollTop=panel.scrollTop=0;
+    editState();
     paint();
   }
   // A short tap selects an evidence block for the next edit. A held touch
@@ -1334,33 +1531,50 @@ function attach(doc: Document, create: typeof surface, createNode: typeof makeEl
     anchor={x:e.clientX,y:e.clientY};
     showMore();
   });
-  grip.addEventListener("pointerdown", down);
+  for (const g of grips) g.addEventListener("pointerdown", down);
   stage.addEventListener("dragstart", (e) => e.preventDefault());
+  function clickText(e:MouseEvent) {
+    const el=e.target as Element;
+    if (typing || !selected || picked.size!==1 || frozen() || multi || !selected.contains(el) ||
+        e.defaultPrevented || e.button!==0 || !e.detail || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey ||
+        ((e as PointerEvent).pointerType || pointerKind)!=="mouse" ||
+        el.closest("a,button,input,select,textarea,[contenteditable],[data-evidence],svg,math")) return;
+    const x=e.clientX,y=e.clientY;
+    const pos=doc.caretPositionFromPoint?.(x,y);
+    const legacy=pos ? undefined : doc.caretRangeFromPoint?.(x,y);
+    const node=pos?.offsetNode ?? legacy?.startContainer;
+    const at=pos?.offset ?? legacy?.startOffset;
+    if (!node || node.nodeType!==Node.TEXT_NODE || at===undefined) return;
+    const index=state.runs[item].findIndex(r=>!r.locked && r.view.contains(node));
+    if (index<0) return;
+    // Caret hit testing snaps even a distant click in empty space to the end
+    // of a line. Require the point to fall on an adjacent non-space character.
+    const range=doc.createRange(), text=node.nodeValue ?? "";
+    const hit=[at-1,at].some(i=>{
+      if (i<0 || i>=text.length || /\s/.test(text[i])) return false;
+      range.setStart(node,i);
+      range.setEnd(node,i+1);
+      return Array.from(range.getClientRects()).some(r=>x>=r.left && x<r.right && y>=r.top && y<r.bottom);
+    });
+    if (!hit) return;
+    range.selectNodeContents(state.runs[item][index].view);
+    range.setEnd(node,at);
+    const caret=range.toString().length;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    type(index,caret);
+  }
   stage.addEventListener(
     "click",
     (e) => {
       if (suppress) {
         e.preventDefault();
         e.stopImmediatePropagation();
-      }
+      } else clickText(e);
     },
     true,
   );
-  stage.addEventListener("dblclick", (e) => {
-    const el = e.target as Element;
-    if (el.closest(".chart,.diagram,a,svg,math") || !selected) return;
-    const pos = doc.caretPositionFromPoint?.(e.clientX, e.clientY);
-    const runs = state.runs[item];
-    const found = runs.findIndex((r) => !!pos && r.view.contains(pos.offsetNode));
-    type(
-      found >= 0
-        ? found
-        : Math.max(
-            0,
-            runs.findIndex((r) => !r.locked && (el.contains(r.view) || r.view.contains(el))),
-          ),
-    );
-  });
+  stage.addEventListener("dblclick",e=>{if (!suppress) clickText(e)});
   tool.onpointerdown = (e) => {
     if ((e.target as Element).closest("button")) e.preventDefault();
   };
@@ -1423,6 +1637,7 @@ function attach(doc: Document, create: typeof surface, createNode: typeof makeEl
       button.title="겹침, 넘침 또는 근거 불일치";
       status("내용이 넘치거나 겹쳐 이 모양을 적용할 수 없습니다.");
     }
+    editState();
     place();
   }
   function duplicate() {
@@ -1441,7 +1656,7 @@ function attach(doc: Document, create: typeof surface, createNode: typeof makeEl
     });
     const copy={of,top:source.offsetTop,left:source.offsetLeft,width,height};
     const candidate:Change={...base,copy,card:state.keys[of],runMap:state.runMap(of),text,formats};
-    const dx=Math.ceil(width*(base.scale??1))+18, dy=Math.ceil(height*(base.scale??1))+18;
+    const dx=Math.ceil(width*(base.scale??1))+18, dy=Math.ceil(height*(base.scaleY??base.scale??1))+18;
     for (const [x,y] of [[dx,0],[0,dy],[-dx,0],[0,-dy],[dx,dy],[-dx,dy],[dx,-dy],[-dx,-dy]]) {
       next[i]={...candidate,x:(base.x??0)+x,y:(base.y??0)+y};
       if (Math.abs(next[i].x!)>1920 || Math.abs(next[i].y!)>1080) continue;
@@ -1460,10 +1675,10 @@ function attach(doc: Document, create: typeof surface, createNode: typeof makeEl
     place();
   }
   function arrange(edge:string, distribute:boolean) {
-    const f=pixelRatio();
+    const vertical=["top","bottom","middle","vertical"].includes(edge);
+    const f=pixelRatio(vertical);
     if (!f || frozen() || (distribute && picked.size<3)) return;
     const a=picked.size>1 ? bounds() : state.area.getBoundingClientRect();
-    const vertical=["top","bottom","middle","vertical"].includes(edge);
     const low=vertical ? "top" : "left", high=vertical ? "bottom" : "right";
     const axis=vertical ? "y" : "x";
     const list=Array.from(picked,i=>({i,r:state.blocks[i].getBoundingClientRect()}))
@@ -1578,12 +1793,16 @@ function attach(doc: Document, create: typeof surface, createNode: typeof makeEl
       }
       case "align":
       case "distribute": arrange(button.dataset.edge!,name==="distribute"); break;
-      case "text": dismiss();type();break;
+      case "text": pickText();break;
       case "accent": change({accent:!items[item]?.accent});break;
       case "smaller":
       case "larger": {
         const add=name==="larger" ? .05 : -.05;
-        batch(i=>({scale:Math.min(2,Math.max(.5,Math.round(100*((items[i]?.scale??1)+add))/100))}));
+        batch(i=>{
+          const sx=items[i]?.scale??1, sy=items[i]?.scaleY??sx;
+          const ratio=Math.max(.5/Math.min(sx,sy),Math.min(2/Math.max(sx,sy),(sx+add)/sx));
+          return {scale:sx*ratio,scaleY:sx===sy?undefined:sy*ratio};
+        });
         break;
       }
       case "undo": back(false);break;
@@ -1615,6 +1834,11 @@ function attach(doc: Document, create: typeof surface, createNode: typeof makeEl
       )
         return;
       if ((e.target as Element)?.closest?.("#tweak input") && e.key !== "Escape") return;
+      if (preview && (e.key==="F2" || e.key.startsWith("Arrow") || e.metaKey || e.ctrlKey)) {
+        dismiss();
+        place();
+      }
+      if ((e.target as Element)?.closest?.("#direct-text-list")) return;
       if (e.key === "Escape") {
         if (!more.hidden) {dismiss();place()}
         else {magnify(1);clear()}
@@ -1661,6 +1885,7 @@ function attach(doc: Document, create: typeof surface, createNode: typeof makeEl
   window.addEventListener("resize", place);
   window.visualViewport?.addEventListener("resize",()=>{if (selected) place()});
   doc.addEventListener("pagechange", () => {
+    if (typing && !flush()) return;
     clear();
     sheet = null;
     magnify(1);
@@ -1668,7 +1893,7 @@ function attach(doc: Document, create: typeof surface, createNode: typeof makeEl
   });
   doc.addEventListener("previewpending", clear);
   doc.addEventListener("pointerdown", (e) => {
-    if (!(e.target as Element).closest("#stage,#grip,#tweak,#direct-reveal")) clear();
+    if (!(e.target as Element).closest("#stage,.direct-grip,#tweak,#direct-reveal")) clear();
   });
   // The initial preview already contains validated display copies. Recover the
   // base text for Reset without keeping a second copy of every page.
@@ -1706,6 +1931,7 @@ function attach(doc: Document, create: typeof surface, createNode: typeof makeEl
     ) as Adjustments;
     recover();
   });
+  return {flush,pending};
 }
 
 export function directMarkup(
@@ -1714,17 +1940,22 @@ export function directMarkup(
 ) {
   return `<div hidden id="adjustments">${escape(JSON.stringify(edits))}</div><div hidden id="original-runs">${escape(JSON.stringify(bases))}</div>
 <div id="tweak" hidden role="toolbar" aria-label="슬라이드 요소">
+<div id="direct-text-list" role="group" aria-label="편집할 문구 선택" hidden>
+<header><strong>편집할 문구 선택</strong><button aria-label="문구 목록 닫기">닫기</button></header><div></div></div>
 <div id="direct-format" hidden>
+<div><span id="direct-size"><button data-format="size-down" aria-label="글자 크기 줄이기">−</button>
+<label><input id="format-px" type="number" inputmode="numeric" required step="1" aria-label="글자 크기 (px)"> px</label>
+<button data-format="size-up" aria-label="글자 크기 키우기">+</button></span>
+<button data-format="cancel">취소</button><button data-format="save">적용</button></div>
 <div><button data-format="whole" title="선택 구간 또는 박스의 모든 문구" aria-pressed="false">박스 전체</button>
 <button data-format="1" title="굵게 (Ctrl+B)" aria-label="굵게">B</button><button data-format="2" title="기울임 (Ctrl+I)" aria-label="기울임">I</button><button data-format="4" title="밑줄 (Ctrl+U)" aria-label="밑줄">U</button><button data-format="8" title="취소선" aria-label="취소선">S</button>
-<select id="format-size" aria-label="글자 크기"><option value="60">60%</option><option value="75">75%</option><option value="85">85%</option><option value="90">90%</option><option value="100">100%</option><option value="110">110%</option><option value="120">120%</option><option value="125">125%</option><option value="140">140%</option><option value="150">150%</option><option value="175">175%</option><option value="200">200%</option></select>
+<select id="format-size" aria-label="글자 크기 비율"><option value="60">60%</option><option value="75">75%</option><option value="85">85%</option><option value="90">90%</option><option value="100">100%</option><option value="110">110%</option><option value="120">120%</option><option value="125">125%</option><option value="140">140%</option><option value="150">150%</option><option value="175">175%</option><option value="200">200%</option><option id="format-custom" hidden></option></select>
 <button data-format="shade" title="노랑, 민트, 분홍, 강조 없음">강조색</button><button data-format="clear">서식 지우기</button></div>
 <div><button data-format="left">왼쪽</button><button data-format="center">가운데</button><button data-format="right">오른쪽</button>
 <input type="url" id="format-url" placeholder="https://" aria-label="링크 주소"><button data-format="link" title="빈 주소는 링크를 지웁니다">링크</button></div>
-<div><button data-format="undo" aria-label="편집 취소" title="편집 취소">↶</button><button data-format="redo" aria-label="다시 실행">↷</button>
-<button data-format="cancel">취소</button><button data-format="save">적용</button></div></div>
+<div><button data-format="undo" aria-label="편집 취소" title="편집 취소">↶</button><button data-format="redo" aria-label="다시 실행">↷</button></div></div>
 <output id="direct-count" aria-live="polite" hidden></output>
-<button id="direct-group" data-op="group" hidden>묶음</button><button data-op="text" title="표시 문구 (F2)" aria-label="문구 편집">Aa</button><button data-op="accent">강조</button><button data-op="smaller" aria-label="개체 축소">−</button><button data-op="larger" aria-label="개체 확대">+</button><button data-op="position" title="정렬 및 위치 조절">위치</button><button data-op="multi" aria-pressed="false" title="다시 눌러 다중 선택 종료">다중 선택</button><button data-op="zoom" title="확대 편집" aria-label="편집 화면 확대">100%</button><button data-op="undo" title="되돌리기" aria-label="되돌리기">↶</button><button data-op="redo" title="다시 실행" aria-label="다시 실행">↷</button><button data-op="reset">복원</button><button data-op="more" aria-expanded="false" aria-controls="direct-more" aria-label="개체 더보기">⋯</button><button data-op="done" title="선택 해제" aria-label="선택 해제">✓</button>
+<button id="direct-group" data-op="group" hidden>묶음</button><button data-op="text" aria-expanded="false" aria-controls="direct-text-list" title="표시 문구 (F2)" aria-label="문구 편집">Aa</button><button data-op="accent">강조</button><button data-op="smaller" aria-label="개체 축소">−</button><button data-op="larger" aria-label="개체 확대">+</button><button data-op="position" title="정렬 및 위치 조절">위치</button><button data-op="multi" aria-pressed="false" title="다시 눌러 다중 선택 종료">다중 선택</button><button data-op="zoom" title="확대 편집" aria-label="편집 화면 확대">100%</button><button data-op="undo" title="되돌리기" aria-label="되돌리기">↶</button><button data-op="redo" title="다시 실행" aria-label="다시 실행">↷</button><button data-op="reset">복원</button><button data-op="more" aria-expanded="false" aria-controls="direct-more" aria-label="개체 더보기">⋯</button><button data-op="done" title="선택 해제" aria-label="선택 해제">✓</button>
 <div id="direct-more" hidden>
 <button data-op="variants">모양 바꾸기</button><button data-op="duplicate" title="복제 (Ctrl+D)">복제</button><button data-op="hide">숨기기</button><button data-op="lock">잠금</button>
 <div id="direct-choices" hidden>
@@ -1741,19 +1972,19 @@ export function directMarkup(
 <label>X <input id="direct-x" type="number" min="-1920" max="1920" aria-label="가로 이동량"></label>
 <label>Y <input id="direct-y" type="number" min="-1080" max="1080" aria-label="세로 이동량"></label>
 <button data-op="move">적용</button></div></div>
-<div id="direct-x-guide" hidden></div><div id="direct-y-guide" hidden></div>
 <button id="direct-reveal" hidden>숨긴 개체 다시 표시</button>
-<button id="grip" hidden aria-label="크기 조절"></button><output hidden id="toast" role="status"></output>`;
+${Object.entries({nw:"왼쪽 위",n:"위",ne:"오른쪽 위",e:"오른쪽",se:"오른쪽 아래",s:"아래",sw:"왼쪽 아래",w:"왼쪽"}).map(([dir,label])=>
+  '<button class="direct-grip" '+(dir==="se"?'id="grip" ':'')+'data-resize="'+dir+'" hidden aria-label="'+label+' 크기 조절" style="cursor:'+dir+'-resize"></button>').join("")}<output hidden id="toast" role="status"></output>`;
 }
 export const directStyle = `
-#tweak,#grip{position:fixed;top:0;left:0;z-index:5;touch-action:none}
+#tweak,.direct-grip{position:fixed;top:0;left:0;z-index:5;touch-action:none}
 #tweak{max-width:min(710px,calc(100vw - 8px));box-sizing:border-box;font:14px/1.3 'Pretendard Variable',sans-serif;background:#111c30;color:white;border-radius:15px;padding:4px;box-shadow:0 4px 16px #00163644;touch-action:pan-y;max-height:calc(100dvh - 8px);overflow:auto}
 #tweak button{padding:7px 9px;background:transparent;color:inherit;font:inherit;cursor:pointer;border:none;border-radius:9px}
 #tweak button:hover:not(:disabled){background:#314661}
 #tweak button:disabled{opacity:.48;cursor:default}
 #tweak button[aria-pressed=true],#tweak [data-op=commit],#tweak [aria-expanded=true]{background:#255fc6}
 #tweak button:focus-visible{outline:2px solid #94d8ff;outline-offset:-2px}
-#tweak [hidden],#tweak[hidden],#grip[hidden],#direct-reveal[hidden]{display:none!important}
+#tweak [hidden],#tweak[hidden],.direct-grip[hidden],#direct-reveal[hidden]{display:none!important}
 #tweak.bottom{width:min(560px,calc(100vw - 8px));text-align:center;max-height:min(51dvh,420px);overscroll-behavior:contain;padding-bottom:max(5px,env(safe-area-inset-bottom))}
 #tweak.bottom button{min-height:42px;min-width:40px;padding:7px 9px}
 #tweak.bottom input,#tweak.bottom select{font-size:16px}
@@ -1763,38 +1994,48 @@ export const directStyle = `
 #stage.direct-zoom:not(.reading)>.slide{flex:none;width:calc(var(--w) * var(--direct-zoom));height:calc(var(--h) * var(--direct-zoom))}
 #stage.direct-zoom:not(.reading)>.slide>.sheet{transform:scale(calc(var(--scale) * var(--direct-zoom)))}
 #stage.direct-zoom:not(.reading)>.sheet{scale:var(--direct-zoom);transform-origin:0 0}
-#tweak.formatting>:not(#direct-format){display:none}
+#tweak.formatting>:not(#direct-format),#tweak.picking>:not(#direct-text-list){display:none}
+#tweak.picking{width:min(430px,calc(100vw - 8px))}
+#tweak.bottom.picking,#tweak.bottom.formatting{max-height:min(51dvh,420px,var(--direct-view,100dvh))}
+#direct-text-list header,#direct-format>div:first-child{position:sticky;top:0;z-index:1;background:#111c30}
+#direct-text-list header{display:flex;align-items:center;justify-content:space-between;padding-left:10px}
+#direct-text-list button[data-run]{display:block;width:100%;text-align:left;white-space:normal;overflow-wrap:anywhere;line-height:1.4;border-top:1px solid #415471;border-radius:0;font-size:16px;padding:10px}
 #direct-format{max-width:min(465px,calc(100vw - 20px));max-height:calc(100dvh - 20px);overflow:auto;touch-action:pan-y}
+#tweak.bottom #direct-format{max-height:none;overflow:visible;margin:auto}
 #direct-format>div{display:flex;flex-wrap:wrap;align-items:center;gap:2px}
 #direct-format>div+div{border-top:1px solid #415471}
 #direct-format>div:last-child{justify-content:flex-end}
 #direct-format input,#direct-format select{font:inherit;background:#20324c;color:white;padding:5px;border:1px solid #546e94;border-radius:6px}
 #direct-format input{width:120px;min-width:60px;flex:1}
+#direct-size{display:inline-flex;align-items:center;gap:2px;margin-right:auto;white-space:nowrap}
+#direct-size button{font-size:18px;min-width:34px}
+#direct-size #format-px{box-sizing:border-box;width:56px;min-width:0;text-align:center;appearance:textfield;font-variant-numeric:tabular-nums}
+#format-px::-webkit-inner-spin-button,#format-px::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+#direct-size #format-px[aria-invalid=true]{border-color:#ff8796}
+#tweak.bottom #direct-format input,#tweak.bottom #direct-format select{min-height:40px;box-sizing:border-box}
 #direct-format button{color:white;border-radius:6px;min-height:32px}
 #direct-format [aria-pressed=true],#direct-format [data-format=save]{background:#255fc6}
 #direct-format [data-format="1"]{font-weight:900}
 #direct-format [data-format="2"]{font-style:italic}
 #direct-format [data-format="4"]{text-decoration:underline}
 #direct-format [data-format="8"]{text-decoration:line-through}
-#stage .sheet .typing{user-select:text;touch-action:auto;white-space:pre-wrap}
+#stage .sheet .typing{user-select:text;-webkit-user-select:text;touch-action:auto;white-space:pre-wrap;caret-color:currentColor}
+#stage .sheet .typing:empty{display:inline-block;min-width:.6em;min-height:1em}
 #direct-position{padding:4px;text-align:center;border-top:1px solid #456}
 #direct-position input{width:66px;background:#20324c;color:white;padding:5px 8px;border-radius:6px}
-#direct-x-guide,#direct-y-guide{position:fixed;top:0;left:0;pointer-events:none;z-index:4;background:#3489ffb8}
-#direct-x-guide{height:100vh;width:1px}#direct-y-guide{width:100vw;height:1px}
-#direct-x-guide.attached,#direct-y-guide.attached{background:#ee3695}
 #stage .sheet .chosen{transition:none;touch-action:none}
 #stage.dragging .chosen{will-change:transform}
-#grip{touch-action:none}
-#grip{width:20px;height:20px;padding:0;border-radius:6px;border:3px solid white;background:#2365fa;cursor:nwse-resize}
+.direct-grip{width:22px;height:22px;padding:0;border:none;background:transparent;touch-action:none;z-index:6}
+.direct-grip::after{content:"";display:block;margin:auto;width:10px;height:10px;border-radius:3px;border:2px solid white;background:#2365fa;box-shadow:0 0 0 1px #164db7}
 .sheet .chosen{outline:3px solid #347afb;outline-offset:4px;cursor:move}
 .sheet .conflict{outline-color:#ed315c}
 .sheet .typing{background:var(--paper);color:var(--ink);outline:2px solid #3572f8;cursor:text}
 .dragging{user-select:none}
 #toast{position:fixed;bottom:104px;left:50%;transform:translateX(-50%);z-index:7;color:white;background:#11223e;border-radius:18px;padding:10px 20px;pointer-events:none}
-@media (max-width:720px),(pointer:coarse){#toast{bottom:auto;top:8px;width:max-content;max-width:90vw;box-sizing:border-box}#grip{width:28px;height:28px}}
+@media (max-width:720px),(pointer:coarse){#toast{bottom:auto;top:8px;width:max-content;max-width:90vw;box-sizing:border-box}.direct-grip{width:28px;height:28px}}
 `;
 export function startDirectEditor(doc:Document) {
-  attach(doc,surface,makeElement,safeAdjustment);
+  return attach(doc,surface,makeElement,safeAdjustment);
 }
 export function directScript() {
   return "(" + attach.toString() + ")(document," + surface.toString() + "," + makeElement.toString() + "," + safeAdjustment.toString() + ");";

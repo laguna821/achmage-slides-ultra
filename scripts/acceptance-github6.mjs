@@ -81,6 +81,7 @@ await rejected(installer.setup("ultraslide", common), "unsafe");
 assert.equal(foreign.writes, 0);
 assert.equal(foreign.read("README.md"), "# ultraslide\nUnrelated\n");
 foreign.meta.description = service.meta.description;
+foreign.put("index.html","Existing website");
 await rejected(installer.setup("ultraslide", common), "unsafe");
 assert.equal(foreign.writes, 0);
 const interrupted = mockGitHub().service;
@@ -88,6 +89,179 @@ interrupted.create({ name: "ultraslide", description: service.meta.description }
 const resumed = await new GitHub(setupKey, interrupted.api).setup("ultraslide", common);
 assert.deepEqual(resumed, repo);
 assert.equal(interrupted.accepted, 1);
+
+const stages = ["account", "repository", "pages", "studio"];
+const options = (log, create = true) => ({ owner: owner.toUpperCase(), create, onStage: step => log.push(step) });
+const diagnostic = (promise, code, status, match) => assert.rejects(promise, (error) => {
+  assert.ok(error instanceof GitHubError);
+  assert.equal(error.code, code);
+  assert.equal(error.status, status);
+  assert.match(error.message, match);
+  for (const secret of [setupKey, dailyKey, "secret-response"]) {
+    assert.ok(![error.message, JSON.stringify(error)].some(text => text.includes(secret)));
+  }
+  return true;
+});
+const denied = (status, hint = "") => ({ status, text: JSON.stringify({ message: hint + " secret-response " + setupKey }) });
+const target = "/repos/" + owner + "/" + repo.name;
+for (const [method, endpoint, status, step, match, hint] of [
+  ["GET", "/user", 401, "account", /401.*토큰/],
+  ["GET", "/user", 403, "account", /403.*계정|계정.*403/],
+  ["GET", "/user", 403, "account", /요청 제한/, "API rate limit exceeded"],
+  ["GET", "/user", 429, "account", /요청 제한/],
+  ["POST", "/user/repos", 403, "repository", /저장소 생성.*Administration/],
+  ["POST", "/user/repos", 422, "repository", /저장소.*이름/],
+  ["GET", target + "/git/ref/heads/" + branch, 409, "repository", /브랜치/],
+  ["GET", target + "/git/ref/heads/" + branch, 404, "repository", /브랜치/],
+  ["POST", target + "/pages", 403, "pages", /Pages.*Administration/],
+  ["POST", target + "/pages", 422, "pages", /Pages.*브랜치/],
+  ["POST", target + "/git/blobs", 403, "studio", /Contents/],
+  ["POST", target + "/git/blobs", 404, "studio", /Contents/],
+]) {
+  const fake = mockGitHub().service;
+  const log = [];
+  let attempts = 0;
+  const install = new GitHub(setupKey, request => {
+    if (request.method !== method || new URL(request.url).pathname !== endpoint) return fake.api(request);
+    attempts++;
+    return denied(status, hint);
+  });
+  await diagnostic(install.setup("", common, undefined, options(log)),
+    [401, 403].includes(status) ? "auth" : "api", status, match);
+  assert.deepEqual(log, stages.slice(0, stages.indexOf(step) + 1));
+  assert.equal(attempts, 1, endpoint);
+  assert.equal(fake.accepted, 0);
+  assert.deepEqual(fake.problems, []);
+}
+await diagnostic(new GitHub(setupKey, async () => { throw new Error(dailyKey); }).user(),
+  "network", undefined, /계정.*연결/);
+for (const endpoint of ["/user/repos", target + "/pages"]) {
+  const fake = mockGitHub().service;
+  let attempts = 0;
+  const offline = new GitHub(setupKey, request => {
+    if (request.method === "POST" && new URL(request.url).pathname === endpoint) {
+      attempts++;
+      throw new Error(setupKey);
+    }
+    return fake.api(request);
+  });
+  await diagnostic(offline.setup("", common), "unknown", undefined, /저장소 생성|Pages 설정/);
+  assert.equal(attempts, 1);
+  assert.equal(fake.patches, 0);
+}
+// Closing a setup dialog while a read or the local archive is pending stops
+// every subsequent mutation, including a PATCH after uploading files.
+for(const stop of ["/user/repos",target+"/pages",target+"/git/blobs",target+"/git/refs/heads/"+branch]){
+  const temp=mockGitHub().service;
+  let closed=false;
+  const guarded=new GitHub(setupKey,async request=>{
+    const path=new URL(request.url).pathname;
+    if (request.method!=="GET") assert.equal(closed,false,"mutation after close: "+path);
+    const result=await temp.api(request);
+    if((stop==="/user/repos"&&path===target&&request.method==="GET")||
+       (stop.endsWith("/pages")&&path===stop&&request.method==="GET")||
+       (stop.includes("/refs/")&&path.endsWith("/git/commits")&&request.method==="POST"))closed=true;
+    return result;
+  },temp.public,()=>{if(closed)throw Error("closed-dialog");});
+  await assert.rejects(guarded.setup("",async()=>{
+    if(stop.endsWith("/git/blobs"))closed=true;
+    return common;
+  }),/closed-dialog/);
+  assert.equal(temp.patches,0);
+}
+// The initial README belongs to the owner. No particular content is required.
+for (const text of ["Achmage's Ultraslide repository\n","","# ultraslide\r\n","내 발표 자료\n\n원본 보존"]) {
+  const targetRepo=mockGitHub().service;
+  targetRepo.create({name:repo.name,description:service.meta.description});
+  targetRepo.put("README.md",text);
+  const old=targetRepo.entries()["README.md"];
+  const gh=new GitHub(setupKey,targetRepo.api);
+  assert.deepEqual(await gh.setup(repo.name,common,undefined,options([],false)),repo);
+  assert.equal(targetRepo.entries()["README.md"],old);
+  assert.ok(!targetRepo.requests.some(r=>r.method==="PUT"||r.path.endsWith("/git/blobs/"+old)));
+}
+for (const status of [409,404]) {
+  const blank=mockGitHub().service;
+  blank.create({name:repo.name,auto_init:false,description:null});
+  blank.emptyStatus=status;
+  blank.loseBootstrap=status===409;
+  const gh=new GitHub(setupKey,blank.api);
+  assert.deepEqual(await gh.setup(repo.name,common,undefined,options([],false)),repo);
+  assert.equal(blank.read("README.md").split("\n")[0],"# "+repo.name);
+  const before=blank.writes;
+  await gh.setup(repo.name,common,repo,options([],false));
+  assert.equal(blank.writes,before);
+  assert.deepEqual(blank.requests.filter(r=>r.method==="PUT").map(r=>r.path),[target+"/contents/README.md"]);
+  assert.equal(blank.requests.filter(r=>r.path==="/user/repos").length,0);
+  assert.deepEqual(blank.problems,[]);
+}
+for(const fault of ["denied","unknown","otherBranch","race","registered","wrongProject"]){
+  const blank=mockGitHub().service;
+  blank.create({name:repo.name,auto_init:false,description:fault==="wrongProject"?"other project":service.meta.description});
+  const gh=new GitHub(setupKey,async request=>{
+    if(fault==="otherBranch"&&request.url.includes("/branches?"))return {status:200,text:'[{"name":"other"}]'};
+    if(request.method==="PUT"){
+      if(fault==="denied")return denied(403);
+      if(fault==="unknown")throw Error("lost before write");
+      if(fault==="race")blank.put("unrelated.txt","keep");
+    }
+    return blank.api(request);
+  });
+  const run=gh.setup("",common,fault==="registered"?repo:undefined,options([],false));
+  if(fault==="denied")await diagnostic(run,"auth",403,/Contents/);
+  else if(fault==="unknown")await rejected(run,"unknown");
+  else await assert.rejects(run,GitHubError);
+  assert.equal(blank.requests.filter(r=>r.method==="PUT").length,fault==="race"?1:0);
+  assert.ok(!blank.pages&&!blank.patches);
+  if(fault==="race")assert.equal(blank.read("unrelated.txt"),"keep");
+}
+const single = mockGitHub().service;
+const wizard = new GitHub(setupKey, single.api);
+const progress = [];
+await diagnostic(wizard.setup("", common, undefined, { ...options(progress), owner: "other" }), "auth", undefined, /소유자/);
+assert.deepEqual(progress, ["account"]);
+await diagnostic(wizard.setup("", common, undefined, options([], false)), "api", 404, /Only select repositories/);
+assert.equal(single.writes, 0);
+single.create({ name: repo.name, description: service.meta.description });
+single.lost = "before";
+const retry = [];
+await rejected(wizard.setup("", common, undefined, options([], false)), "unknown");
+assert.equal(single.patches, 1);
+assert.deepEqual(await wizard.setup("", common, undefined, options(retry, false)), repo);
+assert.deepEqual(retry, stages);
+assert.equal(single.requests.filter(r => r.method === "POST" && r.path.endsWith("/pages")).length, 1);
+assert.equal(single.requests.filter(r => r.path === "/user/repos").length, 0);
+single.pages.build_type = "workflow";
+await diagnostic(wizard.setup("", common, repo, options([], false)), "unsafe", undefined, /Pages.*브랜치/);
+
+const daily = new GitHub(dailyKey, single.api);
+const state = () => [single.head, single.patches, single.commits.size, single.trees.size, single.blobs.size, single.entries()];
+const beforeProbe = state();
+const probeStart = single.requests.length;
+await daily.verifyPublishing(repo);
+assert.deepEqual(single.requests.slice(probeStart).filter(r => r.method !== "GET").map(r => r.path), [target + "/git/blobs"]);
+assert.deepEqual(state(), beforeProbe);
+single.denyWrite = true;
+await diagnostic(daily.verifyPublishing(repo), "auth", 403, /Contents/);
+single.denyWrite = false;
+const wrongSha = new GitHub(dailyKey, request => request.method === "POST"
+  ? { status: 201, text: JSON.stringify({ sha: "0".repeat(40) }) } : single.api(request));
+await rejected(wrongSha.verifyPublishing(repo), "api");
+const beforeInvalid = single.writes;
+const inconsistent = new GitHub(dailyKey, async request => {
+  const result = await single.api(request);
+  if (request.method !== "GET" || !request.url.includes("/git/blobs/")) return result;
+  const body = JSON.parse(result.text);
+  body.content = Buffer.from(single.read(".ultraslide.json") + "\n").toString("base64");
+  return { ...result, text: JSON.stringify(body) };
+});
+await rejected(inconsistent.verifyPublishing(repo), "unsafe");
+await rejected(daily.verifyPublishing({ ...repo, id: 5 }), "unsafe");
+await diagnostic(daily.verifyPublishing({ ...repo, owner: "other" }), "auth", undefined, /소유자/);
+single.put(".ultraslide.json", "{}");
+await rejected(daily.verifyPublishing(repo), "unsafe");
+assert.equal(single.writes, beforeInvalid);
+assert.deepEqual(single.problems, []);
 
 for (const invalid of ["../other", "test?q", "https://not.example", ".", ".."]) {
   await rejected(admin.setup(invalid, common), "unsafe");
@@ -215,6 +389,10 @@ try {
   assert.equal(calls[0].options.credentials, "omit");
   assert.equal(calls[0].options.referrerPolicy, "no-referrer");
   assert.equal(calls[0].options.cache, "no-store");
+  globalThis.self.fetch = async () => ({
+    status: 403, headers: new Headers({ "retry-after": "60", "x-private": dailyKey }), text: async () => "secret-response",
+  });
+  await diagnostic(new GitHub(setupKey).user(), "auth", 403, /요청 제한/);
 } finally {
   if (savedSelf) globalThis.self = savedSelf;
   else delete globalThis.self;

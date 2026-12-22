@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { withEditor } from "./acceptance-smart-snap.mjs";
+import { withEditor } from "./acceptance-free-transform.mjs";
 
 await withEditor(async (page,open)=>{
   const format=name=>page.locator('[data-format="'+name+'"]').click();
@@ -133,6 +133,8 @@ await withEditor(async (page,open)=>{
   await format("save");
   assert.equal(await page.locator("#toast:visible").count(),1);
   assert.equal(await page.evaluate(()=>window.adjust.length),0);
+  assert.equal(await current().count(),1,"Rejected input must remain editable");
+  await page.keyboard.press("Escape");
   assert.equal(await first().textContent(),"한글 편집");
   console.log("Direct formatting: range, keyboard, card scope, undo, export, stale edits, IME and text-only paste passed");
 });

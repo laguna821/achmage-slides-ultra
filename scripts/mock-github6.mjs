@@ -60,7 +60,7 @@ class LocalGitHub {
     const url = new URL(request.url);
     const cors = {
       "access-control-allow-origin": "*",
-      "access-control-allow-methods": "GET,POST,PATCH,OPTIONS",
+      "access-control-allow-methods": "GET,POST,PATCH,PUT,OPTIONS",
       "access-control-allow-headers": "Accept,Authorization,Content-Type,X-GitHub-Api-Version,Cache-Control,Pragma",
       "cache-control": "no-store",
     };
@@ -88,12 +88,12 @@ class LocalGitHub {
     return this.blobs.get(this.entries()[path])?.toString("utf8");
   }
 
-  create({ name, description }) {
+  create({ name, description, auto_init = true }) {
     this.meta = {
       name, description, owner: { login: owner }, id: 56789, default_branch: branch, private: false,
       permissions: { push: true }, has_pages: false,
     };
-    this.put("README.md", "# " + name + "\n" + description + "\n");
+    if (auto_init) this.put("README.md", "# " + name + "\n" + description + "\n");
   }
 
   public = async (request) => {
@@ -135,7 +135,16 @@ class LocalGitHub {
     const repo = `/repos/${owner}/${this.meta.name}`;
     if (!path.startsWith(repo)) return json({}, 404);
     const relative = path.slice(repo.length);
+    if (method === "PUT" && relative === "/contents/README.md") {
+      if (this.denyWrite) return json({},403);
+      if (this.head || "sha" in data || "branch" in data) return json({},422);
+      this.put("README.md",Buffer.from(data.content,"base64").toString());
+      if (this.loseBootstrap) throw Error("lost first commit response");
+      return json({commit:{sha:this.head}},201);
+    }
     if (method === "GET") {
+      if (relative === "/branches") return json(this.head ? [{name:branch}] : []);
+      if (relative.startsWith("/git/ref/heads/")&&!this.head) return json({},this.emptyStatus??409);
       if (relative === "") return json(this.meta);
       if (relative === "/pages") return this.pages ? json(this.pages) : json({}, 404);
       if (relative === "/git/ref/heads/" + branch) return json({ object: { sha: this.head } });

@@ -11,7 +11,7 @@ const end = "/* ASU visuals:end */";
 const read = (file) => readFileSync(file, "utf8").replaceAll("\r\n", "\n");
 // Plain data only. Keep both offline assets below 5,000,000 bytes, even
 // when the sync service interprets MB as decimal. Split at a byte boundary.
-const koreanPrefixLength = 830992;
+const koreanPrefixLength = 851852;
 const sceneKeys = [
   "signature", "hallym", "spectrum", "bloom", "mono", "oxide", "monoDark", "oxideDark",
   "signatureDark", "hallymDark", "spectrumLight", "bloomDark",

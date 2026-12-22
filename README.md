@@ -1,28 +1,28 @@
 # Achmage Slides Ultra 1920
 
-**[6.0.0 RC1 · 웹 공유 및 편집 안내 / Release candidate](docs/release/6.0.0.md)**
+**[6.0.0 · 웹 공유 및 편집 안내 / Web publishing and editing](docs/release/6.0.0.md)**
 
-**발표·저장 → 웹 공유**에서 개인 GitHub Pages를 연결합니다. 링크를 가진 누구나 발표를 볼 수 있습니다. 웹 편집과 볼트 원고는 독립적입니다. 다시 공유하면 같은 주소의 웹 편집본이 교체됩니다.
+**발표·저장 → 웹 공유**에서 **GitHub 연결** 마법사를 엽니다. 전용 저장소 하나만 선택하거나 하루짜리 설치 토큰으로 자동 생성할 수 있습니다. 설치 후 해당 저장소의 Contents 쓰기 전용 토큰을 따로 등록합니다. 링크를 가진 누구나 발표를 볼 수 있습니다. 웹 편집과 볼트 원고는 독립적입니다. 다시 공유하면 같은 주소의 웹 편집본이 교체됩니다.
 
 **Playback → Web sharing** connects your own public GitHub Pages site. Browser edits stay on the web. Sharing again replaces the published deck at the same address. See the release notes for permissions, device registration and privacy.
 
-**D** 또는 하단 버튼으로 라이트·다크를 바꿉니다. **자동**으로 원래 밝기를 복원합니다. Obsidian에서는 카드를 다시 클릭해 개별 선택하고 **F2**로 문구를 편집합니다. Ctrl 또는 ⌘를 누른 채 끌면 정렬선에 붙지 않습니다. 후보판은 별도 테스트 볼트에 설치하세요.
+**D** 또는 하단 버튼으로 라이트·다크를 바꿉니다. **자동**으로 원래 밝기를 복원합니다. PC에서는 글자를 한 번 클릭해 바로 입력하고 글자 크기를 바꿉니다. 문단은 **F2**, 터치 화면은 **Aa**에서 문구를 선택합니다. 상자는 자유롭게 끌고, 변을 당겨 한 축만 조절하거나 모서리를 당겨 비율을 유지합니다.
 
-Press **D** or tap the bottom switch to change brightness. Select **Auto** to restore the theme. In Obsidian, click again to select an individual card, press **F2** to edit text and hold Ctrl or Command to drag freely. Use a separate test vault.
+Press **D** or tap the bottom switch to change brightness. Select **Auto** to restore the theme. Click text to type and set its size. Use **F2** for a paragraph or **Aa** to choose text on touchscreens. Drag freely, resize one axis from an edge, or keep proportions from a corner.
 
 ## Stable release
 
-**5.3.1 · Antigravity** · [Install or update](#install-or-update) · [Release notes · 한국어 안내](docs/release/5.3.1.md) · [Earlier releases](docs/release) · [Research](docs/research/REGISTER.md)
+**6.0.0 · Achmage Slides Ultra 1920** · [Install or update](#install-or-update) · [Release notes · 한국어 안내](docs/release/6.0.0.md) · [Earlier releases](docs/release) · [Research](docs/research/REGISTER.md)
 
 > **MP4** now records slide transitions and staggered card entrances. MP4에 장면 전환과 카드 등장 효과가 담깁니다. [Verification / 검증 기록](docs/execution/E-069.md)
 
-5.3.1 keeps each install file under 5,000,000 bytes. Replace `main.js`, `styles.css` and `manifest.json` together. The stylesheet contains verified offline fonts, backgrounds and part of the Korean lexicon.
+6.0.0 keeps each install file under 5,000,000 bytes. Replace `main.js`, `styles.css` and `manifest.json` together. The stylesheet contains verified offline fonts, backgrounds and part of the Korean lexicon.
 
-5.3.1은 설치 파일마다 5,000,000바이트 미만입니다. 글꼴과 배경, 한국어 사전 일부를 설치용 스타일시트에 포함하므로 세 파일을 함께 교체하세요.
+6.0.0은 설치 파일마다 5,000,000바이트 미만입니다. 글꼴과 배경, 한국어 사전 일부를 설치용 스타일시트에 포함하므로 세 파일을 함께 교체하세요.
 
-**5.3.1 / Antigravity** · The selector still says **Presentation · 6.0**. Check for missing text after a short opener, lost breaks, grouped card edits and stale layouts. Review network preferences before opening untrusted notes. See the [known limitations](docs/release/5.3.1.md).
+Update from Community plugins in Obsidian desktop 1.13.4 or newer. Publishing is optional. Review [permissions and public visibility](docs/release/6.0.0.md) before sharing.
 
-**5.3.1 / Antigravity** · 선택 화면에는 **발표 · 6.0**으로 표시됩니다. 짧은 도입 뒤 원문 누락, 구분선 무시, 여러 카드의 동시 편집과 캐시 차이를 확인하세요. 외부 이미지 기본값과 [알려진 제한](docs/release/5.3.1.md)을 먼저 확인하세요.
+데스크톱 Obsidian 1.13.4 이상에서 커뮤니티 플러그인 업데이트를 확인하세요. 오프라인에서는 GitHub 연결 없이 사용할 수 있습니다. 처음 공유하기 전에 [권한과 공개 범위](docs/release/6.0.0.md)를 확인하세요.
 
 Open a Markdown note in Obsidian and run **Open slide preview**. The new default, **Presentation · 6.0**, can give a short line between two `---` breaks a page of its own. When two figures support one conclusion, it tries to keep both figures and any qualifying sentence on the same slide. It measures each slide separately and leaves the note untouched.
 
@@ -59,7 +59,7 @@ Follow a branch in a Mermaid flowchart. Hover a node, tap to zoom, or focus the 
 
 Turn an ordinary Obsidian note into a 1920 × 1080 presentation. The desktop plugin reads the note, measures its text, and lays out cards, passages, tables and diagrams. It leaves the source file untouched. You can make presentation-only edits directly in the preview.
 
-Requires Obsidian desktop 1.13.4 or later. The sample videos above use a fictional report and show an earlier build. Page breaks and controls may differ in 5.3.
+Requires Obsidian desktop 1.13.4 or later. The sample videos above use a fictional report and show an earlier build. Page breaks and controls may differ in 6.0.
 
 ## Install or update
 
@@ -85,7 +85,7 @@ Use **Playback → Settings and edit backup → Swap with backup** to exchange t
 2. Press the arrow keys, Page Up or Page Down to move. Use Home and End for the first and last slides. Press **/** to search titles, text or page numbers and **?** for shortcuts.
 3. Move to the lower edge to reveal navigation, reading view, width fit and fullscreen. A thin segmented line shows progress even when the controls are hidden. Focus a control with Tab or tap the edge on a touch screen. Pin the controls to keep them visible.
 4. Move to the upper edge for type, background, refresh and export. Change the three image sliders while looking at your slide.
-5. Select a block to reposition it or change its size or emphasis. Double-click editable text or press F2 to change the displayed wording. Undo, redo or reset with the contextual controls. Click a diagram for zoom and use the figure editor for labels, direction, custom diagram source or hiding a figure.
+5. Select a block to reposition it or change its size or emphasis. Click editable text or press F2 to change the displayed wording. Undo, redo or reset with the contextual controls. Click a diagram for zoom and use the figure editor for labels, direction, custom diagram source or hiding a figure.
 
 In **Presentation · 6.0**, the plugin checks which parts of the source are visible on each slide. It favors a consistent layout across related tables and can emphasize a conclusion where you wrote it. If the evidence needs more space, it can continue on another slide. Numbers in prose alone do not trigger a chart. Tables and structured lists can support automatic comparisons. The plugin can miss a comparison or group unrelated evidence. Check labels, units and exceptions against the note before presenting.
 
@@ -142,7 +142,7 @@ An optional per-vault IndexedDB cache contains rendered content, including text.
 
 ## Exports
 
-- **HTML** writes a standalone `.slides.html` next to the note. An existing export with that name is replaced. The offline presentation includes navigation, search, reading, zoom and applied edits. Authoring controls stay in Obsidian.
+- **HTML** writes a standalone `.slides.html` next to the note. An existing export with that name is replaced. The offline presentation includes navigation, search, reading, zoom and applied edits. Standalone exports omit the editor. Shared presentations use a separate web editor.
 - **MP4** uses the host H.264 encoder for silent 1920 × 1080 video at 30 fps. Turn on **Automatic component motion** for timed reveals in any of the six presets. The default keeps the page transitions without the extra reveals. Encoder availability depends on the desktop installation. The export does not capture the pointer or notes from other tabs. Obsidian saves the verified video next to your note, adding a numeric suffix if the filename is taken. The movie is buffered in memory and the final save can temporarily need a second copy. Split long presentations if memory is limited.
 
 ## Development
@@ -162,7 +162,7 @@ npm run review:stage
 
 The full suite includes `npm run acceptance:52`. To run that check on its own, run `npm run build` first. It exercises pagination, settings upgrades and the rendered slides at all three densities with synthetic examples. Review the three installation files together and compare their SHA-256 hashes with the clean production build.
 
-Follow the [contribution and release checklist](CONTRIBUTING.md) and run `npm run governance:check -- --base <merge-base>` with the actual comparison commit. The repository owner must author the release PR or approve its current head when it changes `package.json`. After Governance succeeds on the reviewed `main` commit, the annotated `5.3.1` tag must point directly to that commit. The workflow creates a draft. Before publishing, the owner rechecks the tag and `main` head, clean build, downloaded files, hashes, attestations, bilingual notes, quality checks and candidate Community Scorecard.
+Follow the [contribution and release checklist](CONTRIBUTING.md) and run `npm run governance:check -- --base <merge-base>` with the actual comparison commit. The repository owner must author the release PR or approve its current head when it changes `package.json`. After Governance succeeds on the reviewed `main` commit, the annotated `6.0.0` tag must point directly to that commit. The workflow creates a draft. Before publishing, the owner rechecks the tag and `main` head, clean build, downloaded files, hashes, attestations, bilingual notes, quality checks and candidate Community Scorecard.
 
 The deployed files are `main.js`, `manifest.json` and `styles.css`. Preserve `THIRD_PARTY_NOTICES.md` and `licenses/MPL-2.0.txt` with redistributed builds. The repository keeps the 1.x engine as a regression fixture. See [presentation composition](studies/reading), [document composition](studies/section) and [chart selection](src/v3/panels.ts) for the layout and evidence checks.
 

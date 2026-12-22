@@ -19,17 +19,34 @@ export function passThrough(doc: Document) {
   return "<!doctype html>" + doc.documentElement.outerHTML;
 }
 
+// paintChart emits normalized calendar positions as JavaScript numbers. Keep
+// only those exact values on their rendered marks, never arbitrary trace data.
+function publicTiming(node: Element, name: string, value: string) {
+  if (!node.parentElement?.matches('figure[data-viz="ztd:line"][data-variant="small-multiples"] > svg > g[data-series-panel]'))
+    return false;
+  function offset(raw: string | null) {
+    const n = Number(raw);
+    return n >= 0 && n <= 1 && String(n) === raw ? n : NaN;
+  }
+  if (name === "data-trace-time") return node.matches("g[data-vm]") && Number.isFinite(offset(value));
+  return (name === "data-trace-start" || name === "data-trace-end") && node.matches("path") &&
+    offset(node.getAttribute("data-trace-start")) < offset(node.getAttribute("data-trace-end"));
+}
+
 // Only final, visible labels may be used as search and navigation titles.
 // A heading removed by the local editor must not survive in data-title.
 export function cleanSlides(doc: Document) {
   const stage = checkDeck(doc);
   stage.querySelectorAll("script,iframe,object,embed,base,link,meta,template,style,form,foreignObject,animate,set,animateMotion,animateTransform,annotation,annotation-xml,.sheet [hidden],[data-private],[data-speaker-notes]").forEach(n=>n.remove());
+  stage.querySelectorAll("span.missing").forEach(n=>{ n.textContent="…"; });
   for (const node of Array.from(stage.querySelectorAll("*"))) {
     for (const {name,value} of Array.from(node.attributes)) {
+      if (name === "data-section-label" && value === "" && node.matches(".sheet > .area > div")) continue;
+      if (name.startsWith("data-trace-") && publicTiming(node, name, value)) continue;
       if (/^(?:on|srcdoc|srcset|formaction|ping|download|data-(?:path|file|source|notes|original|trace|generation|direct-dirty|topic|edit-held|section-label))/i.test(name) ||
           (/^(?:href|xlink:href)$/i.test(name) && !/^(?:https?:\/\/|mailto:|#)/i.test(value)) ||
           (/^src$/i.test(name) && !/^(?:https:\/\/|data:image\/(?:png|gif|jpeg|webp|svg\+xml|avif)[;,])/i.test(value)) ||
-          (/^(?:title|alt|aria-label)$/i.test(name) && /(?:obsidian:|file:|[a-z]:\\|^\/(?:home|Users)\/|\.md(?:#|$)|\.(?:png|jpe?g|svg|gif|webp)$)/i.test(value)))
+          (/^(?:title|alt|aria-label)$/i.test(name) && /(?:obsidian:|file:|[a-z]:\\|^\/(?:home|Users)\/|\.md(?:#|$)|\.(?:png|jpe?g|svg|gif|webp|avif)(?:[?#].*)?$)/i.test(value)))
         node.removeAttribute(name);
     }
     if (node.tagName.toLowerCase()==="a") {

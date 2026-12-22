@@ -2,6 +2,11 @@ import { safeAdjustment, surface, directMarkup, directStyle, startDirectEditor, 
 import { checkDeck, cleanSlides, deckId, encoder, freshId, passThrough, playerVersion } from "./document";
 import { escape } from "../v2/htmlEscape";
 import { installTone } from "../v2/tone";
+import { makeElement } from "../v2/dom";
+import { motionEngine, stageMotion } from "../v2/motion";
+import { installInteractions } from "../v2/interaction";
+import { installAtlas } from "../v3/explorer";
+import { installRoutes } from "../v3/routes";
 import type { Files } from "./github";
 
 // The credentials and the rendered slide elements never share a JS realm.
@@ -34,43 +39,85 @@ function adjustments(pages:HTMLElement[],raw:unknown) {
 // repository settings, or access to the parent's document or storage.
 export function startFrame() {
   const initial=Number(document.getElementById("web-pager")!.dataset.page);
-  startDirectEditor(document);
+  // Restore the draft before installing controls on the final chart nodes.
+  const editor=startDirectEditor(document);
   const stage=document.getElementById("stage")!;
   const pages=Array.from(stage.querySelectorAll<HTMLElement>(":scope > .slide"));
   const buttons=Array.from(document.querySelectorAll<HTMLButtonElement>("#web-pager button[data-turn]"));
+  const replay=document.querySelector<HTMLButtonElement>("#web-pager #replay")!;
   let page=initial;
   const sheets=pages.map(row=>row.querySelector<HTMLElement>(":scope > .sheet")!);
-  const tone=installTone(document,"auto",()=>sheets[page-1],()=>sheets,()=>false,
-    ()=>!window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  const motion=window.matchMedia("(prefers-reduced-motion: reduce)");
+  const reduced=stage.dataset.reduceMotion==="true";
+  const enabled=()=>!reduced && !motion.matches && !document.hidden && !editor.pending();
+  const tone=installTone(document,"auto",()=>sheets[page-1],()=>sheets,()=>false,enabled);
+  // Use the same playback layers as the viewer. Navigation and drag gestures
+  // belong to this editor, so we don't load the public document's script.
+  const entrance=stageMotion(document,motionEngine(),enabled,makeElement);
+  installAtlas(document,entrance.stop,[],makeElement);
+  const graph=installRoutes(document,entrance.stop,makeElement);
+  const clearParts=installInteractions(document,enabled,entrance.stop);
+  function stop() {
+    entrance.stop();
+    tone.cancel();
+    graph.clear();
+    clearParts();
+  }
+  function updateMotion() {
+    const active=enabled();
+    document.body.classList.toggle("active",active);
+    document.body.classList.toggle("reactive",active);
+    replay.disabled=!active;
+    if(!active)stop();
+  }
+  let editing=false;
+  function editState() {
+    const pending=editor.pending();
+    if(pending===editing)return;
+    editing=pending;
+    updateMotion();
+    parent.postMessage({ultra:"editing",pending},"*");
+  }
+  document.addEventListener("asu-edit-state",editState);
+  document.addEventListener("visibilitychange",updateMotion);
+  motion.addEventListener("change",updateMotion);
+  window.addEventListener("pagehide",stop);
+  replay.onclick=()=>{
+    if(!enabled())return;
+    stop();
+    entrance.start(sheets[page-1]);
+  };
   function fit(){
     const scale=Math.min(stage.clientWidth/1920,stage.clientHeight/1080);
     stage.style.setProperty("--scale",String(scale));
     stage.style.setProperty("--w",1920*scale+"px");
     stage.style.setProperty("--h",1080*scale+"px");
   }
-  function saveText() {
-    if(document.querySelector("#direct-review:not([hidden]),#stage.dragging"))return false;
-    if(document.querySelector(".typing"))document.querySelector<HTMLButtonElement>('[data-format="save"]')?.click();
-    return !document.querySelector(".typing");
+  function flush() {
+    const ok=editor.flush();
+    editState();
+    return ok && !editing;
   }
   function show(next:number) {
-    if(!saveText())return;
+    if(!flush())return;
+    entrance.stop();
+    document.dispatchEvent(new Event("pagechange"));
     page=Math.min(pages.length,Math.max(1,next));
-    pages.forEach((el,i)=>el.hidden=i!==page-1);
+    pages.forEach((el,i)=>el.hidden=el.inert=i!==page-1);
     buttons[0].disabled=page===1;
     buttons[1].disabled=page===pages.length;
     document.getElementById("web-count")!.textContent=page+" / "+pages.length;
-    document.dispatchEvent(new Event("pagechange"));
     tone.sync();
     parent.postMessage({ultra:"page",page},"*");
     fit();
+    entrance.start(sheets[page-1]);
   }
   buttons[0].onclick=()=>show(page-1);
   buttons[1].onclick=()=>show(page+1);
   window.addEventListener("resize",fit);
   window.addEventListener("message",e=>{
     const m=e.data as {flush?:string}|null;
-    if(e.source===parent&&typeof m?.flush==="string")parent.postMessage({ultra:"flushed",id:m.flush,ok:saveText()},"*");
+    if(e.source===parent&&typeof m?.flush==="string")parent.postMessage({ultra:"flushed",id:m.flush,ok:flush()},"*");
   });
   for(const type of ["pointerdown","keydown","input"]) document.addEventListener(type,e=>{
     if(e.isTrusted) parent.postMessage({ultra:"active"},"*");
@@ -87,11 +134,12 @@ export function startFrame() {
     if(e.key==="ArrowRight"||e.key==="PageDown")show(page+1);
     if(e.key==="ArrowLeft"||e.key==="PageUp")show(page-1);
   });
+  updateMotion();
   show(initial);
 }
 
 export function mountEditor(container:HTMLElement, html:string, initial:number, saved:unknown,
-    onChange:(snapshot:unknown)=>void,onActivity?:()=>void,expectedURL?:string) {
+    onChange:(snapshot:unknown)=>void,onActivity?:()=>void,expectedURL?:string,onEditing?:(pending:boolean)=>void) {
   const {doc,stage,pages}=parse(html);
   if(expectedURL && doc.querySelector<HTMLMetaElement>('meta[property="og:url"]')?.content!==expectedURL)
     throw Error("주소와 공개본이 일치하지 않습니다.");
@@ -120,28 +168,34 @@ export function mountEditor(container:HTMLElement, html:string, initial:number, 
   frame.title="슬라이드 편집";
   const error=()=>Error("편집 중인 내용을 먼저 적용하거나 취소하세요.");
   let page=Math.min(pages.length,Math.max(1,Math.trunc(initial)||1));
-  let failed=false;
+  const rejected=new Set<string>();
   const wait=new Map<string,(ok:boolean)=>void>();
   const snapshot=()=>structuredClone(edits);
   function receive(e:MessageEvent) {
     if(!frame.contentWindow || e.source!==frame.contentWindow || e.origin!=="null")return;
-    const m=e.data as {ultra?:string;page?:number;id?:string;ok?:boolean;__achmage?:string;key?:string;items?:unknown}|null;
+    const m=e.data as {ultra?:string;page?:number;id?:string;ok?:boolean;pending?:boolean;__achmage?:string;key?:string;items?:unknown}|null;
     if(!m)return;
-    if(m.ultra==="page" && m.page && Number.isInteger(m.page) && m.page<=pages.length && m.page>0)page=m.page;
-    if(m.ultra==="active")onActivity?.();
-    if(m.ultra==="flushed" && m.id)wait.get(m.id)?.(m.ok===true && !failed);
-    if(m.__achmage!=="adjust" || !m.key || !/^w(0|[1-9]\d{0,5})$/.test(m.key))return;
+    if(m.__achmage!=="adjust") {
+      if(m.ultra==="page" && m.page && Number.isInteger(m.page) && m.page<=pages.length && m.page>0)page=m.page;
+      if(m.ultra==="active")onActivity?.();
+      if(m.ultra==="editing" && typeof m.pending==="boolean")onEditing?.(m.pending);
+      // A successful edit on a different slide cannot clear a rejected patch.
+      if(m.ultra==="flushed" && m.id)wait.get(m.id)?.(m.ok===true && rejected.size===0);
+      return;
+    }
+    const sheet=typeof m.key==="string" && /^w(0|[1-9]\d{0,5})$/.test(m.key) ? pages[Number(m.key.slice(1))] : undefined;
+    const key=sheet?.dataset.key;
     try {
-      const sheet=pages[Number(m.key.slice(1))];
+      if(!sheet || !key)throw error();
       const patch=safeAdjustment(m.items);
-      if(!sheet || !surface(sheet).accepts(patch))throw error();
-      if(Object.keys(patch).length)edits[m.key]=patch;
-      else delete edits[m.key];
+      if(!surface(sheet).accepts(patch))throw error();
+      if(Object.keys(patch).length)edits[key]=patch;
+      else delete edits[key];
       onChange(snapshot());
-      failed=false;
+      rejected.delete(key);
       frame.contentWindow.postMessage({__achmage:"adjust-result",message:"변경사항 적용됨"},"*");
     } catch {
-      failed=true;
+      rejected.add(key ?? "unknown");
       frame.contentWindow.postMessage({__achmage:"adjust-result",message:"변경사항을 확인하세요. 게시가 보류됩니다."},"*");
     }
   }
@@ -150,9 +204,9 @@ export function mountEditor(container:HTMLElement, html:string, initial:number, 
   const alternate=plate && !/[<>]/.test(plate)?'<style id="tone-plate">'+plate+'</style>':"";
   frame.srcdoc='<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer">'+
     '<link rel="stylesheet" href="'+escape(href.href)+'" integrity="'+escape(stylesheet!.integrity)+'" crossorigin="anonymous">'+
-    alternate+'<style>'+directStyle+'#stage{min-height:0;display:grid;align-items:center}#web-pager{display:flex;align-items:center;justify-content:center;gap:8px;background:#11151a;color:#f9ead1;padding:5px;z-index:3}#web-pager button{min-width:44px;min-height:44px;white-space:nowrap}#web-pager button:disabled{opacity:.4}body:has(.typing) #web-pager{visibility:hidden}</style></head><body>'+
+    alternate+'<style>'+directStyle+'#stage{min-height:0;display:grid;align-items:center}#web-pager{display:flex;align-items:center;justify-content:safe center;gap:clamp(2px,1.5vw,8px);background:#11151a;color:#f9ead1;padding:5px;z-index:3;white-space:nowrap;overflow-x:auto}#web-pager button{min-width:44px;min-height:44px;padding-inline:9px;flex:none}#web-pager button:disabled{opacity:.4}body:has(.typing) #web-pager{visibility:hidden}</style></head><body>'+
     directMarkup(edits,bases)+stage.outerHTML+
-    '<nav id="web-pager" data-page="'+page+'"><button data-turn aria-label="이전 장">←</button><span id="web-count"></span><button data-turn aria-label="다음 장">→</button><button id="tone">명암</button><button id="tone-auto">자동</button></nav>'+
+    '<nav id="web-pager" data-page="'+page+'"><button data-turn aria-label="이전 장">←</button><span id="web-count"></span><button data-turn aria-label="다음 장">→</button><button id="replay" title="이 장의 동작 다시 재생" aria-label="동작 다시 재생">↻</button><button id="tone">명암</button><button id="tone-auto">자동</button></nav>'+
     '<script src="'+escape(code.src)+'" integrity="'+escape(code.integrity)+'" crossorigin="anonymous"></script></body></html>';
   container.replaceChildren(frame);
   return {

@@ -180,6 +180,10 @@
 | R-173 | `ultraslide-kakao-themed-share-covers` | 카카오톡 링크용 테마 표지와 갱신 | complete | 2026-12-20 | 2027-01-20 | [open](reports/R-173.md) |
 | R-174 | `ultraslide-personal-password-editor` | 개인 웹 편집기 잠금과 GitHub 쓰기 권한 | complete | 2026-12-20 | 2027-01-20 | [open](reports/R-174.md) |
 | R-175 | `ultraslide-portable-editing-model` | 웹 편집용 데이터와 브라우저 초안의 경계 | complete | 2026-12-20 | 2027-01-20 | [open](reports/R-175.md) |
+| R-176 | `ultra60-post-edit-motion-fidelity` | 6.0 편집 전후에 구성요소 반응과 애니메이션이 보존되는가 | complete | 2026-12-20 | 2027-01-20 | [open](reports/R-176.md) |
+| R-177 | `ultra60-free-transform-and-inline-text` | 6.0 자유 이동과 직접 편집, 재생과 공유 보존 | complete | 2026-12-20 | 2027-01-20 | [open](reports/R-177.md) |
+| R-178 | `ultraslide-github-first-setup-scope` | GitHub 최초 연결의 저장소 범위와 권한 오류 구분 | complete | 2026-12-22 | 2027-01-21 | [open](reports/R-178.md) |
+| R-179 | `ultra600-community-release` | Slides Ultra 6.0 공식 배포와 업그레이드 검증 | complete | 2026-12-22 | 2027-03-22 | [open](reports/R-179.md) |
 <!-- research-register:end -->
 
 자동 생성 구간은 직접 수정하지 않는다. 보고서 frontmatter를 수정한 뒤 `npm run research:sync`를 실행한다.

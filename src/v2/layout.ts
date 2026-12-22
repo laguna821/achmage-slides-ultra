@@ -53,7 +53,7 @@ import {
   renderTimeline,
   renderVersus,
 } from "../v5/archetypes";
-import { makeElement } from "./dom";
+import { makeElement, measurementDocument } from "./dom";
 import { attachBundle } from "../v4/liveFonts";
 import { narrative } from "../v4/narrative";
 import { captureIdentity } from "./direct";
@@ -343,7 +343,7 @@ export async function paginate(
   probe.setAttribute("aria-hidden", "true");
   host.body.appendChild(probe);
   try {
-    const doc = probe.contentDocument!;
+    const doc = measurementDocument(probe);
     doc.documentElement.lang = "ko";
     const css = makeElement(doc, "style");
     const shared = attachBundle(host, doc);

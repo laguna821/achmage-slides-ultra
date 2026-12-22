@@ -84,6 +84,7 @@ source.push(Buffer.from(read("src/v4/roleData.ts").match(/ROLE_DATA="([^"]+)"/)[
 const payloads = [...js.matchAll(/["']([a-zA-Z0-9+/=]{10000,})["']/g)].map(([, s]) => s);
 // Verify the deployment archive byte-for-byte separately from the 4 models.
 const { packed: studio } = await studioPackage();
+assert.equal(Buffer.from(studio, "base64")[9], 255, "Archive must use a platform-neutral gzip header");
 assert.equal(payloads.filter(p=>p===studio).length, 1, "Expected the matching Studio distribution");
 payloads.splice(payloads.indexOf(studio),1);
 const dictionaries = [...js.matchAll(/["']dict91:(\d+):([^"']+)["']/g)];
@@ -136,16 +137,29 @@ try {
   await page.route("**/*", (route) => {
     if (route.request().url() === "https://local.invalid/")
       return route.fulfill({ contentType: "text/html", body: "<!doctype html><body></body>" });
+    // Keep the multi-megabyte fixtures off the browser automation JSON pipe.
+    // Only these exact local routes are fulfilled. All other requests fail.
+    if (route.request().url() === "https://local.invalid/main.js")
+      return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: js });
+    if (route.request().url() === "https://local.invalid/styles.css")
+      return route.fulfill({ contentType: "text/css; charset=utf-8", body: css });
+    if (route.request().url() === "https://local.invalid/references.json")
+      return route.fulfill({ json: urls });
+    if (route.request().url() === "https://local.invalid/expand" && route.request().method() === "POST") {
+      // Chromium has no Node loader. Only bridge the verified binary models.
+      const packed = route.request().postDataBuffer();
+      assert.ok(packed && payloads.includes(packed.toString("base64")));
+      return route.fulfill({ contentType: "application/octet-stream", body: brotliDecompressSync(packed) });
+    }
     network.push(route.request().url());
     return route.abort();
   });
   await page.goto("https://local.invalid/");
-  await page.addStyleTag({ content: css });
-  // Chromium has no Node loader. Bridge only the packaged model bytes to the
-  // native codec. Synchronous role data was independently decoded above.
-  await page.exposeFunction("expand", (encoded) => {
-    assert.ok(payloads.includes(encoded));
-    return brotliDecompressSync(Buffer.from(encoded, "base64")).toString("base64");
+  await page.evaluate(async () => {
+    const style=document.createElement("style");
+    style.textContent=await (await fetch("/styles.css")).text();
+    document.head.append(style);
+    window.fixtureCss=style.textContent;
   });
   await page.evaluate(({ role, syncTables }) => {
     window.activeDocument = document;
@@ -189,7 +203,10 @@ try {
       if (name === "obsidian") return host;
       if (name === "node:zlib") return {
         brotliDecompress(input, cb) {
-          window.expand(encode(input)).then((s) => cb(null, decode(s)), cb);
+          fetch("/expand", { method:"POST", body:input }).then(response => {
+            if (!response.ok) throw Error("Model bridge failed");
+            return response.arrayBuffer();
+          }).then(bytes => cb(null, new Uint8Array(bytes)), cb);
         },
         brotliDecompressSync(input) {
           const encoded = encode(input);
@@ -202,9 +219,11 @@ try {
       throw Error("Unexpected import " + name);
     };
   }, { role, syncTables });
-  await page.addScriptTag({ content: js });
+  await page.addScriptTag({ url: "/main.js" });
   assert.deepEqual(errors, [], "The installed bundle must load before testing its stylesheet");
-  const result = await page.evaluate(async ({ manifest, css, scenes, names, urls }) => {
+  const result = await page.evaluate(async ({ manifest, scenes, names }) => {
+    const css=window.fixtureCss;
+    const urls=await (await fetch("/references.json")).json();
     const check = (ok, label) => { if (!ok) throw Error(label); };
     const dir = ".test-config/plugins/custom-install";
     const load = async (styles) => {
@@ -292,7 +311,9 @@ try {
       }
       const frame = document.createElement("iframe");
       const ready = new Promise((resolve) => { frame.onload = resolve; });
-      frame.srcdoc = deck.html;
+      // Load the actual offline HTML as a file without a multi-MB srcdoc attribute.
+      const url = URL.createObjectURL(new Blob([deck.html], {type:"text/html;charset=utf-8"}));
+      frame.src = url;
       document.body.appendChild(frame);
       await ready;
       const doc = frame.contentDocument;
@@ -304,6 +325,7 @@ try {
       check(image.naturalWidth > 0 && doc.querySelector(".sheet"), key + " exported slide");
       counts.push(deck.slideCount);
       frame.remove();
+      URL.revokeObjectURL(url);
     }
     plugin.renderer.updateSettings({ ...plugin.settings, defaultTheme:"bloom" });
     const override = urls[4];
@@ -314,7 +336,7 @@ try {
     check(!Array.from(document.querySelectorAll("style")).some(s => s.textContent === visual),
       "Host styles survived unload");
     return { counts, hostFonts: ready.length, analyzed: window.analyzed, startupScenes, conversions, nativeScenes };
-  }, { manifest, css, scenes, names, urls });
+  }, { manifest, scenes, names });
   assert.ok(result.analyzed > 0, "No successful analysis in the shipped worker");
   assert.deepEqual(network, []);
   assert.deepEqual(errors, []);

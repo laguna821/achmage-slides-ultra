@@ -16,3 +16,14 @@ export function layoutStyles(node: HTMLElement, props: Record<string, string>) {
   if (typeof node.setCssProps === "function") node.setCssProps(props);
   else for (const [key, value] of Object.entries(props)) node.style.setProperty(key, value);
 }
+
+/** Some Chromium versions load even detached image nodes on import.
+ * Measurement never needs to retry a failed network resource. */
+export function measurementDocument(frame: HTMLIFrameElement) {
+  const doc = frame.contentDocument!;
+  const policy = makeElement(doc, "meta");
+  policy.httpEquiv = "Content-Security-Policy";
+  policy.content = "img-src data: blob:";
+  doc.head.appendChild(policy);
+  return doc;
+}
