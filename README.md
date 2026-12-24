@@ -1,24 +1,34 @@
 # Achmage Slides Ultra 1920
 
-**[6.0.0 · 웹 공유 및 편집 안내 / Web publishing and editing](docs/release/6.0.0.md)**
+**[7.0.0 · Studio 사용법 / Studio guide](docs/release/7.0.0.md)**
 
-**발표·저장 → 웹 공유**에서 **GitHub 연결** 마법사를 엽니다. 전용 저장소 하나만 선택하거나 하루짜리 설치 토큰으로 자동 생성할 수 있습니다. 설치 후 해당 저장소의 Contents 쓰기 전용 토큰을 따로 등록합니다. 링크를 가진 누구나 발표를 볼 수 있습니다. 웹 편집과 볼트 원고는 독립적입니다. 다시 공유하면 같은 주소의 웹 편집본이 교체됩니다.
+미리보기 하단 **편집**에서 현재 장표를 열거나 **Studio · New presentation**으로 시작하세요. 장표의 우클릭 또는 **···** 메뉴에서 삽입, 표현 바꾸기, 장표 디자인을 선택합니다. 저장하면 연결된 편집본이 미리보기에 반영되고 Markdown 원고는 그대로 남습니다.
 
-**Playback → Web sharing** connects your own public GitHub Pages site. Browser edits stay on the web. Sharing again replaces the published deck at the same address. See the release notes for permissions, device registration and privacy.
+Open **Studio 7** in the preview or run **Studio · New presentation**. Right-click a slide or tap **···** to insert a component, change its representation or redesign the slide. Save your private project as `.asu`. Export a presentation for others to view.
+
+**데스크톱·웹 정식 지원 · 모바일 앱 베타** — iPhone에서 사용자 확인을 받았습니다. Android 실기기 검증은 남아 있습니다. 기기 간 이동 전에는 .asu 사본을 보관하세요. MP4 저장은 데스크톱 전용입니다.
+
+**Desktop and web supported · Mobile app in beta.** Keep a private .asu copy when switching devices. Android hardware testing is pending. MP4 export requires a desktop encoder.
+
+**[웹 공유 및 편집 안내 / Web publishing and editing](docs/release/7.0.0.md#이미-공유한-발표-편집하기)**
+
+**발표·저장 → 웹 공유**에서 **GitHub 연결** 마법사를 엽니다. 전용 저장소 하나만 선택하거나 하루짜리 설치 토큰으로 자동 생성할 수 있습니다. 설치 후 해당 저장소의 Contents 쓰기 전용 토큰을 따로 등록합니다. 링크를 가진 누구나 발표를 볼 수 있습니다. 웹 편집과 볼트 원고는 독립적입니다. **공유한 슬라이드 → 웹 편집기 7.0 업데이트**로 기존 사이트를 한 번 업데이트하면, 기존 발표의 **슬라이드 편집 → Studio 7 전체 편집**으로 들어갑니다. 주소와 QR 코드는 유지됩니다. 다시 공유할 때는 자동 렌더링본과 저장한 편집본을 선택합니다. 웹 수정본이 있으면 유지하거나 별도 보관 후 교체할 수 있습니다.
+
+**Playback → Web sharing** connects your own public GitHub Pages site. Update the site editor once to enable Studio on existing links and QR codes. When sharing again, choose the automatic layout or saved edits. Keep web changes or back up the current web version before replacing it. See [setup and permissions](docs/release/6.0.0.md).
 
 **D** 또는 하단 버튼으로 라이트·다크를 바꿉니다. **자동**으로 원래 밝기를 복원합니다. PC에서는 글자를 한 번 클릭해 바로 입력하고 글자 크기를 바꿉니다. 문단은 **F2**, 터치 화면은 **Aa**에서 문구를 선택합니다. 상자는 자유롭게 끌고, 변을 당겨 한 축만 조절하거나 모서리를 당겨 비율을 유지합니다.
 
 Press **D** or tap the bottom switch to change brightness. Select **Auto** to restore the theme. Click text to type and set its size. Use **F2** for a paragraph or **Aa** to choose text on touchscreens. Drag freely, resize one axis from an edge, or keep proportions from a corner.
 
-## Stable release
+## Release and compatibility
 
-**6.0.0 · Achmage Slides Ultra 1920** · [Install or update](#install-or-update) · [Release notes · 한국어 안내](docs/release/6.0.0.md) · [Earlier releases](docs/release) · [Research](docs/research/REGISTER.md)
+**7.0.0 · Achmage Slides Ultra 1920** · [Install or update](#install-or-update) · [Release notes · 한국어 안내](docs/release/7.0.0.md) · [Earlier releases](docs/release) · [Research](docs/research/REGISTER.md)
 
 > **MP4** now records slide transitions and staggered card entrances. MP4에 장면 전환과 카드 등장 효과가 담깁니다. [Verification / 검증 기록](docs/execution/E-069.md)
 
-6.0.0 keeps each install file under 5,000,000 bytes. Replace `main.js`, `styles.css` and `manifest.json` together. The stylesheet contains verified offline fonts, backgrounds and part of the Korean lexicon.
+The 7.0 editor fits in a main.js file under 10 MB. If your sync service limits individual files to 5 MB, install the plugin separately on each device. Replace `main.js`, `styles.css` and `manifest.json` together. The stylesheet contains verified offline fonts, backgrounds and part of the Korean lexicon.
 
-6.0.0은 설치 파일마다 5,000,000바이트 미만입니다. 글꼴과 배경, 한국어 사전 일부를 설치용 스타일시트에 포함하므로 세 파일을 함께 교체하세요.
+7.0의 main.js는 5MB를 넘습니다. 파일 하나당 5MB 제한이 있으면 각 기기에 직접 설치하세요. 글꼴과 배경, 한국어 사전 일부를 설치용 스타일시트에 포함하므로 세 파일을 함께 교체하세요.
 
 Update from Community plugins in Obsidian desktop 1.13.4 or newer. Publishing is optional. Review [permissions and public visibility](docs/release/6.0.0.md) before sharing.
 
@@ -136,7 +146,7 @@ During playback, a quote's rule grows, small tables assemble cell by cell, and l
 
 ## Where your changes go
 
-Display adjustments are saved with the plugin settings in the vault. Matching uses the note path and the affected slide or figure. Changed or unmatched edits can be held for review. Renaming a note, changing the content of an edited page, or repaginating can detach edits. The plugin never writes those adjustments to the Markdown note.
+Studio saves a linked `<note>.studio.asu` beside the note. It can include the Markdown source, hidden elements, original images and data. Keep it private. Switch the preview back to the automatic layout to compare versions. The earlier direct editor saves its display adjustments with the plugin settings in the vault. Matching uses the note path and the affected slide or figure. Changed or unmatched edits can be held for review. Renaming a note, changing the content of an edited page, or repaginating can detach edits. The plugin never writes those adjustments to the Markdown note.
 
 An optional per-vault IndexedDB cache contains rendered content, including text. It stores the most recent render per note, up to 25 notes and an estimated 80 MiB, and skips entries above 40 MiB. Disable the cache or clear it in Playback. Clearing it keeps display edits. Notes with changed sections are parsed again and can reuse unchanged section measurements. Changing typography invalidates measurements.
 
@@ -162,7 +172,7 @@ npm run review:stage
 
 The full suite includes `npm run acceptance:52`. To run that check on its own, run `npm run build` first. It exercises pagination, settings upgrades and the rendered slides at all three densities with synthetic examples. Review the three installation files together and compare their SHA-256 hashes with the clean production build.
 
-Follow the [contribution and release checklist](CONTRIBUTING.md) and run `npm run governance:check -- --base <merge-base>` with the actual comparison commit. The repository owner must author the release PR or approve its current head when it changes `package.json`. After Governance succeeds on the reviewed `main` commit, the annotated `6.0.0` tag must point directly to that commit. The workflow creates a draft. Before publishing, the owner rechecks the tag and `main` head, clean build, downloaded files, hashes, attestations, bilingual notes, quality checks and candidate Community Scorecard.
+Follow the [contribution and release checklist](CONTRIBUTING.md) and run `npm run governance:check -- --base <merge-base>` with the actual comparison commit. The repository owner must author the release PR or approve its current head when it changes `package.json`. After Governance succeeds on the reviewed `main` commit, the annotated `7.0.0` tag must point directly to that commit. The workflow creates a draft. Before publishing, the owner rechecks the tag and `main` head, clean build, downloaded files, hashes, attestations, bilingual notes, quality checks and candidate Community Scorecard.
 
 The deployed files are `main.js`, `manifest.json` and `styles.css`. Preserve `THIRD_PARTY_NOTICES.md` and `licenses/MPL-2.0.txt` with redistributed builds. The repository keeps the 1.x engine as a regression fixture. See [presentation composition](studies/reading), [document composition](studies/section) and [chart selection](src/v3/panels.ts) for the layout and evidence checks.
 

@@ -1,3 +1,4 @@
+import { boundaryMatches } from "../textBoundary";
 import type {Block,Group} from "../v2/source";
 import type {RelationEvidence as Fact} from "../v4/evidence";
 import type {Passage} from "../v4/binding";
@@ -10,7 +11,7 @@ interface IndexEntry {owner:Block; group:number; block:number; rows:Cell[][]; re
 export type SourceIndex=Map<string,IndexEntry[]>;
 const fold=(text:string)=>text.normalize("NFC").toLowerCase().trim().replace(/\s+/gu," ");
 // These are tokens, not sentence forms. No aliases from arbitrary proximity.
-const reference=/(?:\btable\b|(?<![\p{L}\p{N}])표)\s*[\d]+(?:[.-]\d+)*/giu;
+const reference=/(?:\btable\b|표)\s*[\d]+(?:[.-]\d+)*/giu;
 const quantity=/^([+−-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*([%‰°\p{L}²³]+)$/u;
 const boundary=/[\d.,+−-]/u;
 function matrix(b:Block){
@@ -37,7 +38,7 @@ export function indexTables(groups:Group[],source:string):SourceIndex {
     if(!heading)continue;
     if(heading.token!=="heading_open"&&prior?.semantics?.graph?.units.some(u=>u.guard||u.voice))continue;
     const caption=source.slice(heading.start,heading.end).trim().replace(/^#{1,6}\s+/u,"");
-    const refs=[...caption.matchAll(reference)];
+    const refs=[...boundaryMatches(caption, reference, (left, m) => m[0][0] !== "표" || !/[\p{L}\p{N}]$/u.test(left))];
     if(refs.length!==1||refs[0].index!==0||caption.length>180||
        !/^(?:$|[\s:：.)\]–—-])/u.test(caption.slice(refs[0][0].length)))continue;
     const ref=fold(refs[0][0]);
@@ -58,7 +59,7 @@ interface Hit {candidate:ReadingCandidate; group:number; block:number}
 export function crossReference(p:Passage,b:Block,index:SourceIndex,source:string):Hit|undefined{
   if(!index.size||p.voice||p.guard||p.fenced||p.task===false||b.restricted||!b.node||
      b.semantics?.graph?.callout||b.kind!=="flow")return;
-  const refs=[...p.value.matchAll(reference)];
+  const refs=[...boundaryMatches(p.value, reference, (left, m) => m[0][0] !== "표" || !/[\p{L}\p{N}]$/u.test(left))];
   if(refs.length!==1||!wholeMention(p,refs[0].index,refs[0].index+refs[0][0].length,"reference"))return;
   const targets=index.get(fold(refs[0][0]));
   if(targets?.length!==1)return;

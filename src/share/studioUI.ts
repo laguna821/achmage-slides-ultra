@@ -1,5 +1,7 @@
+import { makeElement } from "../v2/dom";
+
 export function element<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = "") {
-  const node = document.createElement(tag);
+  const node = makeElement(document,tag);
   if (className) node.className = className;
   if (text) node.textContent = text;
   return node;
@@ -7,7 +9,7 @@ export function element<K extends keyof HTMLElementTagNameMap>(tag: K, className
 
 export function brand() {
   const mark = element("div", "brand", "Achmage Slides Ultra");
-  mark.append(element("small", "", "STUDIO"));
+  mark.append(element("small", "", "STUDIO 7"));
   return mark;
 }
 

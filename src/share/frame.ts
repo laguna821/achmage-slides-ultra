@@ -8,6 +8,8 @@ import { installInteractions } from "../v2/interaction";
 import { installAtlas } from "../v3/explorer";
 import { installRoutes } from "../v3/routes";
 import type { Files } from "./github";
+import { captureScene, type Project } from "../studio7/scene";
+import { dataUrl,validateDeck } from "../studio7/project";
 
 // The credentials and the rendered slide elements never share a JS realm.
 // The only data accepted from the sandbox are bounded edits to known sheets.
@@ -116,7 +118,22 @@ export function startFrame() {
   buttons[1].onclick=()=>show(page+1);
   window.addEventListener("resize",fit);
   window.addEventListener("message",e=>{
-    const m=e.data as {flush?:string}|null;
+    const m=e.data as {flush?:string;capture?:string;css?:string;title?:string;media?:Record<string,string>}|null;
+    if(e.source===parent&&m?.capture&&typeof m.css==="string"&&m.media){
+      const {capture,css,media,title}=m;
+      stop();
+      const images=Array.from(stage.querySelectorAll("img"),img=>({img,src:img.getAttribute("src")}));
+      const original=getComputedStyle(sheets.find(s=>s.dataset.backdrop)??sheets[0]).getPropertyValue("--plate").trim();
+      const background=original.replace(/https?:[^"')\s]+/g,value=>media[value]??value);
+      for(const {img,src} of images)if(src&&media[src])img.src=media[src];
+      void captureScene({doc:document,published:true,state:{css,background,pages,reduce:reduced}},"",title??"발표").then(({project})=>{
+        if(project.deck.slides.some((s,i)=>!s.items.length&&sheets[i].querySelector(".area")?.textContent?.trim()))throw Error();
+        validateDeck(project.deck,project.assets);
+        parent.postMessage({ultra:"captured",id:capture,project},"*");
+      }).catch(()=>parent.postMessage({ultra:"captured",id:capture},"*")).finally(()=>{
+        for(const {img,src} of images)if(src)img.setAttribute("src",src);
+      });
+    }
     if(e.source===parent&&typeof m?.flush==="string")parent.postMessage({ultra:"flushed",id:m.flush,ok:flush()},"*");
   });
   for(const type of ["pointerdown","keydown","input"]) document.addEventListener(type,e=>{
@@ -162,7 +179,7 @@ export function mountEditor(container:HTMLElement, html:string, initial:number, 
   if (href.origin!==root.origin || !href.href.startsWith(root.href+"assets/player/v6-") ||
       !/\/v6-[a-f0-9]{64}\.css$/.test(href.pathname) || !/^sha256-[a-zA-Z0-9+/]+=*$/.test(stylesheet?.integrity||""))
     throw Error("발표 스타일이 올바르지 않습니다.");
-  const frame=host.createElement("iframe");
+  const frame=makeElement(host,"iframe");
   frame.setAttribute("sandbox","allow-scripts");
   frame.referrerPolicy="no-referrer";
   frame.title="슬라이드 편집";
@@ -170,11 +187,13 @@ export function mountEditor(container:HTMLElement, html:string, initial:number, 
   let page=Math.min(pages.length,Math.max(1,Math.trunc(initial)||1));
   const rejected=new Set<string>();
   const wait=new Map<string,(ok:boolean)=>void>();
+  const captures=new Map<string,(p?:Project)=>void>();
   const snapshot=()=>structuredClone(edits);
   function receive(e:MessageEvent) {
     if(!frame.contentWindow || e.source!==frame.contentWindow || e.origin!=="null")return;
     const m=e.data as {ultra?:string;page?:number;id?:string;ok?:boolean;pending?:boolean;__achmage?:string;key?:string;items?:unknown}|null;
     if(!m)return;
+    if(m.ultra==="captured"&&m.id)captures.get(m.id)?.((e.data as {project?:Project}).project);
     if(m.__achmage!=="adjust") {
       if(m.ultra==="page" && m.page && Number.isInteger(m.page) && m.page<=pages.length && m.page>0)page=m.page;
       if(m.ultra==="active")onActivity?.();
@@ -211,6 +230,34 @@ export function mountEditor(container:HTMLElement, html:string, initial:number, 
   container.replaceChildren(frame);
   return {
     page:()=>page,snapshot,
+    async capture(){
+      // Same-origin, content-addressed presentation assets only. Never send authorization.
+      const response=await win.fetch(href.href,{integrity:stylesheet!.integrity,credentials:"omit",redirect:"error"});
+      if(!response.ok)throw Error("발표 스타일을 읽을 수 없습니다.");
+      const css=await response.text();
+      const media:Record<string,string>={};
+      const addresses=new Set((css+"\n"+plate+"\n"+stage.outerHTML).match(/https?:\/\/[^"'\s()<>]+\/assets\/player\/v6-[a-f0-9]{64}\.(?:png|jpeg|webp|gif)/g));
+      for(const url of addresses){
+        if(!url.startsWith(root.href+"assets/player/"))continue;
+        const match=/\/v6-([a-f0-9]{64})\.(png|jpeg|webp|gif)$/.exec(url)!;
+        const digest=btoa(String.fromCharCode(...match[1].match(/../g)!.map(v=>parseInt(v,16))));
+        const result=await win.fetch(url,{credentials:"omit",redirect:"error",integrity:"sha256-"+digest});
+        if(!result.ok)throw Error("공개 이미지 파일을 읽을 수 없습니다.");
+        media[url]=dataUrl({mime:"image/"+match[2],data:new Uint8Array(await result.arrayBuffer())});
+      }
+      return new Promise<Project>((resolve,reject)=>{
+        const id=freshId();
+        const timer=win.setTimeout(()=>captures.get(id)?.(),45000);
+        captures.set(id,project=>{
+          win.clearTimeout(timer);captures.delete(id);
+          try{
+            if(!project||project.deck.slides.length!==pages.length)throw Error();
+            validateDeck(project.deck,project.assets);resolve(project);
+          }catch{reject(Error("기존 장표 전체를 불러오지 못했습니다. 기존 편집본은 유지됩니다."))}
+        });
+        frame.contentWindow?.postMessage({capture:id,css,title:doc.title,media},"*");
+      });
+    },
     flush:()=>new Promise<void>((resolve,reject)=>{
       const id=freshId();
       const timer=win.setTimeout(()=>wait.get(id)?.(false),4000);
@@ -220,6 +267,7 @@ export function mountEditor(container:HTMLElement, html:string, initial:number, 
     destroy(){
       win.removeEventListener("message",receive);
       for(const finish of wait.values())finish(false);
+      for(const finish of captures.values())finish();
       frame.remove();
     },
   };

@@ -1,3 +1,4 @@
+import { boundaryMatches } from "../textBoundary";
 import { readingPlan, type ReadingPlan } from "../v4/reading";
 import { expressions, type Expression } from "../v4/representation";
 import { plain, type Block, type Group } from "../v2/source";
@@ -454,7 +455,7 @@ export function echoed(
     return false;
   const quoted = axis.unit.replace(/[.*+?^$(){}|[\]\\]/g, "\\$&");
   const rx = new RegExp(
-    "(?<![\\d.,+\\-])([+\\-]?(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d+)?)\\s*" +
+    "([+\\-]?(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d+)?)\\s*" +
       quoted +
       "(?=$|[^a-zA-Z0-9%/가-힣]|이고|이다|이며|였|인|이었|을|를|과|와|만)",
     "gu",
@@ -466,7 +467,7 @@ export function echoed(
       !/(?:관측|측정|실적|현재|actual|observed)/i.test(s)
     )
       return false;
-    const found = Array.from(s.matchAll(rx), (m) =>
+    const found = Array.from(boundaryMatches(s, rx, left => !/[\d.,+-]$/.test(left)), (m) =>
       Number(m[1].replaceAll(",", "")),
     );
     return found[0] === axis.values[0] && found[1] === axis.values[1];

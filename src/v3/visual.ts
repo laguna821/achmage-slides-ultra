@@ -1,5 +1,5 @@
 import { comparisonBarWidth, facetSafe, type PairPlan, type TrendFocus } from "./selection";
-import { escape } from "../v2/source";
+import { escape } from "../v2/htmlEscape";
 import { axisTicks, markLabel, represented, seriesMeasures, timeAxis } from "./domain";
 import {
   chartNames,
@@ -190,6 +190,8 @@ export function paintChart(
   facets = false,
   focus?: TrendFocus,
   pair?: PairPlan,
+  rowColor?:(index:number)=>string|undefined,
+  style?:import("../studio7/advanced").GraphStyle,
 ) {
   const { head, rows, cols: c, numbers: num, unit, metrics, observations } = p;
   if (observations && !seriesMeasures(p, k, edit.kind === k, boardPrimary)) return "";
@@ -218,10 +220,22 @@ export function paintChart(
   const raw = (i: number) =>
     v < 0
       ? ""
-      : rows[i][v] + (unit[v] && !rows[i][v].endsWith(unit[v]) ? unit[v] : "");
+      : format(val(i),rows[i][v] + (unit[v] && !rows[i][v].endsWith(unit[v]) ? unit[v] : ""),unit[v]);
   const hi = values.reduce((m, y) => Math.max(m, y), 0),
     total = sum(values),
     norm = range(values, true);
+  const format=(x:number,original:string,suffix="")=>{
+    if(!style||!Number.isFinite(x)||style.precision==null&&!style.comma&&!style.unit)return original;
+    const places=style.precision;
+    return x.toLocaleString("en-US",{useGrouping:!!style.comma,minimumFractionDigits:places??0,maximumFractionDigits:places??12})+(style.unit||suffix);
+  };
+  const horizontal=["bar","dumbbell","lollipop","bullet","barRace"].includes(k);
+  const linePlot=k==="line"||k==="slope";
+  const styledRange=style&&(horizontal||linePlot)&&(style.lo!=null||style.hi!=null||style.step!=null);
+  const gridLine=(x:number,y:number,x2:number,y2:number)=>style?.grid==="none"?"":seg(x,y,x2,y2,style?.gridColor??line,style?.gridWidth??1.5).replace("<path ",style?.grid==="dashed"?'<path stroke-dasharray="8 5" ':style?.grid==="dotted"?'<path stroke-dasharray="1 5" ':"<path ");
+  const angled=(s:string,x:number,y:number)=>style?.angle?s.replace("<text ",'<text transform="rotate('+style.angle+' '+x+' '+y+')" '):s;
+  const tickCount=(min:number,max:number)=>style?.step?Math.min(40,Math.floor((max-min)/style.step+1e-7)):4;
+  const axisTick=(min:number,max:number,j:number)=>min+(style?.step??(max-min)/4)*j;
   let out = "",
     counter = 0;
   const paint = (i: number) =>
@@ -245,8 +259,12 @@ export function paintChart(
         .filter(Boolean)
         .join(" · ");
     const seq = counter++;
+    const custom = ids.length===1?rowColor?.(i):undefined;
+    const tint = custom&&/^#[0-9a-f]{6}$/i.test(custom)
+      ? ' style="'+["accent","series-1","series-2","series-3","series-4","series-muted"].map(k=>"--"+k+":"+custom).join(";")+'"'
+      : "";
     return (
-      '<g data-vm="' +
+      '<g'+tint+(style&&edit.focus!=null&&!ids.includes(edit.focus)?' opacity=".3"':'')+' data-vm="' +
       seq +
       '" data-vr="' +
       ids.map((j) => id + "-" + j).join(" ") +
@@ -272,12 +290,20 @@ export function paintChart(
     );
   }
   function legend(i: number, j: number, x = 458, y = 72, step = 48) {
+    if(style?.legend==="none")return "";
+    if(style?.legendOrder)j=n-1-j;
     const cy = y + step * j;
+    const label=style?.names?.[i]||name(i);
+    if(style?.legend==="top"||style?.legend==="bottom"){
+      const cols=Math.min(n,4),cell=770/cols,tx=22+j%cols*cell,ty=(style.legend==="top"?-32-34*Math.floor((n-1)/cols):462)+34*Math.floor(j/cols);
+      return mark(i,dot(tx,ty-6,7,paint(i))+txt(tx+12,ty,short(label,9)+(style.label==="none"?"":" "+raw(i)),"start",style.legendSize??17),tx,ty,"list");
+    }
+    if(style?.legend==="left"&&k!=="segmented")x=30;
     return mark(
       i,
       dot(x, cy - 6, 7, paint(i)) +
-        txt(x + 19, cy, short(name(i), 9), "start") +
-        txt(768, cy, short(raw(i), 9), "end", 21, key),
+        txt(x + 19, cy, short(label, 9), "start",style?.legendSize??21) +
+        (style?.label==="none"?"":txt(style?.legend==="left"&&k!=="segmented"?351:768, cy, short(raw(i), 9), "end", style?.labelSize??21, key)),
       x,
       cy,
       "list",
@@ -430,7 +456,7 @@ export function paintChart(
         ) {
           x = 50 + (j % 10) * 36;
           y = 365 - Math.floor(j / 10) * 36;
-          s += rect(x - 15, y - 15, 30, 30, paint(i), 6);
+          const side=36-(style?.gap??6);s += rect(x-side/2,y-side/2,side,side,paint(i),style?.radius??6);
         }
       } else if (k === "segmented") {
         x = 40 + 720 * begin;
@@ -451,7 +477,7 @@ export function paintChart(
         const r = ring ? 174 - (i * 145) / n : 178,
           t = ring ? 0 : begin * tau,
           u = t + f * tau,
-          inside = ring ? r - 112 / n : k === "pie" ? 0 : 116;
+          inside = ring ? r - 112 / n : k === "pie" ? 0 : style?.ring!=null?r*(1-style.ring/100):116;
         if (ring) s += path(arc(x, y, r, 0, tau, inside), line);
         if (f > 0) s += path(arc(x, y, r, t, u, inside), paint(i), paper, 2);
         x += (Math.sin((t + u) / 2) * (r + inside)) / 2;
@@ -480,7 +506,7 @@ export function paintChart(
           Math.min(56, (k === "segmented" ? 214 : 339) / n),
         );
     }
-    if (k === "donut") out += txt(215, 226, fmt(total) + unit[v], "middle", 38);
+    if (k === "donut") out += txt(215, 226, style?.center||format(total,fmt(total)+unit[v],unit[v]), "middle", style?.labelSize??38);
   } else if (
     ["bar", "lollipop", "bullet", "dumbbell", "funnel", "barRace"].includes(k)
   ) {
@@ -493,7 +519,13 @@ export function paintChart(
             ([x], [y]) => dateKey(x) - dateKey(y) || +x - +y || 0,
           );
     const peer = k === "bullet" ? c.target : k === "dumbbell" ? c.before : undefined,
-      domain = range([...values, ...(peer != null ? num[peer] : [])], true);
+      xs=[0,...values,...(peer!=null?num[peer]:[])],
+      min=styledRange?style?.lo??Math.min(...xs):Math.min(...xs),max=styledRange?style?.hi??Math.max(...xs):Math.max(...xs),
+      domain=range([min,max]);
+    if(horizontal&&style&&(styledRange||style.grid&&style.grid!=="none"))for(let i=0;i<=tickCount(min,max);i++){
+      const x=axisTick(min,max,i),tx=190+470*domain(x);
+      out+=gridLine(tx,50,tx,398)+angled(txt(tx,424,fmt(+x.toFixed(6)),"middle",style.axisSize??15),tx,424);
+    }
     for (const [fi, [frame, ids]] of frames.entries()) {
       if (k === "barRace") ids.sort((u, w) => val(w) - val(u) || u - w);
       const h = 340 / ids.length;
@@ -508,7 +540,7 @@ export function paintChart(
             " · " +
             raw(i);
         const b = 190 + 470 * domain(0),
-          th = Math.min(36, h * 0.61),
+          th = Math.min(h*.94,style?.weight??(style?.gap!=null?h*(1-style.gap/100):Math.min(36,h*.61))),
           x2 = peer == null ? b : 190 + 470 * domain(num[peer][i]);
         if (peer != null)
           title +=
@@ -537,7 +569,7 @@ export function paintChart(
             seg(b, y, 660, y, line, 2) +
             seg(x2, y, x, y, key, 5) +
             (peer == null ? "" : dot(x2, y, 10, key)) +
-            dot(x, y, 11, a);
+            dot(x, y, style?.dots??11, a);
         } else if (k === "bullet") {
           const fill = edit.focus == null
             ? "color-mix(in srgb,var(--accent) 75%,var(--ink))"
@@ -562,7 +594,7 @@ export function paintChart(
             Math.max(1, Math.abs(x - b)),
             th,
             frame ? color(distinct(all.map(item)).indexOf(item(i))) : paint(i),
-            5,
+            style?.radius??5,
           );
         }
         if (observations) {
@@ -584,7 +616,10 @@ export function paintChart(
             Math.min(22, h * 0.62),
           );
         }
-        s += txt(779, y + 7, short(raw(i), 9), "end", Math.min(22, h * 0.62));
+        if(style?.label!=="none"){
+          const inside=style?.label==="inside";
+          s+=txt(inside?(x+b)/2:779,y+7,short(raw(i),style?18:9),inside?"middle":"end",style?.labelSize??Math.min(22,h*.62),inside?paper:ink);
+        }
         part += mark(
           i,
           s,
@@ -697,6 +732,7 @@ export function paintChart(
           : k === "skyline"
             ? [0, ...num[c.total!]]
             : values;
+    if(styledRange)domain.push(style?.lo??Math.min(...domain),style?.hi??Math.max(...domain));
     const yScale = scale(domain);
     // A shared mark asserts equality. Distinct measurements need two
     // non-overlapping 8px footprints at their actual rendered positions.
@@ -780,38 +816,40 @@ export function paintChart(
     if (!small) {
       if (k === "stream") grid();
       else
-        for (let i = 0; i <= 4; i++) {
-          const value = yMin + ((yMax - yMin) * i) / 4;
+        for (let i=0;i<=(styledRange?tickCount(yMin,yMax):4);i++){
+          const value=styledRange?axisTick(yMin,yMax,i):yMin+((yMax-yMin)*i)/4;
           if (yMin === yMax && i !== 2) continue;
           const y = stacked
             ? 360 - (300 * i) / 4
             : k === "bump"
               ? 407 - yScale(value)
               : yScale(value);
-          out += seg(pad, y, right, y, line, 1.5);
+          out += gridLine(pad,y,right,y);
           if (k !== "bump" || Number.isInteger(value)) {
-            const label = ticks?.[i] ?? axisValue(value);
-            out += txt(pad - 12, y + 6, label, "end", 16);
+            const label=styledRange?fmt(+value.toFixed(6)):ticks?.[i]??axisValue(value);
+            out += txt(pad - 12, y + 6, label, "end", style?.axisSize??16);
           }
         }
-      if (series.length > 1 && series.length <= 7)
+      if (series.length > 1 && series.length <= 7&&style?.legend!=="none")
         for (const [gi, [title, ids]] of series.entries()) {
           const width = (observations ? right - pad : 666) / series.length,
-            x = pad + width * gi;
+            index=style?.legendOrder?series.length-gi-1:gi,vertical=style?.legend==="left"||style?.legend==="right",
+            x=vertical?(style?.legend==="left"?-170:826):pad+width*index,
+            ly=vertical?60+index*42:style?.legend==="bottom"?466:19;
           out +=
-            seriesMark(explicitKeys ? gi : 0, x, 13, 6, color(gi)) +
+            seriesMark(explicitKeys ? gi : 0, x, ly-6, 6, color(gi)) +
             txt(
               x + 13,
-              19,
-              short(caption(title, ids), Math.floor((width - 24) / 17)),
+              ly,
+              short(style?.names?.[gi]||caption(title, ids), Math.floor((width - 24) / 17)),
               "start",
-              16,
+              style?.legendSize??16,
             );
         }
     }
     for (const [j, time] of times.entries())
       if (j === 0 || j === times.length - 1 || times.length < 7)
-        out += txt(xAt(j), 402, observations ? time : short(time, 10), "middle", 18);
+        out += angled(txt(xAt(j),402,observations ? time : short(time,10),"middle",style?.axisSize??18),xAt(j),402);
     if (k === "candlestick" || k === "skyline") {
       const width = barWidth;
       for (const [j, ids] of per.entries())
@@ -923,8 +961,8 @@ export function paintChart(
               band,
               stacked ? fill : "none",
               stacked ? paper : fill,
-              stacked ? 2 : k === "sparkline" ? 8 : 4,
-            ),
+              style?.weight??(stacked ? 2 : k === "sparkline" ? 8 : 4),
+            ).replace("<path ",style?.dash?'<path stroke-dasharray="9 6" ':"<path "),
             coords[0][0],
             coords[0][1],
             stacked ? "band" : "draw",
@@ -942,12 +980,12 @@ export function paintChart(
             ? sharedPoint(x, y, ties.length, ties.indexOf(i), fill)
             : k === "horizon"
               ? rect(x - 6, base - h, 12, h, "transparent")
-              : seriesMark(explicitKeys ? gi : 0, x, y, small ? 4 : radii[j], fill);
+              : seriesMark(explicitKeys ? gi : 0, x, y, style?.dots??(small ? 4 : radii[j]), fill);
           const marker = mark(
             i,
             point +
-              (!small && !stacked && series.length === 1 && (j === 0 || last)
-                ? txt(x, y - 13, short(rows[i][field], 7), "middle", 19)
+              (!small&&!stacked&&style?.label!=="none"&&(style?.label==="outside"||style?.label==="inside"||series.length===1&&(j===0||last))
+                ? txt(x,y+(style?.label==="inside"?22:-13),short(format(num[field][i],rows[i][field],unit[field]),style?16:7),"middle",style?.labelSize??19)
                 : ""),
             x,
             y,
@@ -1391,7 +1429,7 @@ export function paintChart(
           w = fraction * 744;
         out += mark(
           ids,
-          txt(x + w / 2, 44, short(u, Math.max(2, Math.floor(w / 24)))),
+          style?.noGroup?"":txt(x + w / 2,44,short(u,Math.max(2,Math.floor(w/24)))),
           x + w / 2,
           44,
           "parent",
@@ -1403,14 +1441,14 @@ export function paintChart(
           const h = value ? (334 * val(i)) / value : 0;
           out += mark(
             i,
-            rect(x + 3, y + 3, w - 6, h - 6, color(gi)) +
-              (h > 40 && w > 70
+            rect(x + 3, y + 3, w - 6, h - 6, color(gi),style?.radius??5) +
+              (style?.label!=="none"&&h > 40 && w > 70
                 ? txt(
                     x + w / 2,
                     y + h / 2 + 8,
                     short(name(i), Math.floor(w / 25)),
                     "middle",
-                    22,
+                    style?.labelSize??22,
                     paper,
                   )
                 : ""),
@@ -1772,16 +1810,36 @@ export function paintChart(
   const title = pair ? measure(c.before!)+" · "+measure(v) :
     (facets ? "동일 축 소형 추이" : chartNames[k]) + " · " + measure(v, shared) +
     (observations && companion != null ? " · " + measure(companion) : "");
+  let vx=0,vy=0,vw=800,vh=430;
+  if(style){
+    const listLegend=["waffle","pie","donut","radialBar"].includes(k);
+    if(listLegend&&style.legend&&style.legend!=="auto"&&style.legend!=="right"){
+      const shift=style.legend==="left"?366:185;
+      out=out.replace(/<g([^>]*data-ve="(?:orbit|cells)"[^>]*)>/g,'<g$1 transform="translate('+shift+' 0)">');
+      if(k==="donut")out=out.replace('<text x="215" y="226"','<text x="'+(215+shift)+'" y="226"');
+    }
+    if(style.legend==="top"){vy-=40*Math.ceil(n/4);vh-=vy}
+    if(style.legend==="bottom")vh+=40*(linePlot?2:Math.ceil(n/4)+1);
+    if(linePlot&&["left","right"].includes(style.legend??"")){if(style.legend==="left")vx-=200;vw+=200}
+    if(style.angle){vy-=28;vh+=90}
+    if(style.axisX){out+=txt(400,vy+vh+26,style.axisX,"middle",style.axisSize??18);vh+=38}
+    if(style.axisY){vx-=36;vw+=36;out+='<g transform="translate('+(vx+22)+' 210) rotate(-90)">'+txt(0,0,style.axisY,"middle",style.axisSize??18)+"</g>"}
+    if(!horizontal&&!linePlot&&!listLegend&&k!=="segmented"&&k!=="treemap"){
+      if(style.label==="none")out=out.replace(/<text\b[^>]*>[^<]*<\/text>/g,"");
+      else if(style.labelSize)out=out.replace(/font-size="[\d.]+"/g,'font-size="'+style.labelSize+'"');
+    }
+  }
+  const heading=style?.name||title;
+  const captionStyle=style?' style="width:100%;text-align:'+(style.titleAlign??"center")+';'+(style.titleSize?'font-size:'+style.titleSize/12.8+'cqw;':'')+(style.titleColor?'color:'+style.titleColor:'')+'"':"";
   return (
     '<figure class="chart viz" ' + (pair ? 'data-recipe="before-after-two-up" data-variant="before-after-two-up" ' :
       facets ? 'data-variant="small-multiples" ' : '') + 'data-viz="ztd:' +
     (pair?"bar":k) +
     '" tabindex="0" aria-label="' +
-    escape(title) +
-    '"><figcaption>' +
-    escape(title) +
-    '</figcaption><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 430" role="group" aria-label="' +
-    escape(title) +
+    escape(heading) +
+    '">' + (style?.hideTitle?"":"<figcaption"+captionStyle+">"+escape(heading)+"</figcaption>") +
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="'+[vx,vy,vw,vh].join(" ")+'" role="group" aria-label="' +
+    escape(heading) +
     '">' +
     out +
     "</svg></figure>"

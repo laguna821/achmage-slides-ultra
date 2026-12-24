@@ -94,7 +94,7 @@ export function namedSeries(t: Table | undefined, mark: Pick<Mark, "spec">) {
   if (rows.some((i) => i < 0)) return;
   const number = (v: string) =>
     /^([+-]?\d+(?:\.\d+)?)([^\d\s]*)$/u.exec(
-      key(v).replace(/(?<=\d),(?=\d{3}(?:,|\D|$))/g, ""),
+      key(v).replace(/(\d),(?=\d{3}(?:,|\D|$))/g, "$1"),
     );
   if(!unitsAgree(t,rows,values.map(v=>number(v)?.[2])))return;
   const subject = mark.spec.measure;

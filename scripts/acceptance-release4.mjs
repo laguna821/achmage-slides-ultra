@@ -4,9 +4,10 @@ import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 
+const v7=process.argv[2]==="--v7";
 const v6=process.argv[2]==="--v6";
 const v5=process.argv[2]==="--v5";
-const directory = process.argv[v6||v5?3:2];
+const directory = process.argv[v7||v6||v5?3:2];
 const read = (path) => readFileSync(path, "utf8").replaceAll("\r\n", "\n");
 const sha = (data) => createHash("sha256").update(data).digest("hex");
 const files = ["main.js", "manifest.json", "styles.css"];
@@ -14,8 +15,8 @@ if (directory) assert.deepEqual(readdirSync(directory).sort(), files);
 const meta = JSON.parse(read("manifest.json"));
 const lock = JSON.parse(read("package-lock.json"));
 assert.equal(meta.id, "achmage-slides-ultra");
-assert.match(meta.version, v6 ? /^6\.\d+\.\d+$/ : v5 ? /^5\.\d+\.\d+$/ : /^4\.\d+\.\d+$/);
-assert.equal(meta.isDesktopOnly, true);
+assert.match(meta.version, v7 ? /^7\.\d+\.\d+$/ : v6 ? /^6\.\d+\.\d+$/ : v5 ? /^5\.\d+\.\d+$/ : /^4\.\d+\.\d+$/);
+assert.equal(meta.isDesktopOnly, !v7);
 assert.equal(JSON.parse(read("versions.json"))[meta.version], meta.minAppVersion);
 for (const pkg of [JSON.parse(read("package.json")), lock, lock.packages[""]])
   assert.equal(pkg.version, meta.version);
@@ -38,6 +39,7 @@ for (const file of files) {
   assert.ok(row?.includes(digest) && row.includes(bytes(received.length)), "Release notes disagree for " + file);
   assert.ok(!/(?:[a-z]:[\\/]+Users[\\/]|\/Users\/[^/]+\/|file:\/\/\/|sourceMappingURL=)/i.test(received.toString()), "Local path or source map in " + file);
 }
+if (v7) assert.ok(sizes["main.js"] < 10_000_000, "Exceeded editor size limit");
 const installed = Object.values(sizes).reduce((a, b) => a + b, 0);
 assert.ok(files.every(name => sizes[name] > 0));
 assert.ok(notes.includes(bytes(installed)));

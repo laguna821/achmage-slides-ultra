@@ -2,6 +2,10 @@ import { DeviceError, type DeviceStore, type Session } from "./device";
 import { GitHub, GitHubError, browser, deckUrl } from "./github";
 import type { Repo } from "./github";
 import { mountEditor, buildWebUpdate } from "./frame";
+import { mountStudio } from "../studio7/editor";
+import type { Project } from "../studio7/scene";
+import { publicFont } from "./web";
+import { fullDraft, isDraft7, isPublic7, openPublic7, restoreDraft7, sharedFiles } from "./shared7";
 import { element, brand, button, confirmAction, notice, publicLink } from "./studioUI";
 
 interface Options {
@@ -38,7 +42,9 @@ export async function showEditor(options: Options) {
   const { repo, deck, store, session, current, lock } = options;
   let deadline = Date.now() + idle;
   let timer = 0;
-  let frame: ReturnType<typeof mountEditor> | undefined;
+  type Quick=ReturnType<typeof mountEditor>;
+  type Editor=Pick<Quick,"page"|"flush"|"destroy">&{snapshot:()=>unknown;capture?:Quick["capture"];project?:()=>Project};
+  let frame: Editor | undefined;
   let changes = 0;
   let saved = 0;
   // The current field or preview still lives inside the isolated frame. It
@@ -108,7 +114,7 @@ export async function showEditor(options: Options) {
   if (!active()) return;
   let snapshot = draft.snapshot;
   let tag = draft.tag;
-  let dirty = tag !== null;
+  let dirty = tag !== null && !(isDraft7(snapshot)&&snapshot.checkpoint);
   let writing: Promise<void> | undefined;
   let unsaved = false;
 
@@ -116,7 +122,8 @@ export async function showEditor(options: Options) {
   const bar = element("header", "bar");
   const leave = button("lock", "잠금");
   const publish = button("publish", "변경사항 게시", "primary");
-  bar.append(brand(), publicLink(deckUrl(repo, deck), "공개본 보기"), leave, publish);
+  const full=button("full","Studio 7 전체 편집");
+  bar.append(brand(), publicLink(deckUrl(repo, deck), "공개본 보기"), full, leave, publish);
   const progress = element("div", "progress");
   const draftStatus = element("span");
   draftStatus.id = "studio-draft";
@@ -141,6 +148,8 @@ export async function showEditor(options: Options) {
   function refresh() {
     publish.disabled = (!dirty && !editing) || busy || conflict || !!unresolved;
     container.inert = busy;
+    full.disabled=busy||conflict||!!unresolved;
+    full.hidden=!frame?.capture;
     check.hidden = !pending && !unresolved;
     check.textContent = unresolved ? "GitHub 저장 확인" : "웹 반영 확인";
     check.disabled = busy;
@@ -196,7 +205,76 @@ export async function showEditor(options: Options) {
     writing ??= drain();
   }
 
-  function mount(page: number) {
+  // Fetch author-selected public images through img-src. Do not broaden the
+  // editor's authenticated connect-src policy or send a GitHub token.
+  async function loadImage(url:string){
+    const image=element("img");
+    image.crossOrigin="anonymous";
+    image.referrerPolicy="no-referrer";
+    image.src=url;
+    try{
+      await image.decode();
+      if(!image.naturalWidth||image.naturalWidth*image.naturalHeight>16000000)throw Error();
+      const canvas=element("canvas");
+      canvas.width=image.naturalWidth;canvas.height=image.naturalHeight;
+      canvas.getContext("2d")!.drawImage(image,0,0);
+      const blob=await new Promise<Blob|null>(done=>canvas.toBlob(done,"image/png"));
+      if(!blob||blob.size>16*1024*1024)throw Error();
+      return {mime:"image/png",data:new Uint8Array(await blob.arrayBuffer())};
+    }catch{throw Error("외부 이미지를 읽지 못했습니다. 이미지 파일을 선택해 주세요.")}
+  }
+  function mountFull(project:Project,page:number){
+    const host=element("div");
+    host.id="studio7";
+    const studio=mountStudio(host,{initial:project,page:page-1,font:publicFont,remoteImage:loadImage,shared:{
+      changed:next=>changed(fullDraft(next)),
+      save:async()=>{
+        if(!active()||conflict)throw Error("다시 잠금을 해제하고 초안을 확인해 주세요.");
+        if(saved!==changes)writing??=drain();
+        await writing;
+        if(saved!==changes||unsaved)throw Error("초안을 저장하지 못했습니다. 파일 메뉴에서 사본을 내려받으세요.");
+      }
+    }});
+    frame?.destroy();
+    container.replaceChildren(host);
+    editing=false;
+    frame={
+      project:studio.project,page:()=>studio.page()+1,snapshot:()=>snapshot,
+      flush:async()=>{
+        const shadow=host.shadowRoot;
+        (shadow?.activeElement as HTMLElement|null)?.blur();
+        await Promise.resolve();
+        if(shadow?.querySelector('[role="dialog"],dialog[open],.modal,.player'))throw Error("편집을 마쳐 주세요.");
+      },
+      destroy:()=>{studio.destroy();host.remove()}
+    };
+    refresh();
+  }
+
+  full.onclick=()=>{
+    const quick=frame;
+    if(!active()||busy||!quick?.capture)return;
+    const capture=quick.capture;
+    busy=true;refresh();
+    notice(status,"공개 장표와 이미지를 불러오는 중…","pending");
+    void (async()=>{
+      await quick.flush();
+      if(editing||!active()||frame!==quick)return;
+      const project=await capture();
+      if(!active()||frame!==quick)return;
+      mountFull(project,quick.page());
+      notice(status,"공개본에서 가져왔습니다. 원표가 없는 도표는 그림으로 열립니다. 게시 전 배치를 확인하세요.");
+    })().catch(()=>{
+      if(active())notice(status,"전체 편집을 열지 못했습니다. 진행 중인 편집을 마치고 이미지와 연결 상태를 확인하세요. 공개본은 유지됩니다.","error");
+    }).finally(()=>{busy=false;refresh()});
+  };
+
+  async function mount(page: number) {
+    if(isDraft7(snapshot)||isPublic7(html)){
+      const project=isDraft7(snapshot)?await restoreDraft7(snapshot):await openPublic7(html,deckUrl(repo,deck));
+      if(active())mountFull(project,page);
+      return;
+    }
     frame?.destroy();
     editing = false;
     container.replaceChildren();
@@ -240,6 +318,18 @@ export async function showEditor(options: Options) {
     // queued frame messages and writes that race another tab.
     await writing;
     if (!active()) return;
+    let retained:typeof tag=null;
+    const checkpoint=isDraft7(snapshot)?{...snapshot,checkpoint:true}:undefined;
+    if(!editing&&changes===update.sequence&&checkpoint){
+      try{retained=await store.save(session,deck,next,checkpoint,null)}
+      catch(error){
+        if(failClosed(error))return;
+        // The publication succeeded, but the private media must not be deleted.
+        conflict=true;busy=false;refresh();
+        notice(draftStatus,"게시는 완료되었습니다. 기기의 이전 초안을 유지했습니다. 사본을 내려받고 다시 열어 주세요.","error");
+        void live();return;
+      }
+    }
     if (!editing && changes === update.sequence && tag !== null) {
       try { tag = await store.save(session, deck, revision, undefined, tag); }
       catch (error) {
@@ -253,12 +343,12 @@ export async function showEditor(options: Options) {
       revision = next;
       html = update.html;
       dirty = false;
-      snapshot = undefined;
+      snapshot = checkpoint;
       saved = changes;
-      tag = null;
+      tag = retained;
       unsaved = false;
       if (draftStatus.dataset.level !== "error") notice(draftStatus, "현재 게시본");
-      try { mount(page); }
+      try { await mount(page); }
       catch { lock("GitHub에 저장했습니다. 새 버전을 편집하려면 다시 열어 주세요.", true); return; }
     } else {
       conflict = true;
@@ -292,7 +382,7 @@ export async function showEditor(options: Options) {
         return;
       }
       const sequence = changes;
-      const files = await buildWebUpdate(html, snapshot, deck);
+      const files = frame.project ? await sharedFiles(document,repo,deck,frame.project()) : await buildWebUpdate(html, snapshot, deck);
       const index = "d/" + deck + "/index.html";
       if (!files[index]?.length) throw new Error();
       update = {
@@ -354,7 +444,8 @@ export async function showEditor(options: Options) {
     if (!active() || busy || conflict || unresolved || !frame) return;
     const page = frame.page();
     changed(undefined);
-    mount(page);
+    busy=true;refresh();
+    void mount(page).catch(()=>lock("공개본을 다시 열어 주세요.",true)).finally(()=>{busy=false;refresh()});
   });
   backup.onclick = () => { if (active()) download(deck, [{ revision, snapshot }]); };
   older.onclick = () => {
@@ -365,7 +456,13 @@ export async function showEditor(options: Options) {
       if (!failClosed(error)) notice(status, "이전 초안을 불러오지 못했습니다. 기기의 초안은 유지됩니다.", "error");
     });
   };
-  publish.onclick = () => { void send(); };
+  publish.onclick = () => {
+    if(frame?.project&&!isPublic7(html)){
+      confirmAction("같은 주소에 Studio 7로 게시할까요?",
+        "이전 공개본의 글꼴, 배치, 링크와 일부 효과가 달라질 수 있습니다. 표·차트 데이터와 도식이 공개됩니다. 발표 화면을 먼저 확인하세요. 기존 버전은 공유 관리에서 복원할 수 있습니다.",
+        "같은 주소에 게시",()=>{void send()});
+    }else void send();
+  };
   check.onclick = () => { void observe(); };
   for (const event of ["keydown", "pointerdown", "wheel"]) {
     window.addEventListener(event, touch, { signal: listeners.signal, passive: true });
@@ -380,5 +477,5 @@ export async function showEditor(options: Options) {
       event.preventDefault();
     }
   }, { signal: listeners.signal });
-  mount(options.page);
+  await mount(options.page);
 }

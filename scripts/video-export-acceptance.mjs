@@ -77,6 +77,7 @@ await build({
       builder.onLoad({ filter: /.*/, namespace: "obsidian-video-export-stub" }, () => ({
         loader: "js",
         contents: `
+          export const Platform = { isDesktop: true, isMobile: false };
           export class TFile {}
           export class FileSystemAdapter {}
           export class Modal {

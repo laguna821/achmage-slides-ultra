@@ -1479,7 +1479,7 @@ function attach(doc: Document, create: typeof surface, createNode: typeof makeEl
     input.setAttribute("aria-multiline","true");
     input.addEventListener("compositionstart",()=>{composing=true});
     input.addEventListener("compositionend",()=>{composing=false;sync()});
-    input.oninput=e=>{if (!composing && !(e as InputEvent).isComposing) sync()};
+    input.oninput=e=>{if (!composing && !("isComposing" in e && e.isComposing)) sync()};
     input.ondrop=e=>e.preventDefault();
     input.onpaste=e=>{
       e.preventDefault();

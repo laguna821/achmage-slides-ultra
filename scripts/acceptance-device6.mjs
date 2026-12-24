@@ -220,17 +220,17 @@ export async function runStudioChecks(browser) {
   const errors = [];
   const unknownRequests = [];
   const config = { owner: "Owner", name: "ultraslide", id: 123, branch: "main", root: "https://owner.github.io/ultraslide/" };
-  page.on("pageerror", error => errors.push(error.name));
+  page.on("pageerror", error => {errors.push(error.name);console.error(error.message.slice(0,120),error.stack?.slice(0,240))});
   await context.route("**/*", route => {
     const url = route.request().url();
     if (url === address) return route.fulfill({
-      contentType: "text/html",
+      contentType: "text/html; charset=utf-8",
       body: '<!doctype html><html lang="ko"><head><meta name="viewport" content="width=device-width, initial-scale=1">' +
         '<script id="studio-config" type="application/json">' + JSON.stringify(config) + '</script>' +
         '<script id="studio-code" src="./fixture.js" defer></script></head><body></body></html>',
     });
     if (url === new URL("fixture.js", address).href)
-      return route.fulfill({ contentType: "application/javascript", body: bundle.outputFiles[0].text });
+      return route.fulfill({ contentType: "application/javascript; charset=utf-8", body: bundle.outputFiles[0].text });
     unknownRequests.push(new URL(url).origin);
     return route.abort();
   });
@@ -253,7 +253,10 @@ export async function runStudioChecks(browser) {
   }
   try {
     await page.goto(address);
-    await field("token").waitFor();
+    await field("token").waitFor().catch(async e=>{
+      console.error("Studio state",await page.evaluate(()=>[document.readyState,document.body.innerText.slice(0,120)]),unknownRequests);
+      throw e;
+    });
     check(await page.evaluate(() => document.body.scrollWidth <= innerWidth), "registration fits a 390px phone");
     await field("token").fill(token);
     await field("password").fill(password);

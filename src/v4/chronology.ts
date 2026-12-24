@@ -1,3 +1,4 @@
+import { boundaryMatches } from "../textBoundary";
 import type { Term } from "./binding";
 import { quantities } from "./quantity";
 import type { DiagramSpec } from "../v2/atlas";
@@ -22,7 +23,7 @@ const monthNames = [
 ];
 const monthName = "(?:" + monthNames.join("|") + ")";
 const fullDate = new RegExp(
-  "(?<![\\p{N}\\p{Script=Latin}])(?:" +
+  "(?:" +
     "(\\d{4})[-/](\\d{1,2})[-/](\\d{1,2})|" +
     "(\\d{4})년\\s*(\\d{1,2})월\\s*(\\d{1,2})일|" +
     "(" +
@@ -35,11 +36,12 @@ const fullDate = new RegExp(
     "(" +
     monthName +
     ")\\s+(\\d{4})|" +
-    "(?<=\\bin\\s)(\\d{4})(?=\\s*(?:[.,;]|and\\b|$)))(?![\\p{N}\\p{Script=Latin}])",
+    "(\\d{4})(?=\\s*(?:[.,;]|and\\b|$)))(?![\\p{N}\\p{Script=Latin}])",
   "giu",
 );
 export function dateFields(s: string) {
-  return Array.from(s.matchAll(fullDate), (m) => {
+  return Array.from(boundaryMatches(s, fullDate, (left, m) =>
+    !/[\p{N}\p{Script=Latin}]$/u.test(left) && (!m[17] || /\bin\s$/iu.test(left))), (m) => {
     const name = m[7] ?? m[11] ?? m[15];
     const month = name
       ? monthNames.indexOf(name.toLowerCase()) + 1

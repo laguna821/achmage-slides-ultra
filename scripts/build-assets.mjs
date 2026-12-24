@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
-  brotliCompressSync, brotliDecompressSync, constants, gunzipSync,
+  gzipSync, gunzipSync,
 } from "node:zlib";
 
 const start = "/* ASU visuals:begin */";
@@ -62,9 +62,10 @@ export function presentationStyles() {
   return { css, template: rules.join("\n"), sha256: createHash("sha256").update(block).digest("hex") };
 }
 
-function brotli(bytes) {
-  const packed = brotliCompressSync(bytes, { params: { [constants.BROTLI_PARAM_QUALITY]: 11 } });
-  assert.ok(brotliDecompressSync(packed).equals(bytes), "Model round trip failed");
+function packGzip(bytes) {
+  const packed = gzipSync(bytes, { level: 9 });
+  packed[9] = 255;
+  assert.ok(gunzipSync(packed).equals(bytes), "Model round trip failed");
   return packed.toString("base64");
 }
 
@@ -90,7 +91,7 @@ function dictionary(bytes) {
 }
 
 // wink stores four uint32 fields per record in Base64. Transpose bytes so
-// Brotli sees adjacent values of the same significance. All 7 JSON objects
+// Deflate sees adjacent values of the same significance. All 7 JSON objects
 // and the original lexicon order survive the round trip.
 function englishBytes(source, words) {
   const model = JSON.parse(source);
@@ -147,7 +148,7 @@ function tableLiteral(json) {
   const value = JSON.parse(json);
   assert.ok(value && typeof value === "object");
   const bytes = Buffer.from(JSON.stringify(value));
-  const encoded = dictionary(Buffer.from(brotli(bytes), "base64")).replace("dict91:", "table91:");
+  const encoded = dictionary(Buffer.from(packGzip(bytes), "base64")).replace("dict91:", "table91:");
   return "/* @__PURE__ */ decodeAssetTable(" + JSON.stringify(encoded) + ")";
 }
 
@@ -196,14 +197,14 @@ export function desktopAssets({ sha256, template }) {
         for (const [, id, encoded] of rows) {
           const bytes = gunzipSync(Buffer.from(encoded, "base64"));
           models[id] = id === "ko" ? dictionary(bytes.subarray(koreanPrefixLength)) : id === "en"
-            ? dictionary(Buffer.from(brotli(englishBytes(bytes, words.words)), "base64")) : brotli(bytes);
+            ? dictionary(Buffer.from(packGzip(englishBytes(bytes, words.words)), "base64")) : packGzip(bytes);
         }
         return { contents: "export const languageData = " + JSON.stringify(models) };
       });
       build.onLoad({ filter: /[\\/]v4[\\/]roleData\.ts$/ }, ({ path }) => {
         const role = read(path).match(/^export const ROLE_DATA="([A-Za-z0-9+/=]+)";$/m);
         assert.ok(role, "Missing role weights");
-        const packed = brotli(Buffer.from(role[1], "base64"));
+        const packed = packGzip(Buffer.from(role[1], "base64"));
         return { contents: "export const ROLE_DATA = " + JSON.stringify(packed) };
       });
     },

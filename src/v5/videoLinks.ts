@@ -3,7 +3,7 @@ import type MarkdownIt from "markdown-it";
 type Token = ReturnType<MarkdownIt["parse"]>[number];
 export type Clip = { id:string; start:number; label:string; href:string; poster?:string };
 
-function clip(raw:string,label=""):Clip|undefined {
+export function clip(raw:string,label=""):Clip|undefined {
   if(!/^https?:\/\//i.test(raw))return;
   try{
     const url=new URL(raw);
@@ -47,7 +47,8 @@ export function videoLinks(inline:Token){
       if(item){clips.push(item);if(k.type==="image")images.push(k);}else other=true;
     }else if(k.type==="text"){
       let consumed=0;
-      for(const m of k.content.matchAll(/(?:^|(?<=[\s([<]))https?:\/\/[^\s<>"'`]+/giu)){
+      for(const m of k.content.matchAll(/https?:\/\/[^\s<>"'`]+/giu)){
+        if (m.index && !/[\s([<]/u.test(k.content[m.index - 1])) continue;
         const raw=m[0].replace(/[.,;:!?)\]}。]+$/u,"");
         const item=clip(raw);
         if(!item)continue;

@@ -1,4 +1,4 @@
-import { brotliDecompress, brotliDecompressSync } from "node:zlib";
+import { gunzipSync } from "fflate/browser";
 
 // This prefix comes only from the digest-verified resource block.
 let koreanPrefix: Uint8Array | undefined;
@@ -7,7 +7,7 @@ export function installLexicon(prefix: Uint8Array) {
 }
 
 export function unpackTable(encoded: string): unknown {
-  const data = brotliDecompressSync(unpackDictionary(encoded));
+  const data = gunzipSync(unpackDictionary(encoded));
   return JSON.parse(new TextDecoder().decode(data)) as unknown;
 }
 
@@ -21,20 +21,18 @@ export function expandModel(id: string, bytes: Uint8Array<ArrayBuffer>) {
     model.set(bytes, koreanPrefix.length);
     return Promise.resolve(model);
   }
-  return new Promise<Uint8Array<ArrayBuffer>>((resolve, reject) => {
-    brotliDecompress(bytes, (error, output) => {
-      if (error) reject(error);
-      else {
-        try { resolve(id === "en" ? restoreEnglish(output) : new Uint8Array(output)); }
-        catch (cause) { reject(cause instanceof Error ? cause : new Error("Invalid English data")); }
-      }
-    });
-  });
+  return decompress(bytes).then(data => id === "en" ? restoreEnglish(data) : data);
+}
+
+async function decompress(bytes: Uint8Array<ArrayBuffer>) {
+  if (typeof DecompressionStream === "undefined") return new Uint8Array(gunzipSync(bytes));
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
 // The small role table is decoded once, on the first synchronous rank call.
 export function expandRoles(bytes: Int8Array<ArrayBuffer>) {
-  return new Int8Array(brotliDecompressSync(new Uint8Array(bytes.buffer)));
+  return new Int8Array(gunzipSync(new Uint8Array(bytes.buffer)));
 }
 
 export function unpackDictionary(encoded: string): Uint8Array<ArrayBuffer> {

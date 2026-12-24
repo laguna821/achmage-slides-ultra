@@ -69,6 +69,7 @@ small, summary, #studio-status, #studio-draft { font-size: .85rem; color: var(--
 .progress #studio-draft { margin-right: auto }
 .progress button { padding: .28rem .5rem; font-size: .85rem; min-height: 36px }
 #studio-editor { flex: 1; min-height: 0; display: grid; grid-template: minmax(0,1fr)/minmax(0,1fr) }
+#studio7 { min-width: 0; min-height: 0 }
 #studio-editor iframe { border: 0; width: 100%; height: 100%; display: block }
 #studio-editor[inert] { opacity: .8; pointer-events: none }
 @media(max-width: 780px) {
@@ -87,6 +88,8 @@ small, summary, #studio-status, #studio-draft { font-size: .85rem; color: var(--
 }
 @media(max-width: 500px) {
   .bar .brand { display: none }
+  .bar:has(#studio-full:not([hidden])) { gap: .25rem }
+  #studio-full:not([hidden]) { flex: 1 0 auto; color: var(--gold) }
   .bar a { margin-right: auto }
   .bar { padding-bottom: .36rem; padding-top: max(.36rem,env(safe-area-inset-top)) }
   .progress #studio-status, .progress #studio-draft { font-size: .79rem }

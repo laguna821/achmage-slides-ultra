@@ -184,6 +184,10 @@
 | R-177 | `ultra60-free-transform-and-inline-text` | 6.0 자유 이동과 직접 편집, 재생과 공유 보존 | complete | 2026-12-20 | 2027-01-20 | [open](reports/R-177.md) |
 | R-178 | `ultraslide-github-first-setup-scope` | GitHub 최초 연결의 저장소 범위와 권한 오류 구분 | complete | 2026-12-22 | 2027-01-21 | [open](reports/R-178.md) |
 | R-179 | `ultra600-community-release` | Slides Ultra 6.0 공식 배포와 업그레이드 검증 | complete | 2026-12-22 | 2027-03-22 | [open](reports/R-179.md) |
+| R-180 | `slide-native-authoring-model` | 장표에서 새 내용을 만들고 다시 편집하는 차세대 엔진의 경계 | complete | 2026-12-22 | 2027-01-21 | [open](reports/R-180.md) |
+| R-181 | `authoring-catalog-admission` | 공냥이·Mermaid·차트 검색 결과의 삽입과 변환 가능성 판정 | complete | 2026-12-22 | 2027-01-21 | [open](reports/R-181.md) |
+| R-182 | `portable-authoring-host-boundaries` | 모바일 웹과 Obsidian에서 같은 편집을 복원하는 조건 | complete | 2026-12-24 | 2027-01-21 | [open](reports/R-182.md) |
+| R-183 | `authoring-decision-reuse` | 모양을 다른 장에 다시 쓸 때 유지할 선택과 다시 확인할 의미 | complete | 2026-12-22 | 2027-01-21 | [open](reports/R-183.md) |
 <!-- research-register:end -->
 
 자동 생성 구간은 직접 수정하지 않는다. 보고서 frontmatter를 수정한 뒤 `npm run research:sync`를 실행한다.

@@ -48,6 +48,7 @@ export interface PreviewWindow extends Window {
   achmageGroupIndex?: number;
   achmageFrameIndex?: number;
   achmagePatch?: (patch: Patch) => boolean;
+  achmageShowPage?: (index:number)=>void;
 }
 
 // Track the reader's page, even if an insertion changes all subsequent ordinals.
@@ -1219,6 +1220,9 @@ function installPlayer(
   doc.addEventListener("pointermove", pulse);
   doc.addEventListener("pointerdown", pulse);
   if (live) {
+    (window as PreviewWindow).achmageShowPage = (index) => {
+      if(Number.isInteger(index)&&index>=0&&index<slides.length)go(index,true,true);
+    };
     (window as PreviewWindow).achmagePatch = (patch) => {
       if (
         !patch.pages.length ||

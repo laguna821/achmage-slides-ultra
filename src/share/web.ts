@@ -2,7 +2,8 @@ import { cleanSlides, encoder, freshId, passThrough, playerVersion } from "./doc
 import { deckUrl, type Files, type Repo } from "./github";
 import { makeElement } from "../v2/dom";
 
-const registered = "9599f12fd42fc0bce1cd50b47a0c022e108d7aa64dd0d1bb0ed44f3282d900b4";
+export const registered = "9599f12fd42fc0bce1cd50b47a0c022e108d7aa64dd0d1bb0ed44f3282d900b4";
+export const publicFont="https://achmage-fonts.laguna821-c08.workers.dev/fonts/"+registered+".woff2";
 export const brandPath = "assets/brand/titanium-gold.png";
 
 async function digest(bytes: Uint8Array) {
@@ -37,7 +38,7 @@ export async function webFiles(repo:Repo, id:string, title:string, offline:strin
     const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));
     const {hex}=await digest(bytes);
     if (hex===registered) {
-      addresses.set(data,"https://achmage-fonts.laguna821-c08.workers.dev/fonts/"+hex+".woff2");
+      addresses.set(data,publicFont);
       continue;
     }
     const path="assets/player/v6-"+hex+"."+mime.split("/")[1];
