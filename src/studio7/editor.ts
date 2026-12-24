@@ -259,7 +259,7 @@ export function mountStudio(container:HTMLElement,host:StudioHost={}){
       choices.scrollTop=0;
     }
     const refresh=()=>{from=0;run(list)};
-    field.oninput=ev=>{if(!(ev as InputEvent).isComposing)refresh()};field.addEventListener('compositionend',refresh);group.onchange=refresh;list();field.focus();
+    field.oninput=ev=>{if(!("isComposing" in ev&&ev.isComposing))refresh()};field.addEventListener('compositionend',refresh);group.onchange=refresh;list();field.focus();
   }
   const openDesigns=designLibrary(controls,root,host.designStore??browserStore(win),data=>write(".asudesign",data,"application/json"));
   function personal(){

@@ -55,5 +55,5 @@ export function stepper(plate:HTMLElement,play:()=>()=>void,changed:(phase:numbe
   go(initial<0?total:Math.min(total,initial));
   return {step(delta:number){
     const n=phase+delta;if(n<0||n>total)return false;go(n);return true;
-  },stop(){stop?.();delete plate.dataset.step;for(const b of boxes){b.inert=false;b.style.visibility=""}}};
+  },stop(){stop?.();delete plate.dataset.step;for(const b of boxes){b.inert=false;b.style.removeProperty("visibility")}}};
 }

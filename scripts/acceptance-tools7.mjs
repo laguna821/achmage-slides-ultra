@@ -1,3 +1,4 @@
+import {build} from "esbuild";
 import {chromium} from "playwright-core";
 import {existsSync,writeFileSync,readFileSync} from "node:fs";
 import {pathToFileURL} from "node:url";
@@ -81,7 +82,21 @@ const demoBytes=api.encodeDesign([sample]);api.decodeDesign(demoBytes);assert.eq
 const fixture=(name,e,assets=empty)=>{const d=api.blank();d.slides[0].items=[e];writeFileSync(path(name+".asu"),api.saveProject(d,assets))};
 const inputChart=item("chart","bar");fixture("tools-chart",inputChart);fixture("tools-table",item("table","base-numeric"));
 console.log("PASS · nested groups, snap, timeline, v1/v2/v3, cell spans/values, safe design exchange, protected fields");
-const executablePath=[process.env.CHROME_PATH,"C:/Program Files/Google/Chrome/Application/chrome.exe","C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe","/usr/bin/chromium","/usr/bin/google-chrome","/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"].find(p=>p&&existsSync(p));
+// Probe in a separate file origin context with the production codec and options.
+// A timeout, unexpected message or encoding error on a capable host must fail.
+async function avcSupport(browser){
+ const probe=await browser.newPage({offline:true});
+ try{
+  const test=await build({stdin:{resolveDir:process.cwd(),contents:`import {Quality,canEncodeVideo} from "mediabunny";
+   window.avc=canEncodeVideo("avc",{width:1920,height:1080,quality:new Quality({bitrate:8000000,bitrateMode:"variable"})});`},bundle:true,write:false,platform:"browser"});
+  writeFileSync(path("codec-probe.html"),"<!doctype html><meta charset=utf-8>");
+  await probe.goto(pathToFileURL(path("codec-probe.html")).href);
+  await probe.addScriptTag({content:test.outputFiles[0].text});
+  const supported=await probe.evaluate(()=>window.avc);
+  assert.equal(typeof supported,"boolean");return supported;
+ }finally{await probe.close()}
+}
+const executablePath=[process.env.ACHMAGE_BROWSER,process.env.CHROME_PATH,"C:/Program Files/Google/Chrome/Application/chrome.exe","C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe","/usr/bin/google-chrome","/usr/bin/chromium","/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"].find(p=>p&&existsSync(p));
 const browser=await chromium.launch({executablePath,headless:true,args:["--disable-background-networking","--disable-gpu","--renderer-process-limit=2"]});
 const errors=[],network=[];
 let active;
@@ -150,18 +165,49 @@ try{
   if(!mobile){
    await file("timeline-pc");await p.locator('.stage [data-phase="1"]').waitFor();await click("파일");await click("MP4 저장 · 데스크톱");
    await label("장표당 초").fill("1");await label("클릭 대기 초").fill("0.5");await label("장표당 초").focus();
-   await download(()=>click("영상 만들기"),"click-movie.mp4",60000);
-   const movie=await browser.newPage({offline:true});await movie.setContent("<video muted></video>");
-   await movie.evaluate(data=>{const video=document.querySelector("video");video.src=URL.createObjectURL(new Blob([Uint8Array.from(atob(data),c=>c.charCodeAt(0))],{type:"video/mp4"}))},readFileSync(path("click-movie.mp4")).toString("base64"));
-   await movie.waitForFunction(()=>document.querySelector("video")?.duration>0);
-   const frames=[];
-   for(const t of [1.15,2.7]){
-    const size=await movie.evaluate(async t=>{const v=document.querySelector("video");v.pause();v.currentTime=t;await new Promise(res=>v.onseeked=res);
-     const can=document.createElement("canvas");can.width=192;can.height=108;const ctx=can.getContext("2d");ctx.drawImage(v,0,0,192,108);
-     return [v.videoWidth,v.videoHeight,v.duration,ctx.getImageData(0,30,192,72).data.filter((c,i)=>i%4!==3&&c<225).length]},t);
-    assert.deepEqual(size.slice(0,2),[1920,1080]);assert.ok(size[2]>3&&size[2]<3.2,JSON.stringify(size));frames.push(size[3]);
+   const unsupported=async why=>{
+    let downloaded=false;
+    const unexpected=()=>{downloaded=true};p.on("download",unexpected);
+    await click("영상 만들기");
+    const message=p.locator(".toast").filter({hasNotText:"다운로드"});await message.waitFor();
+    assert.equal(await message.innerText(),"이 기기에서는 H.264 인코더를 사용할 수 없습니다.");
+    assert.ok(await btn("영상 만들기").isEnabled());
+    await click("닫기",p.locator(".panel"));await p.locator(".panel").waitFor({state:"detached"});
+    p.off("download",unexpected);assert.equal(downloaded,false);
+    const filename="unavailable-"+why+".asu";
+    await download(()=>click("저장"),filename);
+    assert.equal((await api.openProject(readFileSync(path(filename)))).deck.slides[0].items[1].cue.when,"click");
+   };
+   const available=await avcSupport(browser);
+   console.log("Studio AVC 1920x1080 support",available,browser.version());
+   if(!available){
+    await unsupported("native");
+    assert.notEqual(process.env.STUDIO7_MOVIE,"1","Explicit movie qualification requires native H.264");
+    console.log("PASS · native AVC unavailable, exact notice, no movie and project save. No decode on this host.");
+   }else{
+    const result=p.waitForEvent("download",{timeout:60000});
+    const failure=p.locator(".toast").filter({hasNotText:"다운로드"});
+    await click("영상 만들기");
+    const completed=await Promise.race([result,failure.waitFor({timeout:60000}).then(async()=>{throw Error(await failure.innerText())})]);
+    await completed.saveAs(path("click-movie.mp4"));
+    const movie=await browser.newPage({offline:true});await movie.setContent("<video muted></video>");
+    await movie.evaluate(data=>{const video=document.querySelector("video");video.src=URL.createObjectURL(new Blob([Uint8Array.from(atob(data),c=>c.charCodeAt(0))],{type:"video/mp4"}))},readFileSync(path("click-movie.mp4")).toString("base64"));
+    await movie.waitForFunction(()=>document.querySelector("video")?.duration>0);
+    const frames=[];
+    for(const t of [1.15,2.7]){
+     const size=await movie.evaluate(async t=>{const v=document.querySelector("video");v.pause();v.currentTime=t;await new Promise(res=>v.onseeked=res);
+      const can=document.createElement("canvas");can.width=192;can.height=108;const ctx=can.getContext("2d");ctx.drawImage(v,0,0,192,108);
+      return [v.videoWidth,v.videoHeight,v.duration,ctx.getImageData(0,30,192,72).data.filter((c,i)=>i%4!==3&&c<225).length]},t);
+     assert.deepEqual(size.slice(0,2),[1920,1080]);assert.ok(size[2]>3&&size[2]<3.2,JSON.stringify(size));frames.push(size[3]);
+    }
+    assert.ok(frames[1]>frames[0]+100,JSON.stringify(frames));console.log("PASS · H.264 click wait, before and after pixels",frames);await movie.close();
    }
-   assert.ok(frames[1]>frames[0]+100,JSON.stringify(frames));console.log("PASS · H.264 click wait, before and after pixels",frames);await movie.close();
+   // Exercise the negative path even on a workstation with a working encoder.
+   await p.addInitScript(()=>Object.defineProperty(window,"VideoEncoder",{value:undefined}));
+   await p.reload();await p.locator(".stage .plate").waitFor();
+   await file("timeline-pc");await p.locator('.stage [data-phase="1"]').waitFor();
+   await click("파일");await click("MP4 저장 · 데스크톱");
+   await unsupported("missing");console.log("PASS · missing VideoEncoder, notice and continued project save");
   }
   await p.close();console.log("PASS ·",suffix,"timeline, player, device library, brush, chart, merge, image, portable file");
  }

@@ -179,7 +179,7 @@ export function mountEditor(container:HTMLElement, html:string, initial:number, 
   if (href.origin!==root.origin || !href.href.startsWith(root.href+"assets/player/v6-") ||
       !/\/v6-[a-f0-9]{64}\.css$/.test(href.pathname) || !/^sha256-[a-zA-Z0-9+/]+=*$/.test(stylesheet?.integrity||""))
     throw Error("발표 스타일이 올바르지 않습니다.");
-  const frame=host.createElement("iframe");
+  const frame=makeElement(host,"iframe");
   frame.setAttribute("sandbox","allow-scripts");
   frame.referrerPolicy="no-referrer";
   frame.title="슬라이드 편집";
