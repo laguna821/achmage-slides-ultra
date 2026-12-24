@@ -1,3 +1,4 @@
+import { splitKeepingLeft } from "../textBoundary";
 import {
   compatible,
   comparableLabels,
@@ -183,8 +184,8 @@ function literal(labels: string[], rule: string): Claim {
 // A common condition is not a fact. Both consequents must independently
 // describe completed, parallel observations of the same unit and verb.
 function witnessed(sentences: string[]): Claim | undefined {
-  const clauses = sentences[0].split(
-    /(?<=[가-힣]고)[,，]?\s+(?=[^,，]{1,32}면\s)/u,
+  const clauses = splitKeepingLeft(sentences[0],
+    /([가-힣]고)[,，]?\s+(?=[^,，]{1,32}면\s)/u,
   );
   const two = clauses.length === 1 && sentences[1]?.includes("면 ");
   if (two) clauses.push(sentences[1]);

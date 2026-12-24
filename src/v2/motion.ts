@@ -1262,5 +1262,5 @@ export function stageMotion(
     if (doc.fonts.status === "loading") void doc.fonts.ready.then(run);
     else run();
   }
-  return { start, stop };
+  return { start, stop, enterDiagram };
 }

@@ -34,8 +34,9 @@ export function convertObsidianSyntax(
 
 function convertWikilinks(markdown: string): string {
   return markdown.replace(
-    /(?<!!)\[\[([^\]|]+?)(?:\|([^\]]+?))?\]\]/g,
-    (_match, page, alias) => {
+    /\[\[([^\]|]+?)(?:\|([^\]]+?))?\]\]/g,
+    (_match: string, page, alias, offset: number) => {
+      if (markdown[offset - 1] === "!") return _match;
       const target = String(page).trim();
       const label = String(alias || page).trim();
       return `[${escapeMarkdownLabel(label)}](obsidian://open?path=${encodeMarkdownUrlComponent(

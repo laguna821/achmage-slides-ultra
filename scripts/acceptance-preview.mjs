@@ -37,6 +37,9 @@ const bundle = await build({
             }
             export class Setting {}
             export class Notice {}
+            export const Platform = {isDesktop:true, isMobile:false};
+            export class FuzzySuggestModal {}
+            export class Modal {}
             export class PluginSettingTab {}
             export class TFile {}
             export class ItemView {
@@ -171,6 +174,7 @@ try {
     };
     const vault = {
       getName: () => "preview",
+      getFileByPath: path => path === state.file.path ? state.file : null,
       getAbstractFileByPath: (path) =>
         path === state.file.path ? state.file : null,
       read: async () => state.disk,

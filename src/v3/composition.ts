@@ -1,3 +1,4 @@
+import { boundaryMatches } from "../textBoundary";
 import type { Block } from "../v2/source";
 import type { Density, SemanticNode } from "./semantic";
 
@@ -276,7 +277,7 @@ export function compareInProse(axis: Axis | undefined, paragraphs: string[]) {
   const observations = new Set(
     paragraphs.flatMap((text) =>
       Array.from(
-        text.matchAll(/(?<![\d,.\-+])(\d+(?:\.\d+)?)\s*[%％](?![pP])/gu),
+        boundaryMatches(text, /(\d+(?:\.\d+)?)\s*[%％](?![pP])/gu, left => !/[\d,.+-]$/.test(left)),
         (m) => Number(m[1]),
       ),
     ),

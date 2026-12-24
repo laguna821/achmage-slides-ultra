@@ -1,5 +1,5 @@
 import type { ChartKind, DataProfile, VisualizationSpec } from "./profile";
-import { dateKey, numeric, summaryRow } from "./profile";
+import { dateKey, numeric, summaryRow, isWholeHeader } from "./profile";
 import { permitsLength } from "../../studies/reading/unit-scale";
 import { represented, seriesDomain } from "./domain";
 import { pairedFocus, trendFocus } from "../../studies/reading/slide-intent";
@@ -26,7 +26,6 @@ export type Decision = {
 const cmp = (a: string,b: string) => a < b ? -1 : a > b ? 1 : 0;
 const shares = new Set<ChartKind>(["pie","donut","waffle","segmented"]);
 const nonAdditive = /비율|점유율|평균|점수|확률|률|효율|퍼센트|percentage|rate\b|score|average|mean\b|ratio|index\b/i;
-const whole = /구성비|점유율|비중|전체\s*(?:중|대비)|(?:market\s+)?share\b|part of (?:the )?(?:total|whole)|composition\b|% of total/i;
 const additive = /매출|인원|금액|수량|건수|비용|대수|판매량|금액|인구|지출|예산|revenue|expenses?|budget|sales|units|volume|count|population/i;
 const trend = /추이|추세|시계열|변화|trend|over time|trajectory/i;
 const simultaneous = /겹쳐|한 축|동시점|교차점|overlay|intersection|same axis/i;
@@ -107,7 +106,7 @@ export function chooseVisuals(p: DataProfile, input: readonly VisualizationSpec[
   const c=p.cols, o=p.observations, v=c.value, metric=v==null?"":p.head[v];
   const values=v==null?[]:p.numbers[v]??[], n=p.rows.length;
   const grouped=o?.series.length??1, periods=o?.times.length??0;
-  const common=whole.test(metric)&&!/(?:합격률|성공률|전환율|증감률|independent|pass rate|growth rate)/i.test(metric);
+  const common=isWholeHeader(metric);
   const percent=common&&values.length===n&&values.every(x=>Number.isFinite(x)&&x>=0)&&
     Math.abs(values.reduce((a,b)=>a+b,0)-100)<.001;
   const canSum=additive.test(metric)&&!nonAdditive.test(metric)&&p.unit[v??-1]!=="%";

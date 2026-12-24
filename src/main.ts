@@ -1,10 +1,11 @@
+import { registerStudio } from "./studio7/obsidian";
 import { attachMediaEvents } from "./v4/media";
 import { mediaSummary } from "./v6/media";
 import { closeLanguage } from "./v4/language";
 import { forgetWords } from "./v4/graph";
 import { registerBundle } from "./v4/liveFonts";
 import { htmlDestination, incompleteMarkdown, matchesNote } from "./v4/exportSource";
-import { requestUrl, FileSystemAdapter, FuzzySuggestModal, Notice, Plugin, TFile, type TAbstractFile, TFolder } from "obsidian";
+import { requestUrl, Platform, FileSystemAdapter, FuzzySuggestModal, Notice, Plugin, TFile, type TAbstractFile, TFolder } from "obsidian";
 import {
   type AchmageSettings,
   DEFAULT_SETTINGS,
@@ -35,6 +36,7 @@ export default class AchmageSlides extends Plugin {
     await this.loadSettings();
     this.renderer = new NoteRenderer(this.settings);
     registerSharing(this);
+    registerStudio(this);
     // v7.0 — 로컬 override 이미지를 미리 data URI로 읽어 렌더러에 주입(있을 때만).
     await this.resolveTier3Overrides();
     this.videoExportService = new VideoExportService({
@@ -68,7 +70,7 @@ export default class AchmageSlides extends Plugin {
       name: `Export current note as ${MP4_FORMAT_NAME}`,
       checkCallback: (checking) => {
         const file = this.app.workspace.getActiveFile();
-        const available = Boolean(file && file.extension === "md");
+        const available = !Platform?.isMobile && Boolean(file && file.extension === "md");
         if (!checking && file && available) this.openVideoExport(file);
         return available;
       },
@@ -258,6 +260,7 @@ export default class AchmageSlides extends Plugin {
     file: TFile | null = this.app.workspace.getActiveFile(),
   ): void {
     if (!file || file.extension !== "md") return;
+    if (Platform?.isMobile) { new Notice("MP4 내보내기는 데스크톱에서 지원합니다."); return; }
     this.videoExportService.open(file);
   }
 
@@ -272,7 +275,7 @@ export default class AchmageSlides extends Plugin {
     const norm = ref.replace(/\\/g, "/").trim();
     const candidates: string[] = [];
     let base = "";
-    if (adapter instanceof FileSystemAdapter) {
+    if (!Platform?.isMobile && FileSystemAdapter && adapter instanceof FileSystemAdapter) {
       try {
         base = adapter.getBasePath().replace(/\\/g, "/").replace(/\/+$/, "");
       } catch {
@@ -322,6 +325,13 @@ export default class AchmageSlides extends Plugin {
       );
     }
     return btoa(binary);
+  }
+
+  async editCurrentNoteInStudio(file:TFile):Promise<void>{
+    await this.activateSlideView();
+    const view=this.app.workspace.getLeavesOfType(SLIDE_VIEW_TYPE)[0]?.view;
+    if(view instanceof SlidePreviewView)await view.prepareStudio(file);
+    else new Notice("슬라이드 미리보기를 열 수 없습니다.");
   }
 
   private async activateSlideView(): Promise<void> {

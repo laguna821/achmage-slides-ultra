@@ -1,3 +1,4 @@
+import { splitKeepingLeft } from "../textBoundary";
 import { carries, directive, frame, shares } from "./frames";
 /** Grammar over literal clauses, never generated paraphrases. Text pairs
  * stay textual even when they include spelled-out numbers. */
@@ -66,8 +67,8 @@ export function narratedSteps(left: string, right: string) {
   const next = right.replace(bridge, "");
   if (/^(?:주|달|해|날|날짜|분기|시기|년|차례)(?=[은는에이가\s])/u.test(next))
     return;
-  const clauses = next.split(
-    /(?<=고)[,，]\s*|(?<=(?:뒤|후|다음|다음에|나서))[,，]?\s+(?=.{1,24}?[을를]\s)/u,
+  const clauses = splitKeepingLeft(next,
+    /(고)[,，]\s*|(뒤|후|다음|다음에|나서)[,，]?\s+(?=.{1,24}?[을를]\s)/u,
   );
   // Retain connectors that change the sense of the preceding verb.
   const labels = [left, ...clauses];
@@ -135,7 +136,7 @@ function completion(s: string) {
   const final = (match[2].charCodeAt(0) - 0xac00) % 28;
   if (final === 0 || final === 8) return [s, match[1], match[3]];
 }
-const reuseObject = /(?<=[가-힣]고)\s+(?=(?:그|이|해당)\s+\S{1,18}[을를]\s)/u;
+const reuseObject = /([가-힣]고)\s+(?=(?:그|이|해당)\s+\S{1,18}[을를]\s)/u;
 const terminator = /^(?:마지막|끝으로|(?:맨\s+)?끝에)/u;
 const handoff = /^(?:이를|이것을|그것을|그\s+\S+[을를]|이\s+\S+[을를])\s+/u;
 export function instructions(sentences: string[]) {
@@ -200,13 +201,13 @@ export function instructions(sentences: string[]) {
       )
         break;
       condition = actions.length;
-      actions.push(split[1], ...split[2].split(/(?<=[가-힣]고)[,，]\s+/u));
+      actions.push(split[1], ...splitKeepingLeft(split[2], /([가-힣]고)[,，]\s+/u));
     } else {
-      const pieces = bare.split(
-        /(?<=[가-힣]고)[,，]\s+|(?<=\s뒤|\s다음|\s후)\s+(?=\S+[이가을를]\s)/u,
+      const pieces = splitKeepingLeft(bare,
+        /([가-힣]고)[,，]\s+|(\s뒤|\s다음|\s후)\s+(?=\S+[이가을를]\s)/u,
       );
       actions.push(
-        ...pieces.flatMap((piece) => piece.split(reuseObject)).filter(Boolean),
+        ...pieces.flatMap((piece) => splitKeepingLeft(piece, reuseObject)).filter(Boolean),
       );
     }
     used++;

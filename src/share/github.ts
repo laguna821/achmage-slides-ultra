@@ -369,6 +369,19 @@ export class GitHub {
     return { ...at, markerText };
   }
 
+  /** Resolve only an existing, registered owner site. This performs no writes. */
+  async existingSite(name: string): Promise<Repo> {
+    const owner=await this.user();
+    const meta=await this.api<Metadata>(repository(owner,name));
+    validateRepo(meta,owner,name);
+    const partial={owner,name:meta.name,id:meta.id,branch:meta.default_branch,root:""};
+    const at=await this.snapshot(partial);
+    const sha=file(at,marker);check(sha);
+    const text=await this.blob(partial,sha);
+    const repo={...partial,root:rootUrl(parse<Repo>(text,"unsafe").root)};
+    registered(repo,text);return repo;
+  }
+
   async verify(repo: Repo): Promise<void> {
     await this.current(repo);
   }
@@ -564,6 +577,16 @@ export class GitHub {
         at = latest;
       }
     }
+  }
+
+  // Updating the shared editor never grants write access to a deck or its assets.
+  async upgradeStudio(repo: Repo, files: Files) {
+    check(Object.keys(files).length === studio.length && studio.every(path => Object.hasOwn(files, path) && files[path].length));
+    const at = await this.current(repo);
+    const edits = await this.prepare(at, files);
+    if (!edits.length) return { changed: false, commit: at.head };
+    const commit = await this.commit(repo, at, edits, "Update shared Slides Studio to 7");
+    return { changed: true, commit };
   }
 
   async publish(repo: Repo, id: string, base: string | null, files: Files): Promise<Publication> {

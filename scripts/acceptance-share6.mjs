@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { exerciseShared } from "./acceptance-shared7.mjs";
 import {readFileSync,existsSync,writeFileSync,mkdirSync} from "node:fs";
 import {build} from "esbuild";
 import {chromium} from "playwright-core";
@@ -13,7 +14,11 @@ const local="https://plugin.example.org/";
 const runtime=(await build({
   stdin:{contents:[
     'import {player} from "./src/v2/player";',
-    'import {siteFiles} from "./src/share/site";',
+    'import {siteFiles,studioFiles} from "./src/share/site";',
+    'import * as shared7 from "./src/share/shared7";',
+    'import * as project7 from "./src/studio7/project";',
+    'import * as model7 from "./src/studio7/model";',
+    'Object.assign(window,{studioFiles,shared7,project7,model7});',
     'import {GitHub} from "./src/share/github";',
     'import {ShareDialog,registerSharing} from "./src/share/plugin";',
     'import {TFile} from "obsidian";',
@@ -28,7 +33,7 @@ const runtime=(await build({
   plugins:[{name:"host",setup(b){
     b.onResolve({filter:/^(?:obsidian|node:crypto)$/},a=>({path:a.path,namespace:"diagnostic"}));
     b.onLoad({filter:/.*/,namespace:"diagnostic"},()=>({contents:
-      'export const normalizePath=x=>x;export class PluginSettingTab{};export class Setting{};export class Notice{};export class TFile{};export function createHash(){throw Error("node-only hash")};export async function requestUrl({url}){const r=await fetch(url);return {status:r.status,text:await r.text()}};export class Modal{constructor(app){this.app=app;this.contentEl=document.createElement("section");}setTitle(s){document.title=s}open(){document.body.replaceChildren(this.contentEl);this.onOpen()}}'}));
+      'export const normalizePath=x=>x;export const Platform={isMobile:false};export class FuzzySuggestModal{};export class PluginSettingTab{};export class Setting{};export class Notice{};export class TFile{};export function createHash(){throw Error("node-only hash")};export async function requestUrl({url}){const r=await fetch(url);return {status:r.status,text:await r.text()}};export class Modal{constructor(app){this.app=app;this.contentEl=document.createElement("section");}setTitle(s){document.title=s}open(){document.body.replaceChildren(this.contentEl);this.onOpen()}}'}));
   }}]
 })).outputFiles[0].text;
 // This mock serves every URL through Playwright. Chrome 159 can send
@@ -79,7 +84,7 @@ try {
       pages:[1,2].map((n,i)=>({key:"private_"+n,group:i,title:"REDACTED_OLD_HEADING",html:'<section class="sheet" data-section="'+i+'" data-key="secret_key_'+n+'" data-topic="REDACTED_OLD_HEADING"><div class="area"><div class="asu-bento">'+
       [i?text:"시작", "이웃 카드","끝 카드"].map((t,j)=>'<article class="asu-bento-card" data-index="'+j+'"><span class="asu-bento-idx">0'+(j+1)+'</span><div class="asu-bento-copy">'+t+'</div></article>').join("")+'</div></div><span class="missing">PRIVATE_MISSING/none.png</span><span aria-label="PRIVATE_AVIF/file.avif"></span><aside hidden>HIDDEN_DATA</aside></section>'}))});
     window.save=async()=>{window.saved=JSON.stringify(store);};
-    window.publish=()=>library.publishNote(store,gh,item,item.title,makeOffline(note.text),save,async()=>true);
+    window.publish=choice=>library.publishNote(store,gh,item,item.title,makeOffline(note.text),save,async()=>true,choice);
     const result=await publish();
     return {site,id:item.id,url:result.url,stored:window.saved};
   },{setupKey,dailyKey});
@@ -171,7 +176,28 @@ try {
   await viewer.reload();
   assert.ok((await viewer.locator("#stage").textContent()).includes("웹 B"));
   assert.ok(!service.read(index).includes("볼트 A"));
-  assert.equal(await plugin.evaluate(async()=>{note.text="볼트 C";return (await publish()).url}),first.url);
+  const protectedWeb=await plugin.evaluate(async()=>{
+    note.text="볼트 C";
+    await library.refreshStatus(library.site(store).repo,item,gh,save);
+    let conflict;
+    try{await publish()}catch(e){if(e instanceof library.WebConflict)conflict=e;else throw e}
+    if(!conflict?.copy)throw Error("No version protection");
+    const {revision}=conflict.copy;
+    const copies=new Map();
+    const adapter={exists:async p=>copies.has(p),mkdir:async()=>{},writeBinary:async(p,b)=>copies.set(p,b),readBinary:async p=>copies.get(p)};
+    const preserve=async copy=>{window.savedPath=await library.preserveWebCopy(adapter,"private",item.id,copy)};
+    let blocked=0;
+    try{await publish({replace:{revision:"deadbeefdeadbeef",preserve}})}catch(e){if(e instanceof library.WebConflict)blocked++}
+    try{await publish({replace:{revision,preserve:async copy=>{
+      await library.preserveWebCopy({...adapter,readBinary:async()=>new ArrayBuffer(0)},"bad",item.id,copy);
+    }}})}catch(e){if(e.message.includes("보관본"))blocked++}
+    const result=await publish({replace:{revision,preserve}});
+    return {blocked,url:result.url,bytes:new TextDecoder().decode(copies.get(savedPath)),savedPath};
+  });
+  assert.equal(protectedWeb.blocked,2);
+  assert.equal(protectedWeb.url,first.url);
+  assert.ok(protectedWeb.bytes.includes("웹 B"));
+  assert.ok(protectedWeb.savedPath.startsWith("private/"+first.id+"-"));
   await viewer.reload();
   assert.ok((await viewer.locator("#stage").textContent()).includes("볼트 C"));
   assert.ok(!service.read(index).includes("웹 B"));
@@ -190,6 +216,7 @@ try {
   assert.equal(service.read(index),undefined);
   await plugin.evaluate(()=>library.changePublication(library.site(store).repo,item,gh,"restore",save));
   assert.ok(service.read(index).includes("웹 B"));
+  await exerciseShared({plugin,studio,viewer,service,first,index,dest,password,dailyKey});
   const measured=await plugin.evaluate(async()=>{
     const markdown="---\nsecret: PRIVATE-ORIGINAL-ONLY\n---\n\n# 숲의 변화\n\n작년에는 12그루를 심었다. 올해는 18그루를 심었다.\n\n## 현장 관찰\n\n생태 관찰은 봄부터 시작한다.";
     const vault={getName:()=>"private-fixture",getAbstractFileByPath:()=>null};
@@ -245,7 +272,7 @@ try {
     const store=new Map();
     window.setupMarkers=store;
     const app={vault,secretStorage,loadLocalStorage:k=>store.get(k),saveLocalStorage:(k,v)=>store.set(k,v),workspace:{getActiveFile:()=>note,getLeavesOfType:()=>[]}};
-    window.host={app,settings:{},persistDisplay:async()=>{},registerEvent(){},addCommand(c){commands.set(c.id,c)},
+    window.host={app,manifest:{id:"achmage-slides-ultra"},settings:{},persistDisplay:async()=>{},registerEvent(){},addCommand(c){commands.set(c.id,c)},
       renderer:{renderMeasured:async()=>({html:makeOffline("테스트 원고")})}};
     registerSharing(host);
     if(!commands.get("ultra-web-share").checkCallback(true))throw Error("Missing command");
@@ -398,6 +425,39 @@ try {
   const shareUrl=await plugin.locator(".asu-share-card small").textContent();
   await button("다시 공유").click();
   assert.ok((await plugin.locator("body").textContent()).includes(shareUrl));
+  assert.deepEqual(await plugin.locator('option[value="edited"]').evaluate(o=>[o.disabled,o.matches(":disabled"),o.textContent]),[true,true,"편집본 · 먼저 Studio에서 저장하세요"]);
+  await plugin.evaluate(()=>{
+    const deck=model7.blank("편집본 테스트");
+    deck.source="테스트 원고";deck.slides[0].items[0].text="EDITED CHOICE";
+    const f=project7.saveProject(deck,new Map());
+    host.app.vault.getFileByPath=path=>path.endsWith(".studio.asu")?{path}:null;
+    host.app.vault.readBinary=async()=>f.buffer;
+    host.app.vault.configDir=".obsidian";
+    window.copies=new Map();
+    host.app.vault.adapter={exists:async p=>copies.has(p),mkdir:async()=>{},readBinary:async p=>copies.get(p),writeBinary:async(p,b)=>{copies.set(p,b)}};
+    startWizard();
+  });
+  const select=plugin.getByLabel("공유할 버전",{exact:true});
+  await select.selectOption("edited");
+  await button("같은 주소로 다시 공유").click();
+  await button("QR 코드").click();
+  assert.equal(await plugin.locator(".asu-share-card small").textContent(),shareUrl);
+  const path="d/"+shareUrl.split("/").at(-2)+"/index.html";
+  const editedHtml=installer.read(path);
+  assert.ok(editedHtml.includes("EDITED CHOICE")&&!editedHtml.includes("테스트 원고")&&editedHtml.includes('id="ultra-edit"'));
+  const newWeb=editedHtml.replace(/name="ultra-revision" content="[a-f0-9]+"/,'name="ultra-revision" content="c0ffee0000000001"').replaceAll("EDITED CHOICE","ONLINE EDIT");
+  installer.put(path,newWeb);
+  await button("상태 확인").click();await plugin.getByText(/웹 반영 완료/).waitFor();
+  await button("다시 공유").click();await select.selectOption("auto");
+  await button("같은 주소로 다시 공유").click();await button("웹 수정본 유지").click();
+  assert.equal(installer.read(path),newWeb);
+  await button("다시 공유").click();await select.selectOption("auto");
+  await button("같은 주소로 다시 공유").click();await button("보관 후 같은 주소에 게시").click();
+  await button("QR 코드").click();
+  assert.equal(await plugin.locator(".asu-share-card small").textContent(),shareUrl);
+  assert.ok(installer.read(path).includes("테스트 원고"));
+  assert.equal(await plugin.evaluate(()=>new TextDecoder().decode([...copies.values()][0])),newWeb);
+  console.log("PASS automatic/edited selection, online edit observed, keep, verified backup and identical address");
   console.log("Plugin commands, safe setup, token separation, QR and existing URL passed");
   assert.deepEqual(service.problems,[]);
   assert.deepEqual(installer.problems,[]);

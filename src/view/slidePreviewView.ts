@@ -1,3 +1,6 @@
+import type { Decoration,Project } from "../studio7/scene";
+import { mountReview } from "../studio7/review";
+import { frameScene,openStudio,readLinked } from "../studio7/obsidian";
 import { makeElement } from "../v2/dom";
 import { mediaPermission, mediaSummary, type MediaReport } from "../v6/media";
 import { hasBundle, attachBundle } from "../v4/liveFonts";
@@ -87,6 +90,99 @@ export class SlidePreviewView extends ItemView {
   private editorEntries: EditorEntry[] = [];
   private pageKeys: string[] = [];
   private groups = new Set<string>();
+
+  private review?:ReturnType<typeof mountReview>;
+  private originalExports?:HTMLElement;
+  private savedToggle?:HTMLButtonElement;
+  private lastSaved?:{project:Project;decorate?:Decoration;path:string};
+  private syncSavedSwitch(){
+    const saved=this.lastSaved,doc=this.mounted?.doc;
+    const active=!!saved&&!this.review;
+    if(this.savedToggle)this.savedToggle.hidden=!active;
+    const edit=doc?.getElementById("studio-edit");
+    if(edit){
+      edit.textContent=active?"저장본 편집":"편집";
+      edit.setAttribute("aria-label",edit.textContent);
+    }
+    doc?.getElementById("studio-saved")?.remove();
+    if(!active||!doc||!edit)return;
+    const button=makeElement(doc,"button");button.id="studio-saved";button.textContent="저장한 편집본 보기";
+    button.onclick=()=>this.resumeSaved();edit.after(button);
+  }
+  private resumeSaved(){
+    const saved=this.lastSaved;
+    if(!saved||saved.path!==this.currentFile?.path)return;
+    const key=this.mounted?.doc.querySelector<HTMLElement>("#stage .slide:not([hidden]) > .sheet")?.dataset.key;
+    const index=key?saved.project.deck.slides.findIndex(s=>s.scene?.key===key):-1;
+    this.showLinked(saved.project,saved.decorate,index>=0?index:undefined);
+  }
+  private preferAuto(path:string,revision:string|null){
+    this.app.saveLocalStorage?.("asu7-auto:"+path,revision);
+  }
+  private automaticView(){
+    const saved=this.lastSaved,frame=this.mounted;
+    if(!saved||!frame)return;
+    const selected=saved.project.deck.slides[this.review?.index()??0];
+    const index=Array.from(frame.doc.querySelectorAll<HTMLElement>("#stage .slide > .sheet")).findIndex(s=>s.dataset.key===selected?.scene?.key);
+    this.preferAuto(saved.path,saved.project.deck.revision);
+    this.leaveReview();this.iframe?.focus();
+    const win=this.iframe?.contentWindow as PreviewWindow|null;
+    if(index>=0)win?.achmageShowPage?.(index);
+    this.setStatus("자동 렌더링 사용 중 · 저장한 편집본은 보관됩니다.");
+  }
+  private leaveReview(clear=false){
+    this.review?.destroy();this.review=undefined;
+    this.iframe?.classList.remove("asu-showing-edit");
+    this.originalExports?.classList.remove("asu-showing-edit");
+    if(clear)this.lastSaved=undefined;
+    this.syncSavedSwitch();
+  }
+  private showLinked(project:Project,decorate?:Decoration,start?:number){
+    const iframe=this.iframe,file=this.currentFile;
+    if(!iframe||!file||this.mounted?.path!==file.path||project.deck.source!==this.exportSource)return;
+    this.leaveReview();
+    this.lastSaved={project,decorate,path:file.path};
+    const host=makeElement(iframe.ownerDocument,"div");host.className="asu-saved-view";
+    iframe.after(host);
+    try{
+      this.review=mountReview(host,project,index=>this.launchStudio(index),()=>this.automaticView(),decorate,start);
+      this.preferAuto(file.path,null);
+      iframe.classList.add("asu-showing-edit");this.originalExports?.classList.add("asu-showing-edit");
+      this.syncSavedSwitch();
+      this.setStatus("Studio 편집본 · "+project.deck.slides.length+"장 · 저장됨");
+    }catch{host.remove();this.leaveReview();new Notice("저장된 파일을 미리 볼 수 없습니다. Studio에서 다시 열어 주세요.")}
+  }
+  async prepareStudio(file:TFile){
+    if(this.editInStudio(file))return;
+    if(this.currentFile?.path===file.path)await this.renderCurrentFile();
+    if(!this.editInStudio(file))new Notice("장표를 준비하지 못했습니다. 원고의 저장 상태를 확인해 주세요.");
+  }
+  editInStudio(file:TFile){
+    if(file.path!==this.currentFile?.path||!this.editable||!this.mounted)return false;
+    this.launchStudio();return true;
+  }
+
+  private launchStudio(index?:number) {
+    const frame: PreviewWindow | null | undefined = this.iframe?.contentWindow;
+    const group = frame?.achmageGroupIndex ?? 0;
+    const source = this.awaitingSave?.source ?? this.exportSource;
+    const file = this.currentFile;
+    if (!file || !this.editable || this.mounted?.path !== file.path || source === undefined) {
+      new Notice("현재 원고의 미리보기가 준비되면 다시 열어 주세요.");
+      return;
+    }
+    const current = this.mounted.doc.querySelector<HTMLElement>("#stage .slide:not([hidden]) > .sheet");
+    const state = this.mounted.state;
+    const edited = Object.keys(state.actions).length > 0 || !!this.plugin.settings.figureEdits?.[file.path] ||
+      !!this.mounted.doc.querySelector("[data-direct-dirty]");
+    void openStudio(this.plugin, file, group, {
+      selected: current?.querySelector(".chosen")?.textContent ?? "",
+      visible: current?.querySelector(".area")?.textContent ?? "",
+      source, edited,
+    },{frame:this.mounted,index:index??this.review?.index(),onSaved:(project,decorate)=>{
+      if(this.currentFile?.path===file.path)this.showLinked(project,decorate);
+    }});
+  }
 
   private reply(kind: EditKind, ok: boolean, message: string) {
     this.iframe?.contentWindow?.postMessage(
@@ -462,12 +558,18 @@ export class SlidePreviewView extends ItemView {
     const ko = (
       toolbar.ownerDocument.documentElement.lang || navigator.language
     ).startsWith("ko");
+    const studio = toolbar.createEl("button", { text: "Studio 7" });
+    studio.addEventListener("click", () => this.launchStudio());
+    this.savedToggle=toolbar.createEl("button",{text:"저장한 편집본 보기"});
+    this.savedToggle.hidden=true;
+    this.savedToggle.onclick=()=>this.resumeSaved();
     const refreshBtn = toolbar.createEl("button", {
       text: ko ? "새로고침" : "Refresh",
     });
     refreshBtn.addEventListener("click", () => void this.renderCurrentFile());
 
     const share = toolbar.createEl("details", { cls: "asu-export" });
+    this.originalExports=share;
     share.createEl("summary", { text: ko ? "내보내기" : "Export" });
     const formats = share.createDiv("asu-export-menu");
     const media = formats.createEl("small", {
@@ -598,6 +700,7 @@ export class SlidePreviewView extends ItemView {
   }
 
   async onClose(): Promise<void> {
+    this.leaveReview(true);
     this.toolbarObserver?.disconnect();
     this.toolbarObserver = undefined;
     window.clearTimeout(this.foldTimeout);
@@ -838,7 +941,7 @@ export class SlidePreviewView extends ItemView {
       this.exportMp4Button.disabled = this.exportSource === undefined;
     const doc = this.iframe?.contentDocument;
     if (doc) {
-      for (const id of ["compose-layout", "edit", "pin"]) {
+      for (const id of ["compose-layout", "edit", "pin", "studio-edit"]) {
         const button = doc.getElementById(id) as HTMLButtonElement | null;
         if (button) button.disabled = !this.editable;
       }
@@ -1002,6 +1105,24 @@ export class SlidePreviewView extends ItemView {
         }
         prepare();
         this.mounted = { path, state, doc };
+        const launch = () => this.launchStudio();
+        const tray=doc.getElementById("tray");
+        if(tray&&!doc.getElementById("studio-edit")){
+          const edit=makeElement(doc,"button");edit.id="studio-edit";edit.textContent="편집";
+          edit.setAttribute("aria-label","편집");edit.title="이 장표를 Studio에서 편집";
+          edit.addEventListener("click",event=>{event.stopPropagation();launch()});
+          tray.insertBefore(edit,doc.getElementById("tone"));
+        }
+        const more=doc.getElementById("direct-more");
+        if(more){
+          const edit=makeElement(doc,"button");edit.textContent="Studio 7 · 삽입과 디자인";
+          edit.addEventListener("click",event=>{event.stopPropagation();launch()});more.append(edit);
+        }
+        doc.getElementById("stage")?.addEventListener("contextmenu",event=>{
+          const target=event.target as Element;
+          if(event.defaultPrevented||!target.closest(".sheet")||target.closest("button,input,a,textarea,[contenteditable]")||doc.getSelection()?.toString())return;
+          event.preventDefault();launch();
+        });
         this.mark("pending");
         // The settled prefix supports navigation, reading and zoom. Its
         // edit controls and both export paths remain locked until complete.
@@ -1032,6 +1153,7 @@ export class SlidePreviewView extends ItemView {
   private async renderCurrentFile(): Promise<void> {
     if (!this.currentFile || !this.iframe) return;
     if (this.deferForEditing()) return;
+    if(this.lastSaved?.path!==this.currentFile.path)this.leaveReview(true);
     const iframe = this.iframe;
     const file = this.currentFile;
     const path = file.path;
@@ -1174,6 +1296,23 @@ export class SlidePreviewView extends ItemView {
             ? "원문 저장 대기 · " + summary
             : summary,
       );
+      if(!waiting&&!provisional&&this.mounted){
+        const frame=this.mounted;
+        try{
+          const linked=await readLinked(this.app,file,markdown);
+          if(stale())return;
+          if(linked){
+            const scene=await frameScene(frame,markdown,file.basename);
+            if(stale())return;
+            if(this.app.loadLocalStorage?.("asu7-auto:"+path)===linked.deck.revision){
+              this.lastSaved={project:linked,decorate:scene.decorate,path};
+              this.leaveReview();this.setStatus("자동 렌더링 사용 중 · 저장한 편집본은 보관됩니다.");
+            }else this.showLinked(linked,scene.decorate);
+          }else this.leaveReview(true);
+        }catch(error){
+          if(!stale()){this.leaveReview(true);this.setStatus(error instanceof Error?error.message:"편집본을 불러오지 못했습니다.")}
+        }
+      }else this.leaveReview(true);
     } catch (error) {
       window.clearTimeout(prefixTimer);
       if (stale()) return;

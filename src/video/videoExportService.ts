@@ -2,6 +2,7 @@ import { incompleteMarkdown, matchesNote } from "../v4/exportSource";
 import { mediaSummary } from "../v6/media";
 import {
   TFile,
+  Platform,
   type App,
   type Vault,
 } from "obsidian";
@@ -253,6 +254,10 @@ export class VideoExportService {
       throw new Error(
         "MP4 export requires OffscreenCanvas. Close Obsidian and install the current desktop installer over the existing application, then retry."
       );
+    }
+
+    if (Platform?.isMobile || Platform?.isDesktop === false) {
+      throw new Error("MP4 내보내기는 데스크톱에서 지원합니다.");
     }
 
     // Keep Mediabunny and the capture pipeline dormant during ordinary plugin

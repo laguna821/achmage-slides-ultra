@@ -1,3 +1,4 @@
+import { boundaryMatches } from "../textBoundary";
 import { comparableLabels } from "./parallelMeasures";
 import type { Passage, Term } from "./binding";
 import { suggest, type RelationEvidence } from "./evidence";
@@ -33,9 +34,9 @@ const cleanLabel = (s: string) =>
 const valid = (labels: string[]) =>
   labels.every(cleanLabel) && new Set(labels.map(key)).size === labels.length;
 const numeric =
-  /(?<![\p{N}.,+−-])(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*(%포인트|[%‰]|[a-zA-Zµ°]+(?:\/[a-zA-Z]+)?|[가-힣]+)/gu;
+  /(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*(%포인트|[%‰]|[a-zA-Zµ°]+(?:\/[a-zA-Z]+)?|[가-힣]+)/gu;
 const dates =
-  /(?<!\d)(?:\d{4}(?:-\d{2}-\d{2}|\/\d{2}\/\d{2}|년(?:\s*\d{1,2}월(?:\s*\d{1,2}일)?)?)|(?:[01]\d|2[0-3]):[0-5]\d)(?!\d)/gu;
+  /(?:\d{4}(?:-\d{2}-\d{2}|\/\d{2}\/\d{2}|년(?:\s*\d{1,2}월(?:\s*\d{1,2}일)?)?)|(?:[01]\d|2[0-3]):[0-5]\d)(?!\d)/gu;
 const marking =
   /^(?:and then|and|then|but|while|whereas)\s+|^(?:그리고|및|또한|반면에?)\s+/iu;
 const particles = /(?:에서는|에는|으로는|에서|은|는|이|가|을|를)$/u;
@@ -66,7 +67,7 @@ function rows(u: Passage) {
   return out;
 }
 function cell(s: Segment): Cell | undefined {
-  const ds = Array.from(s.raw.matchAll(dates));
+  const ds = Array.from(boundaryMatches(s.raw, dates, left => !/\d$/.test(left)));
   if (ds.length) {
     if (ds.length !== 1) return;
     const date = ds[0],
@@ -93,7 +94,7 @@ function cell(s: Segment): Cell | undefined {
       at: date.index,
     };
   }
-  const nums = Array.from(s.raw.matchAll(numeric));
+  const nums = Array.from(boundaryMatches(s.raw, numeric, left => !/[\p{N}.,+−-]$/u.test(left)));
   if (nums.length !== 1 || s.raw.match(/\d+(?:[.,]\d+)*/gu)?.length !== 1)
     return;
   const m = nums[0];
@@ -408,7 +409,7 @@ function phrases(parts: Segment[]): Fact | undefined {
 // invalidates the whole run. Never promote just its well-formed prefix.
 function recordSeries(p: Passage) {
   const source = p.value.replace(/[.。]?\s*$/u, "");
-  const tokens = Array.from(source.matchAll(numeric));
+  const tokens = Array.from(boundaryMatches(source, numeric, left => !/[\p{N}.,+−-]$/u.test(left)));
   if (tokens.length < 3 || tokens.length > 7) return;
   const parts: Segment[] = [];
   const labels: string[] = [];

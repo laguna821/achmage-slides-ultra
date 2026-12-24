@@ -1,3 +1,4 @@
+import { splitKeepingLeft } from "../textBoundary";
 import { validLabel, type DiagramSpec } from "../v2/atlas";
 import type { Term } from "./binding";
 import { rank } from "./quantity";
@@ -7,8 +8,7 @@ export interface Branch {
 }
 
 export function list(s: string) {
-  return s
-    .split(/[,，·、]\s*(?:and\s+)?|(?<=\s)(?:and|및)(?=\s)/iu)
+  return splitKeepingLeft(s, /[,，·、]\s*(?:and\s+)?|(\s)(?:and|및)(?=\s)/iu)
     .map((v) => v.trim());
 }
 function members(s: string) {
@@ -215,9 +215,8 @@ function entries(s: string, known: string[]) {
     )
   )
     return [];
-  return s
-    .split(
-      /(?<=들어가고|속하고|있고|포함되고|두고)[,，]?\s+|[,，]\s*(?=[^,，]{1,24}?에(?:는)?\s+)(?![^,，]{1,24}?(?:들어가고|속하고|있고|포함되고|두고)\s)/u,
+  return splitKeepingLeft(s,
+      /(들어가고|속하고|있고|포함되고|두고)[,，]?\s+|[,，]\s*(?=[^,，]{1,24}?에(?:는)?\s+)(?![^,，]{1,24}?(?:들어가고|속하고|있고|포함되고|두고)\s)/u,
     )
     .map(included);
 }
@@ -227,7 +226,7 @@ function entries(s: string, known: string[]) {
  * the connected claim, never re-root that edge as a new diagram. */
 export function hierarchy(sentences: string[]): Tree | undefined {
   const s = sentences[0];
-  const [first, ...rest] = s.split(/(?<=있고)\s+(?=.{1,32}?에(?:는)?\s+)/u);
+  const [first, ...rest] = splitKeepingLeft(s, /(있고)\s+(?=.{1,32}?에(?:는)?\s+)/u);
   const primary = partition(first);
   const root = primary ?? included(first);
   if (!root || root.children.length < 2) return;

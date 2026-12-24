@@ -1,3 +1,4 @@
+import { boundaryMatches } from "../../textBoundary";
 import { dateFields } from "../../v4/chronology";
 import { quantities } from "../../v4/quantity";
 import { add, type Block, type Window } from "./model";
@@ -62,7 +63,7 @@ export function measures(raw:string,b:Block,w:Window) {
     if(base+cut.length===w.value.length)break;
   }
   // Unbound numbers remain visible, without guessing their measurement unit.
-  for(const m of w.value.matchAll(/(?<![\d\p{Script=Latin}_])[+-]?\d+(?:[,.]\d+)*(?![\d\p{Script=Latin}_])/gu)){
+  for(const m of boundaryMatches(w.value, /[+-]?\d+(?:[,.]\d+)*(?![\d\p{Script=Latin}_])/gu, left => !/[\d\p{Script=Latin}_]$/u.test(left))){
     const end=m.index+m[0].length;
     if(!covered.some(c=>m.index<c.end&&end>c.start))push("number",m.index,end);
   }

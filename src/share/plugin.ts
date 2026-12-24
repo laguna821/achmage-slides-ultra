@@ -4,7 +4,10 @@ import type AchmageSlides from "../main";
 import { incompleteMarkdown, matchesNote } from "../v4/exportSource";
 import { browser, deckUrl, GitHub, GitHubError, type Repo, type SetupStage } from "./github";
 import { type Library, type Item, site, register, identify, moveNote, publishNote, changePublication, refreshStatus } from "./library";
-import { siteFiles } from "./site";
+import { siteFiles, studioFiles } from "./site";
+import { WebConflict, preserveWebCopy } from "./library";
+import { readLinked } from "../studio7/obsidian";
+import { sharedFiles } from "./shared7";
 
 import { checkOwner, wizardLinks } from "./setupLinks";
 import { githubLink, keyId, progressList, wizardPanel } from "./wizard";
@@ -76,7 +79,7 @@ export class ShareDialog extends Modal {
     this.working=true;
     this.contentEl.setAttribute("aria-busy","true");
     delete this.state.dataset.error;
-    this.contentEl.querySelectorAll<HTMLButtonElement|HTMLInputElement>("button,input").forEach(b=>b.disabled=true);
+    this.contentEl.querySelectorAll<HTMLButtonElement|HTMLInputElement|HTMLSelectElement>("button,input,select").forEach(b=>b.disabled=true);
     try {await action();}
     catch(error) {
       const msg=error instanceof GitHubError?error.message:error instanceof Error && /^[가-힣]/.test(error.message) &&
@@ -86,7 +89,7 @@ export class ShareDialog extends Modal {
     } finally {
       this.working=false;
       this.contentEl.removeAttribute("aria-busy");
-      this.contentEl.querySelectorAll<HTMLButtonElement|HTMLInputElement>("button,input").forEach(b=>b.disabled=false);
+      this.contentEl.querySelectorAll<HTMLButtonElement|HTMLInputElement|HTMLSelectElement>("button,input,select").forEach(b=>b.disabled=false);
     }
   }
   private button(parent:HTMLElement,label:string,action:()=>Promise<void>|void,primary=false){
@@ -230,13 +233,30 @@ export class ShareDialog extends Modal {
     const item=identify(items,path,file.basename);
     const exists=items.includes(item);
     this.heading(exists?"같은 주소로 다시 공유":"웹에 공유");
-    const title=this.field("공개 링크 제목",file.basename);
+    const title=this.field("공개 링크 제목",exists?item.title:file.basename);
     title.maxLength=240;
     this.contentEl.createEl("p",{text:deckUrl(repo,item.id)});
-    this.contentEl.createEl("p",{text:"인터넷에 공개됩니다. 슬라이드에 보이는 내용과 첨부 이미지, 공용 브랜드 표지가 포함됩니다. 웹에서 편집해도 볼트 원본은 그대로입니다."});
-    if(exists)this.contentEl.createEl("strong",{text:"웹에서 바꾼 내용을 포함해 현재 공개본을 이 원고의 발표 결과로 교체합니다."});
+    this.contentEl.createEl("p",{text:"인터넷에 공개됩니다. 슬라이드 화면과 첨부 이미지, 공용 브랜드 표지가 포함됩니다. 웹에서 편집해도 볼트 원본은 그대로입니다."});
+    const linked=this.app.vault.getFileByPath?.(path.replace(/\.md$/i,".studio.asu"));
+    const label=this.contentEl.createEl("label",{text:"공유할 버전 "});
+    const selection=label.createEl("select",{attr:{"aria-label":"공유할 버전"}});
+    selection.createEl("option",{text:"자동 렌더링본 · 원고 기준",attr:{value:"auto"}});
+    const edited=selection.createEl("option",{text:linked?"편집본 · 마지막으로 저장한 Studio 파일":"편집본 · 먼저 Studio에서 저장하세요",attr:{value:"edited"}});
+    edited.disabled=!linked;
+    const settings=this.plugin.settings;
+    if([settings.slideEdits?.[path],settings.figureEdits?.[path],settings.groupPreferences?.[path]].some(v=>v&&Object.keys(v).length)){
+      selection.createEl("option",{text:"기존 직접 편집본 · 6.0 수정 포함",attr:{value:"direct"}});
+    }
+    const details=this.contentEl.createEl("p");
+    const explain=()=>{
+      details.textContent=selection.value==="edited"?"저장된 Studio 장표의 차트 데이터와 도식 정보가 포함됩니다. 원고, 숨긴 개체, 자르기 전 사진과 개인 디자인은 공유하지 않습니다.":
+        selection.value==="direct"?"기존 직접 편집과 도식 수정을 반영합니다. Studio 편집 파일은 그대로 둡니다.":"현재 원고를 새로 조판합니다. 저장한 편집본은 그대로 둡니다.";
+    };
+    selection.onchange=explain;explain();
+    if(exists)this.contentEl.createEl("p",{text:"현재 주소와 QR 코드를 유지합니다. 웹에서 수정한 버전이 있으면 교체 전에 보관 여부를 확인합니다."});
     const buttons=this.contentEl.createDiv("asu-share-actions");
-    this.button(buttons,exists?"같은 주소에 덮어쓰기":"공개 링크 만들기",async()=>{
+    this.button(buttons,exists?"같은 주소로 다시 공유":"공개 링크 만들기",async()=>{
+      const useEdited=selection.value==="edited",automaticOnly=selection.value==="auto";
       const client=this.client(repo);
       const label=title.value.trim();
       if(!label)throw Error("공개 제목을 입력하세요.");
@@ -244,14 +264,47 @@ export class ShareDialog extends Modal {
       const current=()=>matchesNote(this.app,file,path,source);
       if(!current()||incompleteMarkdown(source))throw Error("원고 편집을 마치고 저장한 후 공유하세요.");
       this.state.textContent="공개용 발표를 준비하는 중입니다.";
-      const deck=await this.plugin.renderer.renderMeasured(source,this.app.vault,{title:file.basename,titleOrigin:"file",sourcePath:path});
-      if(deck.plans?.some(p=>p?.provisional)||deck.heldKeys?.length)
+      const project=useEdited?await readLinked(this.app,file,source):undefined;
+      if(useEdited&&!project)throw Error("저장된 편집본이 없습니다. Studio에서 먼저 저장하세요.");
+      const deck=project?undefined:await this.plugin.renderer.renderMeasured(source,this.app.vault,{title:file.basename,titleOrigin:"file",sourcePath:path,automaticOnly});
+      if(deck?.plans?.some(p=>p?.provisional)||deck?.heldKeys?.length)
         throw Error("적용하지 못한 편집이나 작성 중인 슬라이드가 있습니다. 미리보기를 확인하세요.");
       if(this.closed)return;
       if(!current())throw Error("원고가 바뀌었습니다. 저장한 후 다시 공유하세요.");
       this.state.textContent="게시 중";
-      await publishNote(lib,client,item,label,deck.html,this.save,async()=>!this.closed && current() && (await this.app.vault.read(file))===source && current());
-      this.afterPublish(repo,item,client);
+      const prepared=project?await sharedFiles(this.contentEl.ownerDocument,repo,item.id,project,label):undefined;
+      const stillCurrent=async()=>{
+        if(this.closed||!current()||await this.app.vault.read(file)!==source)return false;
+        if(project){
+          const latest=await readLinked(this.app,file,source);
+          if(latest?.deck.revision!==project.deck.revision||latest?.deck.id!==project.deck.id)return false;
+        }
+        return !this.closed&&current();
+      };
+      const folder=this.app.vault.configDir+"/plugins/"+this.plugin.manifest.id+"/web-backups";
+      const submit=async(approved?:WebConflict)=>{
+        try{
+          const replace=approved?{revision:approved.copy?.revision??null,preserve:async(copy:NonNullable<WebConflict["copy"]>)=>{
+            await preserveWebCopy(this.app.vault.adapter,folder,item.id,copy);
+          }}:undefined;
+          await publishNote(lib,client,item,label,deck?.html??"",this.save,stillCurrent,{prepared,replace});
+          this.afterPublish(repo,item,client);
+        }catch(error){
+          if(!(error instanceof WebConflict)||this.closed)throw error;
+          this.heading(error.copy?"현재 웹 게시본을 보관할까요?":"웹에서 공유가 중지되었습니다");
+          this.contentEl.createEl("p",{text:error.copy?
+            "마지막으로 이 볼트에서 공유한 버전과 다르거나 이전 기록을 확인할 수 없습니다. 웹 수정본을 그대로 유지하거나 보관한 뒤 "+(useEdited?"편집본":automaticOnly?"자동 렌더링본":"기존 직접 편집본")+"으로 교체할 수 있습니다.":
+            "다시 게시하면 이전 주소와 QR 코드로 접근할 수 있게 됩니다."});
+          if(error.copy){
+            this.contentEl.createEl("a",{text:"현재 웹 게시본 보기 ↗",attr:{href:deckUrl(repo,item.id),target:"_blank",rel:"noopener noreferrer"}});
+            this.contentEl.createEl("p",{text:"보관 위치 · "+folder+"/"+item.id+"-"+error.copy.revision+".html"});
+          }
+          const actions=this.contentEl.createDiv("asu-share-actions");
+          this.button(actions,error.copy?"웹 수정본 유지":"취소",()=>this.manage(),true);
+          this.button(actions,error.copy?"보관 후 같은 주소에 게시":"같은 주소로 다시 게시",()=>submit(error));
+        }
+      };
+      await submit();
     },true);
     this.button(buttons,"공유한 슬라이드",()=>this.manage());
     this.button(buttons,"GitHub 연결",()=>this.configure());
@@ -279,6 +332,19 @@ export class ShareDialog extends Modal {
     this.state.textContent=repo.owner+"/"+repo.name;
     const top=this.contentEl.createDiv("asu-share-actions");
     this.button(top,"GitHub 연결",()=>this.configure());
+    this.button(top,"웹 편집기 7.0 업데이트",()=>{
+      this.heading("공통 웹 편집기 업데이트");
+      this.contentEl.createEl("p",{text:repo.root+"studio/ 의 편집기 두 파일만 업데이트합니다. 이미 공유한 모든 발표의 주소, QR 코드와 웹 수정본은 유지됩니다."});
+      const actions=this.contentEl.createDiv("asu-share-actions");
+      this.button(actions,"편집기만 업데이트",async()=>{
+        const client=this.client(repo);
+        const result=await client.upgradeStudio(repo,await studioFiles(repo));
+        if(this.closed)return;
+        this.manage();
+        this.state.textContent=result.changed?"편집기 전송 완료 · 사이트 반영 후 기존 발표에서 ‘슬라이드 편집’을 누르세요.":"이미 같은 편집기가 설치되어 있습니다.";
+      },true);
+      this.button(actions,"취소",()=>this.manage());
+    });
     const active=this.app.workspace.getActiveFile();
     if(active?.extension==="md")this.button(top,"현재 노트 공유",()=>this.confirmNote(active),true);
     if(!items.length)this.contentEl.createEl("p",{text:"아직 공유한 슬라이드가 없습니다."});

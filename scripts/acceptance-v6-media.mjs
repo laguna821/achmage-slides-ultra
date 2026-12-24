@@ -186,6 +186,7 @@ try {
       const modules = {
         obsidian: `
           export const normalizePath = x => x, requestUrl = () => { throw Error("unexpected network"); };
+          export const Platform = { isDesktop: true, isMobile: false };
           export class TFile {} export class TFolder {} export class FileSystemAdapter {}
           export class FuzzySuggestModal {} export class Plugin {} export class Setting {}
           export class PluginSettingTab {} export class Modal {}

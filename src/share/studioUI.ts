@@ -7,7 +7,7 @@ export function element<K extends keyof HTMLElementTagNameMap>(tag: K, className
 
 export function brand() {
   const mark = element("div", "brand", "Achmage Slides Ultra");
-  mark.append(element("small", "", "STUDIO"));
+  mark.append(element("small", "", "STUDIO 7"));
   return mark;
 }
 

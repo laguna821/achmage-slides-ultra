@@ -135,6 +135,10 @@ export interface DataProfile {
   metrics: number[];
   candidates: VisualizationSpec[];
 }
+export function isWholeHeader(header: string) {
+  return /구성비|점유율|비중|(?:market\s+)?share\b|% of total|part of (?:the )?(?:total|whole)|composition\b|전체\s*(?:중|대비)/i.test(header) &&
+    !/응답률|합격률|성공률|전환율|증감률|independent|pass rate|growth rate|response rate/i.test(header);
+}
 export function numeric(raw: string) {
   const cleaned = raw.trim();
   // Support prefix currency symbols ($1,200, ₩50,000, €20, ¥500)
@@ -640,7 +644,7 @@ export function analyzeTable(
         add("funnel", 100, "전환", "순서가 있는 단계별 감소");
       if (
         positive &&
-        (/구성비|점유율|비중|share/i.test(head[v]) || unit[v] === "%") &&
+        isWholeHeader(head[v]) && (unit[v] === "%" || !unit[v]) &&
         Math.abs(vals.reduce((a, b) => a + b, 0) - 100) < 0.001
       ) {
         for (const [k, s] of [

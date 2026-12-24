@@ -1,3 +1,4 @@
+import { boundaryMatches } from "../textBoundary";
 import type { DiagramSpec } from "../v2/atlas";
 
 // Bind every numeric endpoint to a source noun. The fragments before,
@@ -5,7 +6,7 @@ import type { DiagramSpec } from "../v2/atlas";
 // In particular, a stray total, difference, or second unit leaves a fragment
 // that cannot be consumed. The caller checks sentence-level qualifications.
 const reading =
-  /(?<=\s)([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*(%|백만원|만원|억원|원|달러|건|개|명|회|점|초|분|시간|톤|kg|km|ms|px|GB|MB)/gu;
+  /([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*(%|백만원|만원|억원|원|달러|건|개|명|회|점|초|분|시간|톤|kg|km|ms|px|GB|MB)/gu;
 type Binding = { labels: string[]; measure: string; rule: string };
 // The topic must name a measurable dimension. A shared unit alone is
 // insufficient: two different account headings can both use the same unit.
@@ -211,7 +212,7 @@ export function parallelMeasures(
   s: string,
 ): { spec: DiagramSpec; rule: string } | undefined {
   if (!/\d/u.test(s) || s.length > 512) return;
-  const tokens = Array.from(s.matchAll(reading));
+  const tokens = Array.from(boundaryMatches(s, reading, left => /\s$/.test(left)));
   if (tokens.length < 2 || tokens.length > 7) return;
   const unit = tokens[0][2];
   const values: number[] = [];

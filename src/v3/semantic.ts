@@ -1,3 +1,4 @@
+import { splitCells } from "../textBoundary";
 import { incompleteMarkdown } from "../v4/exportSource";
 import { observe, type Observation } from "./composition";
 import type MarkdownIt from "markdown-it";
@@ -128,8 +129,8 @@ export function preserveCells(md: MarkdownIt) {
           .replace(/^(?:\s*>\s*)+/, "")
           .trim()
           .replace(/^\|/, "")
-          .replace(/(?<!\\)\|$/, "");
-        const extras = raw.split(/(?<!\\)\|/).slice(count);
+          .replace(/(^|[^\\])\|$/, "$1");
+        const extras = splitCells(raw).slice(count);
         for (const cell of extras) {
           const a = new state.Token("td_open", "td", 1),
             b = new state.Token("inline", "", 0),

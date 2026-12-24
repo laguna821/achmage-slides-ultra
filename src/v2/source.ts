@@ -126,7 +126,7 @@ export async function parseNote(
   });
   md.inline.ruler.before("escape", "inline-equation", (state, silent) => {
     if (state.src[state.pos] !== "$") return false;
-    const match = /^(\${1,2})(?!\s)(.+?)(?<!\s)\1(?!\d)/.exec(
+    const match = /^(\${1,2})(?!\s)(.*?\S)\1(?!\d)/.exec(
       state.src.slice(state.pos),
     );
     if (!match) return false;

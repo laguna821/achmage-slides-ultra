@@ -1,3 +1,4 @@
+import { boundaryMatches, splitKeepingLeft } from "../textBoundary";
 import {resolveEvidence} from "../v5/resolve";
 import { namedTerms, parallelFrame } from "./frames";
 import { quantities } from "./quantity";
@@ -97,7 +98,7 @@ const inlinePattern =
 const caption =
   /^(?:(?:그림|도식|표|도표|fig(?:ure)?\.?|table)\s*\d+(?:[-.]\d+)*|캡션|caption)(?:[.：:\s—–-]+|$)/iu;
 const splitAt =
-  /[。?？!！;；]+|\.(?=\s|$)|[,，](?=\s*(?:하지만|그러나|반면에?|실제\s|but\b|however\b))|(?<=[가-힣][고며])[,，](?=\s*[^,，:：]{0,16}(?:절차|순서|단계)\s*(?:는|은|[:：]))/giu;
+  /[。?？!！;；]+|\.(?=\s|$)|[,，](?=\s*(?:하지만|그러나|반면에?|실제\s|but\b|however\b))|([,，])(?=\s*[^,，:：]{0,16}(?:절차|순서|단계)\s*(?:는|은|[:：]))/giu;
 
 function project(span: SemanticSpan) {
   return span.inline
@@ -200,7 +201,7 @@ export function spans(text: string, nested=false): SemanticSpan[] {
       }
       emit(start, source.length, column);
     } else {
-      for (const m of visible.matchAll(splitAt)) {
+      for (const m of boundaryMatches(visible, splitAt, (left, m) => !m[1] || /[가-힣][고며]$/u.test(left))) {
         const end = m.index + m[0].length;
         if (
           m[0] === "." &&
@@ -316,8 +317,8 @@ function linkedActions(body: string): Proposal | undefined {
     // Nouns may end in 고. Require a comma, a verbal ending or a preceding
     // complement before treating it as the connective between actions.
     let start = 0;
-    for (const join of clause.matchAll(
-      /(?<![다라냐])고(?!\s+나서)(?:[,，]\s*|\s+)/gu,
+    for (const join of boundaryMatches(clause,
+      /고(?!\s+나서)(?:[,，]\s*|\s+)/gu, left => !/[다라냐]$/u.test(left),
     )) {
       const segment = clause.slice(start, join.index + 1);
       if (
@@ -331,7 +332,7 @@ function linkedActions(body: string): Proposal | undefined {
     actions.push(clause.slice(start));
   }
   if (actions.length === 2) {
-    const pause = actions[1].split(/(?<=다가)[,，]?\s+/u);
+    const pause = splitKeepingLeft(actions[1], /(다가)[,，]?\s+/u);
     if (
       pause.length === 2 &&
       /[을를]|때까지/u.test(pause[0]) &&
@@ -397,7 +398,7 @@ function steps(s: string): Proposal | undefined {
       const labels = actions.map((t, i) => (i ? t.replace(next, "") : t));
       if (labels.every((label) => !/^(?:다음|마지막|끝으로)$/u.test(label)))
         return flow(
-          labels.flatMap((label) => label.split(/(?<=뒤|후|다음에)[,，]\s+/u)),
+          labels.flatMap((label) => splitKeepingLeft(label, /(뒤|후|다음에)[,，]\s+/u)),
           "시작과 후속 행동을 잇는 순서어",
         );
     }
@@ -409,7 +410,7 @@ function steps(s: string): Proposal | undefined {
       .replace(/(?:이다|입니다)$/u, "")
       .replace(/^([^,，·、]{1,26}?)(?:은|는)\s+/u, "");
     // A heading alone cannot turn a series of measured observations into steps.
-    if (series === body && Array.from(names.matchAll(unitValue)).length >= 2)
+    if (series === body && Array.from(boundaryMatches(names, unitValue, left => !/[\d.,]$/.test(left))).length >= 2)
       return;
     const sequence = list(names);
     // A connective belongs to the edge, not the next event's label.
@@ -441,9 +442,8 @@ function measures(s: string): Proposal | undefined {
     .replace(shares, "")
     .replace(comparison, "")
     .replace(/(?:이다|입니다|다)$/u, "");
-  const parts = body
-    .split(
-      /[,，](?!\d{3}(?!\d))|(?:이고|이며|에서)\s*,?|(?<=\s)(?:and|vs\.?|versus)(?=\s)/iu,
+  const parts = splitKeepingLeft(body,
+      /[,，](?!\d{3}(?!\d))|(?:이고|이며|에서)\s*,?|(\s)(?:and|vs\.?|versus)(?=\s)/iu,
     )
     .map((v) => v.trim());
   if (parts.length < 2 || !parts.every((x) => /\d/.test(x))) return;
@@ -505,7 +505,7 @@ function contrast(labels: string[], rule: string, invalid?: string): Proposal {
 }
 
 const unitValue =
-  /(?<![\d.,])([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*(%포인트|%|억원|백만원|만원|천원|원|달러|시간|초|분(?!기)|건|권|회|개|번|대|장|쪽|명|리터|킬로미터|센티미터|미터|점|배|톤|kg|km|ms|GB|MB|px|cm|mm|m)(?![a-zA-Z])/gu;
+  /([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*(%포인트|%|억원|백만원|만원|천원|원|달러|시간|초|분(?!기)|건|권|회|개|번|대|장|쪽|명|리터|킬로미터|센티미터|미터|점|배|톤|kg|km|ms|GB|MB|px|cm|mm|m)(?![a-zA-Z])/gu;
 const chartUnit =
   /^(?:%|원|개|명|건|회|초|분|시간|억|만원|백만원|억원|톤|kg|km|ms|px|GB|MB|점|배|달러)$/u;
 const period =
@@ -535,7 +535,7 @@ function validDifference(
 }
 
 function change(s: string): Proposal | undefined {
-  const [a, b, delta, excess] = s.matchAll(unitValue);
+  const [a, b, delta, excess] = boundaryMatches(s, unitValue, left => !/[\d.,]$/.test(left));
   if (!a || !b) return;
   const bridge = s.slice(a.index + a[0].length, b.index);
   const before = s.slice(0, a.index).trim();
@@ -687,7 +687,7 @@ function compoundUnit(text: string) {
   // arbitrary label and a remainder (large Korean numbers, durations, etc.).
   if (/\d\s*[십백천만억조경]+\s*(?:원|달러|엔|유로)?\s*\d/u.test(text))
     return true;
-  for (const measurement of text.matchAll(unitValue)) {
+  for (const measurement of boundaryMatches(text, unitValue, left => !/[\d.,]$/.test(left))) {
     const tail = text.slice(measurement.index + measurement[0].length);
     if (
       /^\s*\d/u.test(tail) ||

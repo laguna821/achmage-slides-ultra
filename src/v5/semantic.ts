@@ -1,3 +1,4 @@
+import { boundaryMatches } from "../textBoundary";
 import type { SemanticSpan } from "../v4/evidence";
 interface Bound { start:number; end:number }
 interface Atom extends Bound { raw:string }
@@ -11,7 +12,7 @@ type Edge={owner:Atom;field:Atom;amount:Atom;unit:string};
 // Lexical dimensions are not conversion factors. Keep the original spelling.
 const scales=["thousand","million","billion","trillion","천만","백만","만","천","억","조"];
 const units=["percentage points","percent","개월","시간","분","초","원","명","건","대","개","회","점","톤","배","개소","%p","%","USD","EUR","KRW","GBP","dollars","hours","days","minutes","seconds","kg","km","mm","cm","mg","g","kWh","MWh","MW","kW","W","ms","GB","MB","m²","m","L","℃","°C"];
-const numbers=new RegExp("(?<![\\p{L}\\d.+-])\\d+(?:,\\d{3})*(?:\\.\\d+)?\\s*(?:(?:"+scales.join("|")+")\\s*)?(?:"+units.sort((a,b)=>b.length-a.length).join("|")+")(?![a-zA-Z\\d/])","giu");
+const numbers=new RegExp("\\d+(?:,\\d{3})*(?:\\.\\d+)?\\s*(?:(?:"+scales.join("|")+")\\s*)?(?:"+units.sort((a,b)=>b.length-a.length).join("|")+")(?![a-zA-Z\\d/])","giu");
 const exactAmount=new RegExp("^(?:"+numbers.source+")$","iu");
 export function scaledAmount(raw:string) {
  if(!exactAmount.test(raw))return;
@@ -33,7 +34,7 @@ export function inlineOffset(token: {kind:string;text:string;value:string}) {
 export function bindFrame(span:SemanticSpan):Frame|undefined {
  if(!/\d/u.test(span.text)||span.inline.some(i=>i.kind==="literal"))return;
  const raw=span.inline.map(i=>i.value).join("");
- const values=Array.from(raw.matchAll(numbers));
+ const values=Array.from(boundaryMatches(raw, numbers, left => !/[\p{L}\d.+-]$/u.test(left)));
  if(values.length<2||values.length>7)return;
  const offsets:number[]=[];
  for(const token of span.inline){

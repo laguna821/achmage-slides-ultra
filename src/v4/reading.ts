@@ -22,7 +22,7 @@ export interface ReadingPlan {
 }
 const compact = (s: string) => s.normalize("NFC").replace(/\s+/gu, "");
 const literal = (s: string) =>
-  compact(s).replace(/(?<=\d),(?=\d{3}(?:,|\D|$))/g, "");
+  compact(s).replace(/(\d),(?=\d{3}(?:,|\D|$))/g, "$1");
 const goal = {
   sequence: "follow",
   time: "order",

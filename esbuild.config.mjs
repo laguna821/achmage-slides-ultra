@@ -19,6 +19,10 @@ function publishBundledStage(source) {
     // Keep dependency fallback sentinels semantically identical without
     // storing a literal replacement character in the UTF-8 release artifact.
     .replace(/\uFFFD/g, "\\uFFFD");
+  const size = Buffer.byteLength(next);
+  if (size >= 10_000_000) throw Error("main.js must stay below 10 MB. Got " + size);
+  if (size >= 9_000_000) console.warn("Review main.js size", size);
+  console.info("main.js bytes", size);
   // Replace the finished bundle without truncating a mapped file on Windows.
   const staged = `build/main-${process.pid}.tmp`;
   mkdirSync("build", { recursive: true });
@@ -74,6 +78,18 @@ if (prod) {
   try {
     const result = await context.rebuild();
     if (result.outputFiles.length !== 1) throw new Error("Expected a single offline bundle.");
+    // Only these three modules require desktop builtins. Their sole entry
+    // is a dynamic import after the platform check in the MP4 service.
+    const desktop = new Set(["src/video/videoEncoder.ts", "src/video/videoOutputPath.ts", "src/video/vaultOutput.ts"]);
+    for (const [path, input] of Object.entries(result.metafile.inputs)) {
+      if (desktop.has(path)) continue;
+      for (const dep of input.imports) {
+        if (desktop.has(dep.path) && (path !== "src/video/videoExportService.ts" || dep.kind !== "dynamic-import"))
+          throw Error("Unsafe desktop dependency: " + path + " to " + dep.path);
+        if (path.startsWith("src/") && dep.path.startsWith("node:")) throw Error("Node builtin in mobile code: " + path);
+      }
+    }
+    if (/\(\?<[=!]/.test(result.outputFiles[0].text)) throw Error("Unsupported mobile regular expression");
     publishBundledStage(result.outputFiles[0].text);
     mkdirSync("build/scorecard", { recursive: true });
     writeFileSync(

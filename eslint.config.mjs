@@ -8,6 +8,12 @@ export default defineConfig([
   },
   ...obsidianmd.configs.recommended,
   {
+    // The production graph check in esbuild.config.mjs prohibits static
+    // imports of this desktop-only subgraph from any shared entry point.
+    files: ["src/video/videoEncoder.ts", "src/video/videoOutputPath.ts", "src/video/vaultOutput.ts"],
+    rules: { "obsidianmd/no-nodejs-modules": ["error", { isDesktopOnly: true }] },
+  },
+  {
     files: ["src/**/*.ts", "studies/**/*.ts"],
     languageOptions: {
       parser: tsParser,

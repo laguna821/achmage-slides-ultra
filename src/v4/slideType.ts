@@ -1,3 +1,4 @@
+import { splitKeepingLeft } from "../textBoundary";
 import { makeElement } from "../v2/dom";
 import { TYPOGRAPHIC_SCALES, type AchmageSettings } from "../settings";
 import { typeScale } from "./typography";
@@ -122,7 +123,7 @@ export function createMast(doc:Document, t:DocumentType, groups:Group[], font:st
   }
   const mastFits=(value:string)=>fit(value,t.meta,700,1680,.01);
   const name=clean(full);
-  const short=name.split(/\s+[|·—–]\s+|(?<=[.!?。？！])\s+/u).find(x=>x&&mastFits(x));
+  const short=splitKeepingLeft(name, /\s+[|·—–]\s+|([.!?。？！])\s+/u).find(x=>x&&mastFits(x));
   const label=mastFits(name)?name:short??name;
   const double=!!label&&!mastFits(label);
   const extra=double?Math.max(0,Math.ceil(t.meta*2.4)+8-(t.top-76)):0;

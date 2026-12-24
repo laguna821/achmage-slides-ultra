@@ -1,3 +1,4 @@
+import { boundaryMatches } from "../textBoundary";
 import type { Lexeme } from "./language";
 import type { RelationEvidence } from "./evidence";
 import { rankRole } from "./roles";
@@ -100,7 +101,7 @@ const operator =
 export const ordinal =
   /^(?:first(?:ly)?|then|next|second(?:ly)?|third(?:ly)?|finally|lastly|afterwards|먼저|첫째|우선|그\s*다음(?:에는|으로)?|다음(?:으로|에는)?|이어서|둘째|셋째|마지막으로)(?=[\s,:.，])/iu;
 const quantity =
-  /(?<![\d.,+-])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*(%포인트|%|[A-Za-zµ°]+|[가-힣]+)/gu;
+  /(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*(%포인트|%|[A-Za-zµ°]+|[가-힣]+)/gu;
 const date =
   /\b(?:19|20|21)\d{2}(?:[-/]\d{1,2}(?:[-/]\d{1,2})?|년(?:\s*\d{1,2}월(?:\s*\d{1,2}일)?)?)?|\b(?:[01]\d|2[0-3]):[0-5]\d\b/gu;
 const forbidden =
@@ -354,7 +355,7 @@ function clause(p: Passage, from: number, to: number): Proposition | undefined {
     }
     if (unit.stamp) return unit;
   }
-  const nums = [...s.matchAll(quantity)];
+  const nums = [...boundaryMatches(s, quantity, left => !/[\d.,+-]$/.test(left))];
   if (
     nums.length !== 1 ||
     !s.match(/\d/) ||

@@ -1,3 +1,4 @@
+import { splitKeepingLeft } from "../textBoundary";
 import type { AchmageSettings } from "../settings";
 import {
   parseContentBlocks,
@@ -582,8 +583,7 @@ function splitParagraphIntoChunks(
   typo: TypographyConfig
 ): ContentBlock[] {
   const text = block.rawLines.join(" ").trim();
-  const sentences = text
-    .split(/(?<=[.!?。！？])\s+|(?<=다\.)\s*/)
+  const sentences = splitKeepingLeft(text, /(다\.)\s*|([.!?。！？])\s+/)
     .map((s) => s.trim())
     .filter(Boolean);
   if (sentences.length <= 1) return [block];

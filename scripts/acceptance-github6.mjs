@@ -375,6 +375,17 @@ const image = await service.response({ url: root + brand, method: "GET", headers
 assert.equal(image.headers["content-type"], "image/png");
 assert.deepEqual(image.body, Buffer.from(common[brand]));
 
+const unchangedDeck=service.read(index(a));
+const beforeStudio=service.accepted;
+const newStudio={"studio/index.html":encode("<title>Studio 7</title>"),"studio/studio-6.js":encode("// full studio 7")};
+await rejected(git.upgradeStudio(repo,{...newStudio,...deck(a,233)}),"unsafe");
+await rejected(git.upgradeStudio(repo,{"studio/index.html":encode("only")} ),"unsafe");
+assert.equal(service.accepted,beforeStudio);
+assert.equal((await git.upgradeStudio(repo,newStudio)).changed,true);
+assert.equal((await git.upgradeStudio(repo,newStudio)).changed,false);
+assert.equal(service.accepted,beforeStudio+1);
+assert.equal(service.read(index(a)),unchangedDeck);
+assert.equal(service.read("studio/studio-6.js"),"// full studio 7");
 const calls = [];
 const savedSelf = globalThis.self;
 try {

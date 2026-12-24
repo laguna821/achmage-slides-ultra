@@ -1,3 +1,4 @@
+import { splitCells } from "../textBoundary";
 import MarkdownIt from "markdown-it";
 import type { App, MarkdownView, TFile } from "obsidian";
 
@@ -57,10 +58,7 @@ export function incompleteMarkdown(markdown: string) {
   const end = lines[lines.length - 1].trim();
   if (!end.includes("|")) return false;
   const cells = (line: string) =>
-    line
-      .trim()
-      .replace(/^\||\|$/g, "")
-      .split(/(?<!\\)\|/);
+    splitCells(line.trim().replace(/^\||\|$/g, ""));
   for (let i = lines.length - 2; i >= 1 && lines[i].includes("|"); i--) {
     const divider = cells(lines[i]);
     if (

@@ -1,3 +1,4 @@
+import { boundaryMatches } from "../textBoundary";
 /** A quantity is evidence, not display text to be normalised. Use the rank to
  * check a comparison but always send the original numeral and unit to the UI. */
 const ones = [
@@ -83,7 +84,7 @@ export function rank(word: string) {
   return sum + group + digit;
 }
 const amount =
-  /(?<!\S)(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|[영공일이삼사오육칠팔구십백천만억]{1,14}|[가-힣]{1,6})\s*(%포인트|퍼센트|%|사람|팀|날|달|자|차례|시간|초|분(?!기)|권|명|개|건|회|번|대|곳|칸|장|쪽|줄|통|점|척|마리|원|달러|톤|리터|미터|밀리미터|센티미터|킬로미터|kg|km|ms|GB|MB|px|cm|mm|m|g|L)(?=$|[\s,.，。]|이|가|은|는|을|를|으|로|만|씩|였|다|와|과|중|에|보|인|의|도|입)/gu;
+  /(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|[영공일이삼사오육칠팔구십백천만억]{1,14}|[가-힣]{1,6})\s*(%포인트|퍼센트|%|사람|팀|날|달|자|차례|시간|초|분(?!기)|권|명|개|건|회|번|대|곳|칸|장|쪽|줄|통|점|척|마리|원|달러|톤|리터|미터|밀리미터|센티미터|킬로미터|kg|km|ms|GB|MB|px|cm|mm|m|g|L)(?=$|[\s,.，。]|이|가|은|는|을|를|으|로|만|씩|였|다|와|과|중|에|보|인|의|도|입)/gu;
 
 export interface Quantity {
   raw: string;
@@ -95,7 +96,7 @@ export interface Quantity {
 export function quantities(text: string): Quantity[] {
   if (text.length > 480) return [];
   const result: Quantity[] = [];
-  for (const m of text.matchAll(amount)) {
+  for (const m of boundaryMatches(text, amount, left => !/\S$/.test(left))) {
     const value = rank(m[1]);
     if (value === undefined) continue;
     const end = m.index + m[0].length;

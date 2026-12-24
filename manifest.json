@@ -1,10 +1,10 @@
 {
   "id": "achmage-slides-ultra",
   "name": "Achmage Slides Ultra 1920",
-  "version": "6.0.0",
+  "version": "7.0.0",
   "minAppVersion": "1.13.4",
-  "description": "Turn ordinary notes into offline presentations with automatic layouts, diagrams, search and MP4 export.",
+  "description": "Turn notes into offline presentations, edit slides in Studio and export HTML or desktop MP4. Mobile app support is in beta.",
   "author": "achmage",
   "authorUrl": "https://github.com/laguna821",
-  "isDesktopOnly": true
+  "isDesktopOnly": false
 }

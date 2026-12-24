@@ -1,6 +1,6 @@
 {
   "name": "achmage-slides-ultra",
-  "version": "6.0.0",
+  "version": "7.0.0",
   "description": "Offline, adaptive Markdown presentations for Obsidian.",
   "main": "main.js",
   "scripts": {
@@ -36,13 +36,13 @@
     "acceptance:free-transform": "node scripts/acceptance-free-transform.mjs",
     "acceptance:rich-editor": "node scripts/acceptance-rich-editor.mjs",
     "acceptance:tone": "node scripts/acceptance-tone.mjs",
-    "acceptance:all": "npm run typecheck && npm run build && npm run acceptance:tone && npm run acceptance:free-transform && npm run acceptance:motion-fidelity && npm run acceptance:rich-editor && npm run acceptance:review && npm run acceptance:build-determinism && npm run acceptance:scorecard-refactor && npm run acceptance:slider && npm run acceptance:overflow && npm run acceptance:navigation && npm run acceptance:video && npm run acceptance:video-artifact && npm run acceptance:video-visual && npm run acceptance:video-encoder && npm run acceptance:video-export && npm run acceptance:video-stress && npm run acceptance:v2 && npm run acceptance:v3 && npm run acceptance:four && npm run acceptance:v5 && npm run acceptance:v6 && npm run acceptance:tri && npm run acceptance:integrated && npm run acceptance:52 && npm run acceptance:composition && npm run acceptance:ultra6 && npm run acceptance:release6",
+    "acceptance:all": "npm run typecheck && npm run build && npm run acceptance:tone && npm run acceptance:free-transform && npm run acceptance:motion-fidelity && npm run acceptance:rich-editor && npm run acceptance:review && npm run acceptance:build-determinism && npm run acceptance:scorecard-refactor && npm run acceptance:slider && npm run acceptance:overflow && npm run acceptance:navigation && npm run acceptance:video && npm run acceptance:video-artifact && npm run acceptance:video-visual && npm run acceptance:video-encoder && npm run acceptance:video-export && npm run acceptance:video-stress && npm run acceptance:v2 && npm run acceptance:v3 && npm run acceptance:four && npm run acceptance:v5 && npm run acceptance:v6 && npm run acceptance:tri && npm run acceptance:integrated && npm run acceptance:52 && npm run acceptance:composition && npm run acceptance:ultra6 && npm run acceptance:studio7 && npm run acceptance:studio7-screen && npm run acceptance:release7",
     "acceptance:composition": "node scripts/meaning-contract-test.mjs && node scripts/composed-path-test.mjs && node scripts/composed-screen.mjs --local-fixtures --mutations",
     "acceptance:52": "node scripts/presentation-layout-test.mjs && node scripts/slide-verdict-test.mjs && node scripts/upgrade52-test.mjs && node scripts/editorial-test.mjs && node scripts/editorial-screen.mjs && node scripts/prose-views-test.mjs && node scripts/rhythm-test.mjs && node scripts/source-screen-audit.mjs --self-test",
     "acceptance:four": "npm run acceptance:language && npm run acceptance:contextual && npm run acceptance:privacy && npm run acceptance:v4 && npm run acceptance:source-layout && node scripts/acceptance-assets.mjs",
     "acceptance:source-layout": "node scripts/acceptance-ledger.mjs && node scripts/acceptance-grounding.mjs && node scripts/acceptance-approval.mjs && node scripts/acceptance-structure.mjs && node scripts/acceptance-joint-layout.mjs",
     "acceptance:release4": "node scripts/acceptance-release4.mjs",
-    "review:stage": "npm run typecheck && npm run build && node scripts/stage-v4.mjs --v6 && npm run acceptance:release6 -- build/v6/review",
+    "review:stage": "npm run typecheck && npm run build && node scripts/stage-v4.mjs --v7 && npm run acceptance:release7 -- build/v7/review",
     "acceptance:privacy": "node scripts/acceptance-private.mjs",
     "acceptance:contextual": "node scripts/acceptance-context-frame.mjs && node scripts/acceptance-proposals.mjs && node scripts/acceptance-intrinsic.mjs",
     "acceptance:language": "node scripts/acceptance-language.mjs && node scripts/acceptance-graph.mjs && node scripts/acceptance-coordination.mjs && node scripts/acceptance-markdown.mjs",
@@ -59,7 +59,12 @@
     "acceptance:v6": "node scripts/acceptance-v6.mjs && node scripts/acceptance-v6-layout.mjs && node scripts/acceptance-v6-media.mjs",
     "acceptance:release6": "node scripts/acceptance-release4.mjs --v6",
     "acceptance:ultra6": "node scripts/acceptance-wizard6.mjs && node scripts/acceptance-github6.mjs && node scripts/acceptance-device6.mjs && node scripts/acceptance-advanced6.mjs && node scripts/acceptance-share6.mjs",
-    "acceptance:integrated": "node scripts/acceptance-reader51.mjs && node scripts/acceptance-license51.mjs && node scripts/acceptance-series.mjs"
+    "acceptance:integrated": "node scripts/acceptance-reader51.mjs && node scripts/acceptance-license51.mjs && node scripts/acceptance-series.mjs",
+    "acceptance:release7": "node scripts/acceptance-release4.mjs --v7",
+    "acceptance:studio7-screen": "node scripts/studio7-check.mjs core web screen tools7",
+    "studio7:web": "node scripts/build-studio7.mjs",
+    "studio7:package": "node scripts/stage-v4.mjs --v7 && npm run acceptance:release7 -- build/v7/review && node scripts/build-studio7.mjs && node scripts/package-studio7.mjs",
+    "acceptance:studio7": "node scripts/studio7-catalog.mjs && node scripts/acceptance-studio7.mjs"
   },
   "keywords": [
     "obsidian",
@@ -72,6 +77,7 @@
   "license": "MIT",
   "dependencies": {
     "@fontsource-variable/google-sans-flex": "5.3.5",
+    "fflate": "0.8.4",
     "katex": "0.18.10",
     "markdown-it": "14.3.3",
     "mediabunny": "1.52.3",

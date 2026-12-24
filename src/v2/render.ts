@@ -49,6 +49,8 @@ export interface ResolvedDocument {
   copy():{groups:Group[];media:MediaAsset[]};
 }
 interface RenderOptions extends SlideRendererRenderOptions {
+  /** Render from the manuscript without applying saved per-note layout or figure edits. */
+  automaticOnly?:boolean;
   resolvedDocument?: ResolvedDocument;
   onResolved?: (result:ResolvedDocument)=>void;
   /** Keep HTML lazy only for the live, same-origin preview. */
@@ -70,6 +72,7 @@ export async function compose(
   const host = options.host ?? activeDocument;
   const s = {
     ...settings,
+    ...(options.automaticOnly?{slideEdits:undefined,figureEdits:undefined,groupPreferences:undefined}:{}),
     headingDivider: [...settings.headingDivider],
     externalImages: externalImagePolicy(settings).allowed,
   };

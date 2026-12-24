@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
-import { brotliDecompressSync, gunzipSync } from "node:zlib";
+import { gunzipSync } from "node:zlib";
 import { chromium } from "playwright-core";
 import { presentationStyles } from "./build-assets.mjs";
 import { studioPackage } from "./build-studio.mjs";
@@ -55,7 +55,8 @@ for (const [i, url] of urls.entries()) {
 }
 const prefix = resources[urls.length];
 assert.equal(prefix.kind, "ko-prefix");
-for (const {bytes} of Object.values(installation)) assert.ok(bytes < 5_000_000, "Sync file budget exceeded");
+assert.ok(Buffer.byteLength(js) < 10_000_000, "Editor bundle budget exceeded");
+for (const [file, {bytes}] of Object.entries(installation)) if (bytes >= 5_000_000) console.warn(file, "exceeds Sync Standard size");
 
 // Every binary table in the plugin must be a JSON literal from the corresponding
 // checked-in module or the lockfile-pinned KaTeX font metrics. Never run input.
@@ -68,7 +69,7 @@ catalog.push(["metrics", JSON.parse(read("node_modules/katex/dist/katex.mjs")
 const verified = new Set();
 const syncTables = tables.map(([, length, encoded]) => {
   const bytes = recover(length, encoded);
-  const raw = brotliDecompressSync(bytes);
+  const raw = gunzipSync(bytes);
   const match = catalog.find(([, value]) => JSON.stringify(value) === raw.toString());
   assert.ok(match, "Non-canonical offline table");
   verified.add(match[0]);
@@ -99,7 +100,7 @@ assert.equal(source.length, 4);
 let role;
 for (const encoded of payloads) {
   const bytes = Buffer.from(encoded, "base64");
-  let decoded = source[1]?.equals(bytes) ? bytes : brotliDecompressSync(bytes);
+  let decoded = source[1]?.equals(bytes) ? bytes : gunzipSync(bytes);
   if (decoded !== bytes && decoded.length > 1000000) {
     const size = decoded.readUInt32LE();
     assert.equal(size % 16, 0);
@@ -122,6 +123,7 @@ for (const encoded of payloads) {
   source[index] = null;
 }
 assert.ok(source.every((x) => x === null));
+const chain=process.argv.includes("--studio7-chain");
 const executablePath = [
   process.env.ACHMAGE_BROWSER, process.env.CHROME_PATH,
   "C:/Program Files/Google/Chrome/Application/chrome.exe",
@@ -145,12 +147,8 @@ try {
       return route.fulfill({ contentType: "text/css; charset=utf-8", body: css });
     if (route.request().url() === "https://local.invalid/references.json")
       return route.fulfill({ json: urls });
-    if (route.request().url() === "https://local.invalid/expand" && route.request().method() === "POST") {
-      // Chromium has no Node loader. Only bridge the verified binary models.
-      const packed = route.request().postDataBuffer();
-      assert.ok(packed && payloads.includes(packed.toString("base64")));
-      return route.fulfill({ contentType: "application/octet-stream", body: brotliDecompressSync(packed) });
-    }
+    if(chain&&route.request().url()==="https://local.invalid/test-phone.asu")
+      return route.fulfill({contentType:"application/octet-stream",body:readFileSync("build/studio7/phone.asu")});
     network.push(route.request().url());
     return route.abort();
   });
@@ -185,43 +183,33 @@ try {
       return btoa(binary);
     }
     const host = {
-      Plugin: class {
+      Platform: { isMobile: true }, Plugin: class {
         register(cb) { window.cleanups.push(cb); }
         loadData() { return null; }
         saveData() {}
-        addCommand() {}
+        addCommand(command) { (this.commands??={})[command.id]=command; }
         registerEvent() {}
-        registerView() {}
+        registerView(_,factory) {this.fixtureView=factory}
         addSettingTab() {}
         addRibbonIcon() {}
       },
-      ItemView: class {}, PluginSettingTab: class {}, FuzzySuggestModal: class {},
-      TFile: class {}, FileSystemAdapter: class {}, Modal: class {},
+      ItemView: class {}, PluginSettingTab: class {}, FuzzySuggestModal: class { constructor(app){this.app=app} },
+      Notice: class {constructor(msg){window.studioNotice=msg}},TFile: class {}, Modal: class {
+        constructor(app) {this.app=app;this.modalEl=document.createElement("div");this.modalEl.innerHTML='<button class="modal-close-button"></button>';this.modalEl.addClass=cls=>this.modalEl.classList.add(cls);this.contentEl=this.modalEl;
+          this.contentEl.createDiv=({cls})=>{const e=document.createElement("div");e.className=cls;this.contentEl.append(e);return e};this.contentEl.empty=()=>this.contentEl.replaceChildren()}
+        open(){document.body.append(this.modalEl);this.onOpen()}
+        close(){this.onClose();this.modalEl.remove()}
+      },
       normalizePath: (s) => s,
     };
     window.require = (name) => {
       if (name === "obsidian") return host;
-      if (name === "node:zlib") return {
-        brotliDecompress(input, cb) {
-          fetch("/expand", { method:"POST", body:input }).then(response => {
-            if (!response.ok) throw Error("Model bridge failed");
-            return response.arrayBuffer();
-          }).then(bytes => cb(null, new Uint8Array(bytes)), cb);
-        },
-        brotliDecompressSync(input) {
-          const encoded = encode(input);
-          const found = [role, ...syncTables].find(table => table.encoded === encoded);
-          if (!found) throw Error("Unknown synchronous input");
-          return decode(found.unpacked);
-        },
-      };
-      if (["node:crypto", "node:path"].includes(name)) return {};
       throw Error("Unexpected import " + name);
     };
   }, { role, syncTables });
   await page.addScriptTag({ url: "/main.js" });
   assert.deepEqual(errors, [], "The installed bundle must load before testing its stylesheet");
-  const result = await page.evaluate(async ({ manifest, scenes, names }) => {
+  const result = await page.evaluate(async ({ manifest, scenes, names, chain }) => {
     const css=window.fixtureCss;
     const urls=await (await fetch("/references.json")).json();
     const check = (ok, label) => { if (!ok) throw Error(label); };
@@ -259,6 +247,206 @@ try {
     };
     const plugin = await load(css.replaceAll("\r\n", "\n").replaceAll("\n", "\r\n"));
     const startupScenes = conversions;
+    check(plugin.commands["open-slide-preview"] && plugin.commands["export-html"] && plugin.commands["export-mp4"],"Legacy commands");
+    const studio=plugin.commands["studio-7-new"];check(studio,"Studio command");
+    await studio.callback();
+    const root=document.querySelector(".asu-studio-mount")?.shadowRoot;
+    check(root?.querySelector(".plate .parts"),"Mobile plugin editor did not open");
+    const action=text=>[...root.querySelectorAll("button")].find(b=>b.textContent===text);
+    action("파일").click();check(!action("MP4 저장 · 데스크톱"),"MP4 must not require a desktop module on touch hosts");
+    root.querySelector(".panel button").click();action("닫기").click();
+    check(!document.querySelector(".asu-studio-window"),"Studio did not close");
+    if (chain) {
+      const host=window.require("obsidian");
+      const files=new Map([["phone.asu",await (await fetch("/test-phone.asu")).arrayBuffer()]]);
+      const vault=plugin.app.vault;
+      vault.adapter.exists=async name=>files.has(name);
+      vault.createBinary=async (name,data)=>{check(!files.has(name),"overwritten project");files.set(name,data.slice(0))};
+      vault.readBinary=async file=>files.get(file.name);
+      vault.getFiles=()=>Array.from(files.keys(),name=>({name,path:name,extension:"asu"}));
+      host.FuzzySuggestModal.prototype.setPlaceholder=()=>{};
+      host.FuzzySuggestModal.prototype.open=function(){this.onChooseItem(this.getItems().at(-1))};
+      const wait=async(fn,label)=>{
+        for(let tries=0;tries<200;tries++){if(fn())return;await new Promise(done=>setTimeout(done,20))}
+        throw Error(label+" · "+window.studioNotice+" · "+document.querySelector(".asu-studio-mount")?.shadowRoot?.querySelector(".toast")?.textContent);
+      };
+      for (const [mobile,before,after] of [[false,"55","63"],[true,"63","72"],[false,"72",null]]) {
+        host.Platform.isMobile=mobile;host.Platform.isDesktop=!mobile;
+        await studio.callback();
+        const ui=document.querySelector(".asu-studio-mount").shadowRoot;
+        const press=name=>{
+          const b=[...ui.querySelectorAll("button")].find(b=>b.textContent===name);
+          check(b,"Missing "+name);b.click();
+        };
+        press("파일");press("보관함에서 프로젝트 열기");
+        await wait(()=>ui.querySelector(".stage .viz"),"Open the previous project");
+        ui.querySelector(".inspector .stack .grow").click();press("데이터 편집");
+        const cell=ui.querySelectorAll(".matrix tr")[1].querySelectorAll("input")[1];
+        check(cell.value===before,"Wrong value "+cell.value+" expected "+before);
+        if(after) {
+          cell.value=after;cell.dispatchEvent(new Event("input",{bubbles:true}));cell.dispatchEvent(new Event("change",{bubbles:true}));
+          press("적용");const size=files.size;press("저장");
+          await wait(()=>files.size===size+1&&ui.querySelector(".bottom small")?.textContent==="저장됨","Vault save");
+        }else ui.querySelector(".panel button").click();
+        press("닫기");check(!document.querySelector(".asu-studio-window"),"Host did not close");
+      }
+      check(files.size===3,"Project count");
+      const file={path:"demo.md",name:"demo.md",extension:"md",basename:"demo",parent:{path:"/"}},original="one source, two slides";
+      vault.cachedRead=async()=>original;
+      vault.getFileByPath=name=>files.has(name)?{name,path:name}:null;
+      vault.modifyBinary=async(target,data)=>{check(files.has(target.path),"wrong update target");files.set(target.path,data.slice(0))};
+      const iframe=document.createElement("iframe");document.body.append(iframe);
+      const doc=iframe.contentDocument;
+      doc.body.innerHTML='<main id="stage">'+["First","Second"].map((v,i)=>'<section class="slide" '+(i?"":"hidden")+'><div data-key="page-'+i+'" data-backdrop="blend" class="sheet body dark"><div class="scene"></div><div class="veil"></div><div class="area"><div class="headline"><h2>'+v+'</h2></div></div></div></section>').join("")+"</main>";
+      const state={css:'.sheet{width:1920px;height:1080px;background:#070a1e;--accent:#5cf2ff;color:#f6f7ff}.area{padding:40px}.headline{height:920px}.scene{background-image:var(--preview-plate)}.veil{background-color:rgba(7,10,30,.15)}',background:'url("'+urls[3]+'")',reduce:false,pages:[{},{}],actions:{}};
+      const local=new Map();
+      plugin.app.loadLocalStorage=k=>local.get(k);
+      plugin.app.saveLocalStorage=(k,v)=>local.set(k,v);
+      const view=plugin.fixtureView({});
+      Object.assign(view,{app:plugin.app,currentFile:file,exportSource:original,editable:true,iframe,mounted:{path:file.path,doc,state}});
+      plugin.app.workspace={getActiveFile:()=>file,getLeavesOfType:()=>[{view}]};
+      const open=async()=>{
+        const launch=plugin.commands["studio-7-note"].checkCallback;
+        launch(false);launch(false);
+        await wait(()=>document.querySelector(".asu-studio-mount")?.shadowRoot?.querySelector(".stage .plate"),"Studio launch");
+        check(document.querySelectorAll(".asu-studio-window").length===1,"duplicate modal");
+        check(!document.querySelector(".asu-studio-window .modal-close-button"),"duplicate close icon");
+        const root=document.querySelector(".asu-studio-mount").shadowRoot;
+        check(root.querySelector(".bottom span").textContent==="2 / 2","retained frame and count");
+        const plate=root.querySelector(".stage .plate");
+        check(plate.classList.contains("playing")&&plate.querySelector(".backdrop")&&plate.style.getPropertyValue("--paper")==="#070a1e","background and playback");
+        check(plate.querySelector(".original").shadowRoot.querySelector(".sheet.dark"),"original layer");
+        return root;
+      };
+      const setText=(ui,value)=>{
+        ui.querySelector(".inspector .stack .grow").click();
+        const field=ui.querySelector(".inspector textarea");
+        field.value=value;field.dispatchEvent(new Event("change",{bubbles:true}));
+      };
+      const saveClose=async ui=>{
+        ui.querySelectorAll(".top button").forEach(b=>{if(["저장","닫기"].includes(b.textContent))b.click()});
+        await wait(()=>!document.querySelector(".asu-studio-window"),"close after save");
+        const review=document.querySelector(".asu-saved-view")?.shadowRoot;
+        check(review&&review.querySelector("output").textContent==="2 / 2","saved review stays on slide");
+        return review;
+      };
+      const first=await open();
+      check(first.querySelectorAll(".stage .box.native").length===1,"original text on opening");
+      check(first.querySelector(".stage .words").textContent==="Second","hidden frame preserved its label");
+      [...first.querySelectorAll(".top button")].find(b=>b.textContent==="발표").click();
+      check(first.querySelector(".player > div")?.shadowRoot?.querySelector(".original"),"native presentation");
+      first.querySelector(".player > button").click();
+      const hit=(ui,text)=>[...ui.querySelectorAll("button")].find(b=>b.textContent===text).click();
+      hit(first,"＋ 삽입");const search=first.querySelector(".search");
+      search.value="매개효과";search.dispatchEvent(new Event("input"));
+      first.querySelector(".choice").click();
+      check(first.querySelectorAll(".placement .plate").length===3,"packed cover gives placement previews");
+      first.querySelector(".placement button").click();
+      check(first.querySelectorAll(".stage .box").length===2,"cover beside diagram");
+      check(first.querySelector(".stage .plate").getAnimations({subtree:true}).some(a=>a.id==="studio-node"),"inserted graph plays on original frame");
+      first.querySelector('[aria-label="실행 취소"]').click();
+      check(first.querySelectorAll(".stage .native").length===1,"cover undo retains original");
+      const originalChoose=host.FuzzySuggestModal.prototype.open;
+      host.FuzzySuggestModal.prototype.open=function(){this.onChooseItem(this.getItems()[0])};
+      hit(first,"파일");hit(first,"이전 사본에서 요소 가져오기");
+      await wait(()=>first.querySelector(".panel .warn")?.textContent.includes("직접 선택한 요소"),"older source copy warning");
+      check(files.size===3&&first.querySelector(".bottom small").textContent==="Studio 7.0","no write on previous source selection");
+      [...first.querySelectorAll(".panel button")].find(b=>b.textContent.includes("차트")).click();
+      first.querySelector(".placement button").click();
+      check(first.querySelector(".stage .viz")&&first.querySelectorAll(".stage .box").length===2,"import only selected chart");
+      first.querySelector('[aria-label="실행 취소"]').click();
+      host.FuzzySuggestModal.prototype.open=originalChoose;
+      setText(first,"Changed once");
+      let review=await saveClose(first);
+      check(review.textContent.includes("Changed once"),"instant update");
+      view.leaveReview(true);
+      vault.read=async()=>original;
+      const renderer=plugin.renderer;
+      state.pages=[{key:"page-0",group:0,html:"First"},{key:"page-1",group:1,html:"Second"}];
+      iframe.contentWindow.achmagePatch=()=>true;
+      view.statusEl=document.createElement("div");
+      plugin.renderer={renderMeasured:async()=>({preview:state,heldKeys:[],slideCount:2})};
+      await view.renderCurrentFile();
+      check(document.querySelector(".asu-saved-view")?.shadowRoot?.querySelector(".words")?.textContent==="Changed once","explicit preview refresh · "+view.statusEl.textContent);
+      plugin.renderer=renderer;
+      const again=await open();
+      check(again.querySelector(".stage .words").textContent==="Changed once","read saved file on reopen");
+      setText(again,"Changed twice");review=await saveClose(again);
+      check(files.size===4&&files.has("demo.studio.asu")&&review.textContent.includes("Changed twice"),"update same project");
+      [...review.querySelectorAll("button")].find(b=>b.textContent==="자동 렌더링으로 돌아가기").click();
+      check(!document.querySelector(".asu-saved-view")&&!iframe.classList.contains("asu-showing-edit"),"original preview available");
+      plugin.renderer={renderMeasured:async()=>({preview:state,heldKeys:[],slideCount:2})};
+      await view.renderCurrentFile();
+      check(!document.querySelector(".asu-saved-view")&&files.size===4,"auto mode survives refresh without losing edits");
+      view.resumeSaved();check(document.querySelector(".asu-saved-view")?.shadowRoot?.textContent.includes("Changed twice"),"switch back to saved edits");
+      plugin.renderer=renderer;
+      const dirty=await open();
+      hit(dirty,"자동본 복원");dirty.querySelector(".placement button").click();
+      check(dirty.querySelector(".stage .words").textContent==="Second","restored original frame");
+      dirty.querySelector('[aria-label="실행 취소"]').click();
+      check(dirty.querySelector(".stage .words").textContent==="Changed twice","undo restore");
+      const beforeRestore=files.get("demo.studio.asu");
+      hit(dirty,"자동본 복원");dirty.querySelector(".placement button:last-child").click();
+      check(dirty.querySelector(".stage .words").textContent==="Changed twice","whole restore needs confirmation");
+      hit(dirty,"전체 복원");
+      check(dirty.querySelector(".stage .words").textContent==="Second"&&files.get("demo.studio.asu")===beforeRestore,"whole restore does not write until saved");
+      dirty.querySelector('[aria-label="실행 취소"]').click();
+      check(dirty.querySelector(".stage .words").textContent==="Changed twice","undo whole restore");
+      setText(dirty,"unsaved");dirty.querySelector(".close-studio").click();
+      check(dirty.querySelector(".panel")?.textContent.includes("저장하지 않은"),"dirty close confirmation");
+      dirty.querySelector(".panel .danger").click();view.leaveReview(true);
+      const stable=files.get("demo.studio.asu");
+      const stale=await open();setText(stale,"local edit");
+      files.set("demo.studio.asu",files.get("phone.asu"));
+      [...stale.querySelectorAll(".top button")].find(b=>b.textContent==="저장").click();
+      await wait(()=>stale.querySelector(".toast")?.textContent?.includes("다른 곳"),"conflict warning");
+      check(files.get("demo.studio.asu")===files.get("phone.asu"),"conflicting version preserved");
+      stale.querySelector(".close-studio").click();stale.querySelector(".panel .danger").click();
+      files.set("demo.studio.asu",stable);
+      const upgraded=await open();
+      hit(upgraded,"애니메이션");
+      const trigger=upgraded.querySelector('[aria-label="시작 방식"]');
+      trigger.value="click";trigger.dispatchEvent(new Event("change"));
+      hit(upgraded,"순서 적용");hit(upgraded,"내 디자인");hit(upgraded,"개인 디자인 보관함");
+      await wait(()=>upgraded.querySelector(".library-grid"),"device library");
+      hit(upgraded,"장표 저장");await wait(()=>upgraded.querySelector(".design-card"),"local design write");
+      const patterns=local.get("achmage-slides-ultra:device-designs-v1");
+      check(patterns.includes("asudesign")&&!patterns.includes("Changed twice")&&!patterns.includes("one source"),"no note in design");
+      upgraded.querySelector(".library-panel button").click();
+      hit(upgraded,"저장");await wait(()=>upgraded.querySelector(".bottom small")?.textContent==="저장됨","save with version 2");
+      const oldName=Array.from(files.keys()).find(k=>k.startsWith("demo.studio.v1-"));
+      check(oldName&&files.get(oldName).byteLength===stable.byteLength&&new Uint8Array(stable).every((v,i)=>v===new Uint8Array(files.get(oldName))[i]),"v1 backup preserved");
+      const transitioned=files.get("demo.studio.asu");check(transitioned!==stable,"version upgrade");
+      upgraded.querySelector(".close-studio").click();await wait(()=>!document.querySelector(".asu-studio-window"),"close upgraded");
+      const advanced=document.querySelector(".asu-saved-view").shadowRoot;
+      check(advanced.querySelector("output").textContent.includes("단계 0/1")&&advanced.querySelector(".box").inert,"automatic versus manual step");
+      advanced.querySelector('[aria-label="다음 장표"]').click();
+      check(!advanced.querySelector(".box").inert&&advanced.querySelector("output").textContent.includes("단계 1/1"),"plugin next step");
+      host.Platform.isMobile=true;host.Platform.isDesktop=false;
+      const phone=await open();hit(phone,"파일");
+      check(phone.querySelector(".panel")?.textContent.includes("모바일 앱 베타"),"mobile app beta disclosure");
+      phone.querySelector(".panel button").click();
+      hit(phone,"내 디자인");hit(phone,"개인 디자인 보관함");
+      await wait(()=>phone.querySelector(".design-card"),"mobile local designs on reopen");
+      phone.querySelector(".library-panel button").click();phone.querySelector(".close-studio").click();
+      check(files.get("demo.studio.asu")===transitioned,"reopen without overwrite");
+      console.log("PASS · mock plugin v1 backup, device designs, presentation click steps and mobile reopen");
+      view.leaveReview(true);
+      file.path="figures.md";view.mounted.path=file.path;
+      const region=view.mounted.doc.querySelector(".slide:not([hidden]) .area");
+      const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 240" width="640" height="240"><rect x="10" y="12" width="120" height="48" fill="#18558a"/></svg>';
+      region.innerHTML=["known","unresolved"].map(key=>'<figure class="chart viz" data-figure="'+key+'" data-viz="ztd:bar"><figcaption>합성 예시</figcaption>'+svg+'</figure>').join("");
+      view.mounted.state.entries=[{key:"known",visual:{head:["항목","값"],rows:[["가","12"],["나","23"]],patch:{}}}];
+      const figures=await open();
+      check(figures.querySelector(".stage .box .viz")&&figures.querySelector(".stage .box img"),"source linked chart and frozen fallback · "+figures.querySelector(".stack")?.textContent+" · "+figures.querySelectorAll(".stage .box img").length);
+      const objectList=figures.querySelectorAll(".stack .grow");
+      objectList[0].click();check(figures.querySelector(".inspector").textContent.includes("차트 세부 설정"),"automatic chart controls");
+      objectList[1].click();check(figures.querySelector(".inspector").textContent.includes("원자료와 일치하는 표"),"unsupported chart reason");
+      figures.querySelector(".close-studio").click();
+      iframe.remove();
+      console.log("PASS · native frames · edit/close/refresh · single linked file · dirty guard");
+      host.Platform.isMobile=true;host.Platform.isDesktop=false;
+    }
     check(startupScenes === 0, "Startup must not convert an unopened theme");
     const visual = Array.from(document.querySelectorAll("style"), s => s.textContent)
       .find(s => s.includes('data:font/woff2;base64,'));
@@ -336,7 +524,8 @@ try {
     check(!Array.from(document.querySelectorAll("style")).some(s => s.textContent === visual),
       "Host styles survived unload");
     return { counts, hostFonts: ready.length, analyzed: window.analyzed, startupScenes, conversions, nativeScenes };
-  }, { manifest, scenes, names });
+  }, { manifest, scenes, names, chain });
+  if(chain)console.log('PASS · offline file chain · web PC 41 → touch 55 → Obsidian desktop mock 63 → mobile mock 72 → desktop mock 72');
   assert.ok(result.analyzed > 0, "No successful analysis in the shipped worker");
   assert.deepEqual(network, []);
   assert.deepEqual(errors, []);

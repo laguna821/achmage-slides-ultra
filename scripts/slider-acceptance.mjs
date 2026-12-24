@@ -20,6 +20,9 @@ const obsidianRuntimeStub = () => ({
     builder.onLoad({ filter: /.*/, namespace: "obsidian-slider-runtime-stub" }, () => ({
       contents: String.raw`
         export class App {}
+        export const Platform = { isMobile: false, isDesktop: true };
+        export class Modal {}
+        export class FuzzySuggestModal {}
         export class Notice { constructor(message) { this.message = message; } }
         export class WorkspaceLeaf {}
         export class TFile {}
@@ -179,6 +182,7 @@ try {
     entryPoints: [path.join(projectRoot, "src", "tests", "sliderAcceptance.ts")],
     outfile: fixtureBundle,
     bundle: true,
+    loader: { ".webp": "dataurl" },
     platform: "browser",
     format: "iife",
     target: "es2022",
